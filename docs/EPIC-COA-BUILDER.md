@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Epic ID | COA-1 |
-| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
+| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). **Epic 7, Sync between copies** done 2026-11-29: S-1 to S-5 (`docs/SYNC.md`). History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
 | Architecture | Ports & Adapters (Hexagonal), message envelopes, in-process message bus |
 | Delivery method | Test-Driven Development (red → green → refactor), testing messages at the boundaries only |
 | Reference | `docs/ARCHITECTURE.md`: UML diagrams and the message catalogue for every boundary |
@@ -933,6 +933,41 @@ list, a line in the COA panel naming them, a warning in the unit editor as the g
 on added or moved items in the update preview (`outsideAo` in `coa.diff`). Imports are checked the
 same way once loaded: the COA panel names what is outside.
 
+### Epic 7: Sync between copies (planned and done 2026-11-29)
+
+Goal: copies of a COA held by different people, working apart and often offline, exchange only what
+changed, in a form small enough for a slow link, and merge it with every clash shown for a person to
+decide (`docs/SYNC.md`, D49). The COA is treated as a fixed tree, a heading and typed leaves (units,
+lines) with defined fields, which gives hashes, deltas, a three-way merge and a bespoke compact
+encoding; the same core is driven from the browser and from a command line.
+
+**S-1 Tree and merge ✅.** `src/domain/coa-tree.js`: `treeHashes` (a hash per leaf and heading, and a
+root), `changesSince` (added items whole, changed items as only their changed fields before and after
+with the hash they had, removed items as that hash), `applyDelta`, and `mergeThreeWay` (field by field;
+conflicts keyed `unit:<id>:<field>` or `…:removed`, kept as mine until resolved theirs).
+
+**S-2 Known versions and sync messages ✅.** `coa-snapshots` (a project collection): up to 12 known
+versions per COA, shared / sent / received / merged; a project import records each COA as shared.
+`sync.mark-shared`, `sync.status`, `sync.pack`, `sync.preview` and `sync.apply`
+(`src/application/commands/sync-commands.js`): a package is made against the newest version the
+others have; applying is one revision with a `sync` transfer record and `coa.changes-applied`, or
+adds the COA with its id. Also fixed: a project file whose COAs had transfer records (after an update
+from a file) could not be imported again.
+
+**S-3 Compact encoding ✅.** `src/adapters/exchange/compact.js`: CBOR with a fixed key dictionary,
+positions as integers at 10⁻⁷° (the hashes' precision), hashes as 8 bytes, app ids as a prefix number
+and 16 bytes, common values and repeated texts by number, times as milliseconds; strict decoding;
+the `.coasync` file deflated when smaller; base64url text. For a 100-unit COA with real ids: one unit
+moved is 269 B (476 B as gzipped JSON), the whole COA 4.7 KB (7.1 KB as gzipped JSON).
+
+**S-4 In the app ✅.** COAs → Sync with other copies (`views/coa-sync-view.js`): Make sync package
+(compact, text or JSON), Apply sync package… or Paste sync text…, with the preview and a mine /
+theirs choice per conflict. Projects → Export marks the COAs shared.
+
+**S-5 Command line ✅.** `tools/coa-cli.mjs`: `list`, `pack` (`--base` an older project file),
+`apply` (preview; `--out` writes the merged project; `--theirs`), `inspect` (sizes in each form) and
+`decode`, over the same application core with the real symbol rules.
+
 ### Later epics (out of scope here)
 
 - **B-2 Snapping and the template grid ✅** (asked for 2026-11-23, done 2026-11-25, D42): a **Snap** control on the map and on the template canvas turns on snapping to points (units, line and area vertices, ring and sector centres), to the grid (the map's lat/long grid shown; the canvas grid) and to angles from the last point (15°, 45°, 90°); points win over angles, angles over the grid; **Alt** places freely; a small ring shows where a point snapped. It applies to drawing, dragging line handles and units, and click-to-place, on both. The canvas's **grid spacing** (auto, or 50 m to 10 km) sets the grid drawn (thinned to round multiples when lines would crowd), the grid snapped to, and the template slide's grid. Off by default; remembered per browser. The rule is `src/domain/snap.js` (`snapPoint`, `gridSpacing`); `src/adapters/ui/snapper.js` and `views/snap-control.js` apply it. Not yet: arrow-key nudges do not snap.
@@ -1035,3 +1070,4 @@ mountUi({ client: createAppClient(app), L: globalThis.L, root: document.getEleme
 | D46 | **Overlays are drawn in UTM at true scale, not in the web map's projection.** Military maps are UTM-gridded, so an overlay drawn in UTM metres (the zone of the COA's centre) has the map's square 1 km grid and registers on it with crosses at every 1 km crossing; Web Mercator would be off by up to several per cent in scale with latitude. Sizes are millimetres in SVG; the page leaves 2 mm of slack so no browser shrinks it, and every sheet carries a 100 mm check bar because printer settings, not the app, decide the last step. Tiles do not overlap: each sheet is the next piece of ground. | 2026-11-25 |
 | D47 | **Outside the area of operations is a flag, not an error.** Units and lines move beyond an AO for good reasons (deep fires, the threat's rear, an AO drawn small); refusing them would make the app fight the planner. A point far outside is, though, the most common sign of a mistyped grid, so it is flagged wherever it can enter or be seen (editor, list, COA panel, update preview) with ⚠ and the item's name. The AO is a project setting, like the marking: every COA in a project shares it. | 2026-11-25 |
 | D48 | **A photo is placed by its own grid, with the fit shown.** Control points are a pixel and a typed grid (not a click on the web map): grid crossings are what a photographed map shows best, and typing a grid is how planners already read maps. 3 points give an affine fit, 4 or more a projective one (perspective), by least squares, and every point's residual is shown in metres, so registration is checked like any other transfer. The photo is never stored or sent: it is a tracing aid, kept in the tab, and the traced items are the record. | 2026-11-25 |
+| D49 | **Copies sync by id, as a tree of typed leaves, by three-way merge, with a bespoke compact encoding.** A COA is a heading and two lists of leaves with fixed fields; each leaf and the whole have hashes (FNV-1a 64 over the canonical form, ids included), so equal roots mean equal content on every machine. Copies keep the versions they share (from project files and packages); a package holds only what changed since one of them: added items whole, changed items as their changed fields before and after (so a stale base still merges), removed items as a hash. The receiver merges field by field and a person decides every clash, previewed before anything is saved, applied as one revision with a transfer record. Matching is by id (copies come from one file); paper keeps matching by name (D44). The compact encoding is CBOR with an append-only key and value dictionary and lossless shortcuts the structure allows (positions as integers at 10⁻⁷°, the precision hashes compare at; hashes and ids as bytes; repeated texts by number), deflated on top when smaller: it decodes to the same package with the same hashes, and makes everyday deltas a few hundred bytes. Not signed or encrypted: a package carries the COA's marking and is handled like it. | 2026-11-29 |

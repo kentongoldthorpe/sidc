@@ -109,6 +109,8 @@ export function mountProjectsView({ client, root, summary = null, headerName = n
     if (!result.ok) { fail(describeError(result.error)); return; }
     const blob = new Blob([JSON.stringify(result.value, null, 2)], { type: 'application/json' });
     await saveFile(blob, slideFileName(`${result.value.name} project`, formatDtg(now()), 'json'));
+    // Whoever opens the file has these versions: later sync packages hold only the changes (Epic 7).
+    await client.send('sync.mark-shared', { coaIds: result.value.coas.map((c) => c.id) });
     say(`Exported ${result.value.name}: ${result.value.coas.length} COAs, ${result.value.threatModels.length} threat models, ${result.value.systems.length} systems.`);
   }
 

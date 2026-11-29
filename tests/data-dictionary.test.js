@@ -51,5 +51,10 @@ describe('docs/DATA-DICTIONARY.md', () => {
     same('Settings', [...Object.keys(okValue(await h.dispatch('settings.update', { expectedRevision: 0, marking: { text: 'X', color: '#000000' } }))), 'ao']); // ao: once an area of operations is set
     same('Forecast', Object.keys(okValue(await h.dispatch('weather.create', { name: 'F' }))));
     same('Critical values', Object.keys(okValue(await h.dispatch('weather-criterion.create', { name: 'W' }))));
+    const pkg = okValue(await h.dispatch('sync.pack', { coaId: coa.id }));
+    same('Sync package', Object.keys(pkg));
+    const known = (await h.ports.documentRepository.get('coa-snapshots', coa.id)).value;
+    same('Known versions', Object.keys(known));
+    same('Snapshot', Object.keys(known.snapshots[0]));
   });
 });

@@ -26,14 +26,14 @@ const FNV_OFFSET = 0xcbf29ce484222325n;
 const FNV_PRIME = 0x100000001b3n;
 
 /** JSON with sorted keys and numbers to 7 decimals (≈1 cm), so equal content gives equal text. */
-function canonical(value) {
+export function canonical(value) {
   if (typeof value === 'number') return String(Math.round(value * 1e7) / 1e7);
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   if (isObject(value)) return `{${Object.keys(value).sort().filter((k) => value[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`).join(',')}}`;
   return JSON.stringify(value ?? null);
 }
 
-function fnv1a64(text) {
+export function fnv1a64(text) {
   let h = FNV_OFFSET;
   for (let i = 0; i < text.length; i++) { h ^= BigInt(text.charCodeAt(i)); h = (h * FNV_PRIME) & MASK64; }
   return h;

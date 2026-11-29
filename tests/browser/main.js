@@ -28,6 +28,7 @@ import './weather.spec.js';
 import './snapping.spec.js';
 import './mgrs.spec.js';
 import './coa-version.spec.js';
+import './coa-sync.spec.js';
 import './worksheets.spec.js';
 import './overlay.spec.js';
 import './area-of-operations.spec.js';

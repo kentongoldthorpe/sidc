@@ -39,6 +39,7 @@ import { mountGraphicsView } from './views/graphics-view.js';
 import { createSnapSettings, createSnapper, coaSnapTargets, latLngGrid } from './snapper.js';
 import { mountSnapControl } from './views/snap-control.js';
 import { mountCoaVersionView } from './views/coa-version-view.js';
+import { mountCoaSyncView } from './views/coa-sync-view.js';
 import { mountWorksheetsView } from './views/worksheets-view.js';
 import { mountOverlayView } from './views/overlay-view.js';
 import { mountAoView } from './views/ao-view.js';
@@ -173,6 +174,7 @@ export function mountUi({ client: appClient, L, root, storageLabel = '', narrow,
     projectsView,
     coaList,
     mountCoaVersionView({ client, root: root.querySelector('[data-region="coa-version"]'), activeCoa, aoStore }), // E6-3
+    mountCoaSyncView({ client, root: root.querySelector('[data-region="coa-sync"]'), activeCoa, saveFile }), // Epic 7
     mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore }), // E6-6
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2

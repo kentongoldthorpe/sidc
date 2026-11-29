@@ -85,7 +85,7 @@ v4), the project file.
 | `revision` | integer | |
 | `frame` | object | Optional: this COA's own slide frame |
 | `source` | object | Only on a placed COA: `{ threatModelId, play, anchor: { lat, lng }, bearing, positions: start \| end \| endWithMoves, modelRevision, excluded: [link keys] }` (D30) |
-| `transfers` | list | Optional: up to 50 records of updates from files (E6-3): `{ at, file?, basedOn?, from, to, added, changed, removed, enteredBy?, checkedBy? }`, `from` and `to` being version fingerprints |
+| `transfers` | list | Optional: up to 50 records of updates from files (E6-3): `{ at, file?, basedOn?, from, to, added, changed, removed, enteredBy?, checkedBy? }`, `from` and `to` being version fingerprints; a sync (Epic 7) adds `kind: sync`, `base`, `head` (tree roots) and `conflicts` |
 | `symbols` | list | Units (below) |
 | `graphics` | list | Lines, areas, rings and sectors (below) |
 
@@ -294,3 +294,41 @@ system (D36). Carried in: the project file; the weather JSON, with the effects m
 | `factor` | text | a period factor with a worse direction, `illuminationPct`, or `precipitation` |
 | `amber` | number or list | at or below (visibility, ceiling, minimum temperature, illumination) or at or above (others); a list of precipitation types for `precipitation` |
 | `red` | number or list | as amber, at least as bad |
+
+## Known versions
+
+Per COA, in the project's `coa-snapshots` collection (Epic 7, D49; docs/SYNC.md): the last few
+versions of the COA this copy shares with others, kept as the bases of three-way merges. Kept in
+this browser only: not in the project file (importing a project file records each COA in it as
+`shared`).
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | text | the COA's id |
+| `revision` | integer | |
+| `snapshots` | list | up to 12, oldest first (below) |
+
+### Snapshot
+
+| Field | Type | Notes |
+|---|---|---|
+| `root` | text | the version's tree root: 16 hex digits, a hash of every unit, line and the heading |
+| `at` | ISO time | when it was recorded |
+| `origin` | text | `shared` (a project file, or marked shared), `sent` (in a sync package), `received` (rebuilt from one) or `merged` (the result of applying one) |
+| `content` | object | the COA's content then: `{ name, description, frame?, symbols, graphics }` |
+
+## Sync package
+
+What `sync.pack` makes and `sync.apply` takes: the changes to one COA since a version both copies
+know (Epic 7, D49; docs/SYNC.md). JSON, or the compact encoding.
+
+| Field | Type | Notes |
+|---|---|---|
+| `format` | text | `coa-builder/sync` |
+| `version` | integer | 1 |
+| `header` | object | the export header (marking, project, when, application) with the COA's version fingerprint |
+| `coa` | object | `{ id, name }` |
+| `base` | text or null | the tree root of the version the changes are against; null: everything |
+| `head` | text | the tree root of the sender's version |
+| `meta` | object or null | the heading (`name`, `description`, `frame`) `{ base, theirs }`, when it changed |
+| `changes` | list | each item added `{ kind: unit \| line, id, theirs }` (whole), changed `{ kind, id, was, fields: { field: { base?, theirs? } } }` (only the fields that changed: before and after, a missing one meaning no such field) or removed `{ kind, id, was }`; `was` is the item's hash in the base version |

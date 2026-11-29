@@ -2,6 +2,9 @@
 // project.rename, project.delete and project.import commands. Projects are stored in the shared
 // "projects" collection; each project's own documents are in collections scoped to it. The app runs
 // inside one project, chosen when it is created (ports.projectId); switching means a new app.
+import { treeHashes } from '../../domain/coa-tree.js';
+import { readTransfers } from '../../domain/coa-changes.js';
+import { contentOf } from './sync-commands.js';
 import { defineMessage, checkRevision, validationFailed, checkSidcKnown } from '../message-definition.js';
 import {
   DEFAULT_PROJECT, DEFAULT_PROJECT_ID, PROJECT_COLLECTIONS, PROJECT_FORMAT, PROJECT_FORMAT_VERSION,
@@ -196,7 +199,7 @@ function uniqueName(name, taken) {
 }
 
 export const PROJECT_DOCUMENT_KEYS = ['format', 'version', 'header', 'name', 'exportedAt', 'settings', 'coas', 'systems', 'threatModels', 'unitTemplates', 'weatherForecasts', 'weatherCriteria'];
-const COA_META_KEYS = ['id', 'createdAt', 'updatedAt', 'revision', 'source'];
+const COA_META_KEYS = ['id', 'createdAt', 'updatedAt', 'revision', 'source', 'transfers'];
 
 /** Check a project document; every problem is listed. → { problems, value?: { name, settings, coas, systems, threatModels } } */
 function readProjectDocument(doc, { symbolRenderer, now }) {
@@ -226,7 +229,9 @@ function readProjectDocument(doc, { symbolRenderer, now }) {
     if (found.length) return null;
     const coa = restoreCoa(null, { id: raw.id, content: parsed.value }, { now }).value.coa;
     const source = raw.source === undefined ? null : readSource(raw.source); // placed from a threat play in this project: keep the link
-    return source ? { ...coa, source } : coa;
+    const transfers = readTransfers(raw.transfers, `${at}.transfers`); // its record of updates from files and syncs
+    if (transfers.problems.length) { problems.push(...transfers.problems); return null; }
+    return { ...coa, ...(source ? { source } : {}), ...(transfers.value ? { transfers: transfers.value } : {}) };
   });
   const systems = list('systems').map((raw, i) => readSystem(raw) ?? (problems.push({ field: `systems[${i}]`, reason: 'is not a valid system' }), null));
   const threatModels = list('threatModels').map((raw, i) => readThreatModel(raw, systemsById(systems.filter(Boolean))) ?? (problems.push({ field: `threatModels[${i}]`, reason: 'is not a valid threat model' }), null));
@@ -267,6 +272,8 @@ export const importProject = defineMessage({
     const writes = [
       ['settings', { id: 'settings', revision: 1, ...settings }],
       ...coas.map((d) => ['coas', d]), ...systems.map((d) => ['systems', d]), ...threatModels.map((d) => ['threat-models', d]), ...unitTemplates.map((d) => ['unit-templates', d]), ...weatherForecasts.map((d) => ['weather-forecasts', d]), ...weatherCriteria.map((d) => ['weather-criteria', d]),
+      // Every COA in a project file is a version the others have too (Epic 7, D49).
+      ...coas.map((d) => ['coa-snapshots', { id: d.id, revision: 1, snapshots: [{ root: treeHashes(contentOf(d)).root, at: now, origin: 'shared', content: JSON.parse(JSON.stringify(contentOf(d))) }] }]),
     ];
     for (const [collection, doc] of writes) {
       const saved = await allDocuments.save(scopedCollection(collection, id.value), doc, { expectedRevision: 0 });
