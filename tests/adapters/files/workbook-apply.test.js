@@ -65,6 +65,17 @@ describe('opening and saving a workbook', () => {
     assert.deepEqual([full.periods.length, full.light[0].sunrise], [1, '0650'], 'the periods kept, the light replaced');
   });
 
+  it('an AO typed into a hand-made AO tab is set (corners pasted as N/W)', async () => {
+    const s = await start();
+    const { sheets } = await readXlsx(s.bytes);
+    sheets.find((x) => x.name === TABS.ao).rows.push(['AO IRON', 1, '38.88N 77.05W'], ['', 2, '18S UJ 3000 1000'], ['', 3, '', 38.95, -76.95]);
+    const o = await open(await writeXlsx(sheets));
+    assert.deepEqual(o.preview.ao, { action: 'set', name: 'AO IRON', corners: 3, first: '18S UJ 22179 05457' });
+    assert.ok(o.result.ok, JSON.stringify(o.result.problems));
+    const ao = okValue(await o.h.query('settings.get')).ao;
+    assert.deepEqual([ao.name, ao.points.length, ao.points[0]], ['AO IRON', 3, { lat: 38.88, lng: -77.05 }]);
+  });
+
   it('a workbook that is not one, or whose tabs have problems, opens nothing', async () => {
     const bad = await readWorkbookFile(new TextEncoder().encode('hello'), { fileName: 'x.xlsx', newId });
     assert.match(bad.problems[0].reason, /^x\.xlsx is not a workbook/);

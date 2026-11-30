@@ -51,6 +51,7 @@ export function previewPlan(plan) {
       };
     }),
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
+    ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
 }
 
@@ -86,6 +87,12 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       const m = /^(periods|light)\[(\d+)\](?:\.(\w+))?/.exec(p.field);
       problems.push({ tab: m?.[1] === 'light' ? 'Light' : 'Forecast', row: m ? f.lines[m[1]]?.[Number(m[2])] ?? 0 : 0, column: m?.[3] ?? '', reason: `${f.name}: ${p.reason}` });
     }
+  }
+  if (plan.ao) {
+    const settings = await client.ask('settings.get');
+    const r = settings.ok ? await client.send('settings.update', { expectedRevision: settings.value?.revision ?? 0, ao: plan.ao.value }) : settings;
+    if (r.ok) applied.push('the area of operations');
+    else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: 'AO', row: 0, column: '', reason: `${p.field.replace(/^ao\.?/, '')} ${p.reason}`.trim() })));
   }
   return { ok: problems.length === 0, applied, problems };
 }

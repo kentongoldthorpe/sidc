@@ -8,6 +8,7 @@
 //   Weapons    weapons per unit (to read; edited in the app)
 //   Forecast   weather periods, one forecast after another (editable)
 //   Light      light data (editable)
+//   AO         the area of operations, one row per corner (editable; no rows: no AO)
 //   _data      hidden: the project file itself (docs/PROJECT-FORMAT.md), in chunks, and a hash of each
 //              tab as written. Do not edit.
 //
@@ -26,10 +27,11 @@ import { parseNewGraphic } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
 import { treeHashes } from '../../domain/coa-tree.js';
+import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 1;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', units: 'Units', lines: 'Lines', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', units: 'Units', lines: 'Lines', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', ao: 'AO', data: '_data' });
 const CHUNK = 30000; // characters per _data cell (Excel's limit is 32 767)
 
 export const COA_COLUMNS = Object.freeze(['coa', 'description', 'version', 'units', 'lines', 'id']);
@@ -38,9 +40,10 @@ export const LINE_COLUMNS = Object.freeze(['coa', 'label', 'kind', 'side', 'colo
 export const WEAPON_COLUMNS = Object.freeze(['coa', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
+export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
 const TEXT_COLUMNS = Object.freeze({ // kept as text when typed into (Excel would make numbers or dates of them)
   [TABS.coas]: ['coa', 'id'], [TABS.units]: ['coa', 'sidc', 'mgrs', 'label', 'dtg', 'quantity', 'id'], [TABS.lines]: ['coa', 'label', 'points', 'id'],
-  [TABS.forecast]: ['forecast', 'date', 'period'], [TABS.light]: ['forecast', 'date', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset'],
+  [TABS.forecast]: ['forecast', 'date', 'period'], [TABS.ao]: ['name', 'mgrs'], [TABS.light]: ['forecast', 'date', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset'],
 });
 
 /**
@@ -74,6 +77,8 @@ const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 /** Numbers as numbers in the sheet (except in text columns), so Excel shows them as numbers. */
 const typed = (tab, columns) => (row) => row.map((v, i) => (typeof v === 'string' && NUMERIC.test(v) && !TEXT_COLUMNS[tab]?.includes(columns[i]) ? Number(v) : v));
 
+const aoRows = (ao) => (ao ? ao.points.map((p, i) => [ao.name ?? '', i + 1, mgrsOf(p) ?? '', p.lat, p.lng]) : []);
+
 /** The tabs as rows (header first), from a project file. */
 export function workbookTabs(project) {
   const coas = project.coas ?? [];
@@ -85,6 +90,7 @@ export function workbookTabs(project) {
     [TABS.weapons]: [WEAPON_COLUMNS, ...coas.flatMap((c) => c.symbols.flatMap((s) => (s.weapons ?? []).map((w) => [c.name, s.label, w.name ?? '', w.role ?? '', w.maxRange ?? '', w.minRange ?? '', w.arc ?? '', s.id])))],
     [TABS.forecast]: [FORECAST_COLUMNS, ...forecasts.flatMap(forecastRows)],
     [TABS.light]: [LIGHT_COLUMNS, ...forecasts.flatMap(lightRows)],
+    [TABS.ao]: [AO_COLUMNS, ...aoRows(project.settings?.ao)],
   };
 }
 const EDITABLE = Object.freeze([TABS.coas, TABS.units, TABS.lines, TABS.forecast, TABS.light]);
@@ -115,6 +121,7 @@ export function workbookSheets(project, { savedAt }) {
     [TABS.weapons, 'Weapons of each unit', 'No: in the app'],
     [TABS.forecast, 'Weather periods, by forecast', 'Yes'],
     [TABS.light, 'Light data, by forecast', 'Yes'],
+    [TABS.ao, 'The area of operations: one row per corner, in order (grid, or lat and lng)', 'Yes; delete every row for none'],
     [],
     ['Threat models, unit templates, critical values and slide settings are in the file too (in _data): edit them in the app.'],
   ];
@@ -130,6 +137,7 @@ export function workbookSheets(project, { savedAt }) {
     sheet(TABS.weapons, tabs[TABS.weapons], [16, 16, 16, 12, 10, 10, 8, 40]),
     sheet(TABS.forecast, tabs[TABS.forecast], [16, 12, 8]),
     sheet(TABS.light, tabs[TABS.light], [16, 12]),
+    sheet(TABS.ao, tabs[TABS.ao], [20, 8, 22, 14, 14]),
     { name: TABS.data, hidden: true, rows: [[WORKBOOK_FORMAT, WORKBOOK_VERSION], ['tabs', JSON.stringify(hashes)], ...chunks.map((c) => ['json', c])] },
   ];
 }
@@ -368,7 +376,29 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
       forecasts.set(key, entry);
     }
   }
-  return { project, edited, coas: changedCoas, forecasts: [...forecasts.values()], problems, notes };
+  // The area of operations: corners in row order; an unchanged row keeps its exact point.
+  let ao;
+  const aoTab = tab(TABS.ao);
+  if (isEdited(TABS.ao, aoTab)) {
+    edited.push(TABS.ao);
+    const was = project.settings?.ao ?? null;
+    const writtenRows = written[TABS.ao].slice(1).map((r) => Object.fromEntries(AO_COLUMNS.map((c, i) => [c, cellText(r[i])])));
+    const points = [];
+    for (const [i, { line, cells }] of aoTab.rows.entries()) {
+      const before = writtenRows[i];
+      const same = (c) => before && (cells[c] ?? '') === before[c];
+      if (before && was && same('mgrs') && same('lat') && same('lng')) { points.push(was.points[i]); continue; }
+      const text = cells.mgrs && !(before && same('mgrs') && !(same('lat') && same('lng'))) ? cells.mgrs : `${cells.lat ?? ''}, ${cells.lng ?? ''}`;
+      const read = readTypedPoints(text);
+      if (read.problem || read.points.length !== 1) { problems.push({ tab: TABS.ao, row: line, column: cells.mgrs ? 'mgrs' : 'lat', reason: read.problem?.reason ?? 'needs one point: a grid (mgrs), or lat and lng' }); continue; }
+      points.push(read.points[0]);
+    }
+    const name = (aoTab.rows.find((r) => r.cells.name)?.cells.name ?? '').trim();
+    if (points.length === 0) ao = { value: null };
+    else if (points.length < 3) problems.push({ tab: TABS.ao, row: aoTab.rows[0]?.line ?? 2, column: '', reason: `needs 3 or more corners (${points.length} given), or no rows for no area of operations` });
+    else ao = { value: { name, points } };
+  }
+  return { project, edited, coas: changedCoas, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });

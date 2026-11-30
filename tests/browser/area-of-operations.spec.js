@@ -56,11 +56,27 @@ describe('area of operations', () => {
     assert.equal(s.container.querySelector('path.ao-outline'), null);
   });
 
-  it('says which line is wrong', async () => {
+  it('says which point is wrong, and keeps the AO there was', async () => {
     const s = await setup();
+    type(s.panel.querySelector('[name="ao-points"]'), '18S UJ 2000 0000\n18S UJ 3000 1000');
+    button(s.panel, 'Set').click();
+    await waitFor(() => s.aoStore.get()?.points.length === 4);
     type(s.panel.querySelector('[name="ao-points"]'), '18S UJ 2000 0000\n18S UJ 300 1000');
     button(s.panel, 'Set').click();
-    assert.match(s.panel.querySelector('.field-error').textContent, /^Line 2: .*same number of digits/);
+    assert.match(s.panel.querySelector('.field-error').textContent, /^Point 2 \("18S UJ 300 1000"\) needs the same number of digits.* The area of operations is unchanged\.$/);
+    assert.equal(s.aoStore.get().points.length, 4, 'the AO set before is kept');
+  });
+
+  it('takes points pasted as people copy them: one line with semicolons, N/S/E/W, GeoJSON from a GIS', async () => {
+    const s = await setup();
+    const set = async (text) => { type(s.panel.querySelector('[name="ao-points"]'), text); button(s.panel, 'Set').click(); };
+    await set('38.88N 77.05W; 38.88N 76.95W; 38.95N 76.95W; 38.95N 77.05W');
+    await waitFor(() => s.aoStore.get()?.points.length === 4);
+    assert.deepEqual(s.aoStore.get().points[0], { lat: 38.88, lng: -77.05 });
+    await set('{"type":"Polygon","coordinates":[[[-77.1,38.8],[-76.9,38.8],[-76.9,39.0],[-77.1,38.8]]]}');
+    await waitFor(() => s.aoStore.get()?.points.length === 3);
+    assert.deepEqual(s.aoStore.get().points[2], { lat: 39, lng: -76.9 });
+    assert.match(s.panel.querySelector('[data-ao-note]').textContent, /GeoJSON.*closed area/);
   });
 
   it('flags units outside it in the list and the COA panel, and warns while a grid is typed', async () => {

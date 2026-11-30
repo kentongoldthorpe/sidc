@@ -996,6 +996,8 @@ header, Ctrl+S, a question before unsaved changes are replaced or the tab closed
 updated within a second of every change and kept after saving; the app resumes from it. The Project
 section is now the Workbook section (projects are workbooks).
 
+**WB-6 AO tab and pasted points ✅** (asked for 2026-11-30: a pasted set of coordinates made an area but not the AO). The AO tool read only one point per line; it now shares one reader with typed lines and areas (`src/domain/typed-points.js`, `readTypedPoints`): points per line or separated by `;`, decimal lat/lng (comma, space or tab), N/S/E/W either side and either order, degrees-minutes-seconds, MGRS, GeoJSON and WKT (longitude first), a pair whose first number exceeds 90 read as longitude, latitude (with a note), a repeated closing point dropped. A problem names the point and keeps the AO there was. The workbook has an `AO` tab (one row per corner).
+
 **WB-5 ✅.** Work saved before workbooks (browser storage, `serve.ps1`'s `data/`) is listed and brought
 in, left as it was. The CLI reads and writes workbooks (`convert`). Checked in the real app: an earlier
 version's COA brought in, saved, edited in another program, and opened with its edits shown and applied.

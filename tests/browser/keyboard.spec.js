@@ -101,11 +101,11 @@ describe('typed points (drawing without a mouse)', () => {
     assert.equal(field('draw-points').value, '', 'cleared after adding');
   });
 
-  it('names the line that cannot be read, and adds nothing', async () => {
+  it('names the point that cannot be read, and adds nothing', async () => {
     const { root, coa } = await start();
     type(field('draw-points'), '34.0, -118.3\nnorth of the river');
     button(root, 'Add from points').click();
-    await waitFor(() => /line 2/i.test(root.querySelector('.draw-form').textContent));
+    await waitFor(() => /Point 2 \("north of the river"\) is not a grid/.test(root.querySelector('.draw-form').textContent));
     assert.equal((await stored()).graphics.length, coa.graphics.length);
   });
 

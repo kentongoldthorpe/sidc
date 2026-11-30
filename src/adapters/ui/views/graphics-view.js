@@ -2,6 +2,7 @@
 // active COA, list them, and edit or delete the selected one. Drawing goes through the shared
 // drawer (the draw tool on the map collects the clicks); saving goes through the app client.
 import { el, describeError } from './dom.js';
+import { readTypedPoints } from '../../../domain/typed-points.js';
 import { GRAPHIC_KINDS, SIDES, graphicColor, shapeOf } from '../../../domain/graphic.js';
 import { createActiveCoa } from '../active-coa.js';
 
@@ -222,36 +223,22 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
       graphicSelection.set(result.value.graphic.id);
     });
   }
-  /** "34.1, -118.2" lines → points, or the number of the first line that is not a pair of numbers. */
-  function parsePoints(text) {
-    const points = [];
-    const lines = text.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (line === '') continue;
-      const m = /^(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)$/.exec(line);
-      if (m) { points.push({ lat: Number(m[1]), lng: Number(m[2]) }); continue; }
-      // Or an MGRS reference (E6-1): sent as it is, so the app checks it and stores the square's centre.
-      if (/^\d{1,2}\s*[A-Z]/i.test(line)) { points.push({ mgrs: line }); continue; }
-      return { badLine: i + 1 };
-    }
-    return { points };
-  }
-
   async function onAddTyped() {
     if (!coa) return;
-    const parsed = parsePoints(drawPoints.value);
-    if (parsed.badLine) { drawStatus.textContent = `Line ${parsed.badLine} is not "latitude, longitude" (decimal degrees) or an MGRS grid.`; return; }
+    // Pasted as people copy them: grids, lat/lng (any order, N/S/E/W, DMS), GeoJSON, WKT (typed-points.js).
+    const parsed = readTypedPoints(drawPoints.value);
+    if (parsed.problem) { drawStatus.textContent = `Point ${parsed.problem.index + 1} ("${parsed.problem.text}") ${parsed.problem.reason}.`; return; }
+    if (!parsed.points.length) { drawStatus.textContent = 'Type or paste the points first.'; return; }
     const shape = shapeOf(drawKind.value);
     let geometry;
     if (shape === 'circle') {
       const radius = parseKm(drawRadius.value);
-      if (parsed.points.length !== 1 || !(radius > 0)) { drawStatus.textContent = 'A ring needs one centre line and a radius in km.'; return; }
+      if (parsed.points.length !== 1 || !(radius > 0)) { drawStatus.textContent = 'A ring needs one centre point and a radius in km.'; return; }
       geometry = { center: parsed.points[0], radius };
     } else if (shape === 'sector') {
       const radius = parseKm(drawRadius.value);
       const bearing = degreesFrom(drawBearing.value);
-      if (parsed.points.length !== 1 || !(radius > 0) || bearing === undefined) { drawStatus.textContent = 'A sector needs one centre line, a radius in km, a bearing and an arc.'; return; }
+      if (parsed.points.length !== 1 || !(radius > 0) || bearing === undefined) { drawStatus.textContent = 'A sector needs one centre point, a radius in km, a bearing and an arc.'; return; }
       geometry = { center: parsed.points[0], radius, bearing, arc: degreesFrom(drawArc.value) ?? 60 };
     } else {
       geometry = { points: parsed.points };
@@ -259,13 +246,13 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
     const result = await client.send('graphic.add', { coaId: coa.id, kind: drawKind.value, side: drawSide.value, label: drawLabel.value, ...geometry });
     if (destroyed) return;
     if (!result.ok) {
-      // Say which line was wrong: a problem at points[2] or center is the 3rd or only line typed.
+      // Say which point was wrong: a problem at points[2] or center is the 3rd or only point typed.
       const p = result.error.details?.problems?.[0];
       const n = p ? /^points\[(\d+)\]/.exec(p.field)?.[1] ?? (p.field.startsWith('center') ? 0 : null) : null;
-      drawStatus.textContent = n !== null && p ? `Line ${Number(n) + 1}: ${p.reason}` : describeError(result.error);
+      drawStatus.textContent = n !== null && p ? `Point ${Number(n) + 1}: ${p.reason}` : describeError(result.error);
       return;
     }
-    drawStatus.textContent = '';
+    drawStatus.textContent = parsed.notes.join(' ');
     drawPoints.value = '';
     drawLabel.value = '';
     graphicSelection.set(result.value.graphic.id);

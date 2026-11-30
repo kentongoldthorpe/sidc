@@ -315,7 +315,12 @@ describe('Lines & areas panel section', () => {
     assert.deepEqual(g.points[1], { lat: 38.92, lng: -77 });
     type(field(panel, 'draw-points'), '18S UJ 2348 0648\n18S UJ 2348 064');
     button(panel, 'Add from points').click();
-    await waitFor(() => /^Line 2: .*same number of digits/.test(panel.textContent.match(/Line 2: [^\n]*/)?.[0] ?? ''));
+    await waitFor(() => /Point 2 \("18S UJ 2348 064"\) needs the same number of digits/.test(panel.textContent));
+    // Pasted as one line, separated by semicolons, with hemisphere letters: read too.
+    type(field(panel, 'draw-points'), '38.88N 77.05W; 38.90N 77.00W');
+    button(panel, 'Add from points').click();
+    await waitFor(async () => (await stored()).graphics.length === 2);
+    assert.deepEqual((await stored()).graphics[1].points, [{ lat: 38.88, lng: -77.05 }, { lat: 38.9, lng: -77 }]);
   });
 
   it('deletes the selected graphic', async () => {

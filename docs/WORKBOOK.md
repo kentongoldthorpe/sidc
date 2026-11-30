@@ -58,6 +58,7 @@ where it was saved: open the app the same way as before (the same address, or `s
 | `Weapons` | The weapons of each unit | No: edit them in the app |
 | `Forecast` | Weather periods, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |
 | `Light` | Light data, by `forecast` | Yes |
+| `AO` | The area of operations: one row per corner, in order: `name`, `point`, `mgrs`, `lat`, `lng` | Yes: a corner's grid (or lat and lng), add or delete corners; no rows: no AO |
 | `_data` (hidden) | The project file itself, in chunks, and a hash of each tab as written | **No** |
 
 Threat models, unit templates, critical values and slide settings travel in `_data`: edit them in the
@@ -72,6 +73,8 @@ app. Every tab is printed with the marking at the top and bottom of each page.
   row naming a COA that is not there yet adds that COA.
 - **Delete a row**: the item is removed.
 - Move a unit to another COA by changing its `coa`.
+- A grid or position cell takes what the app's typed points take: `18S UJ 2348 0648`, `38.89, -77.04`,
+  `38.89N 77.04W`, degrees-minutes-seconds.
 - Do not change `id`s, rename the tabs or their columns, or edit `_data`.
 
 On opening, every edited tab is compared with what the app wrote, and the changes are listed COA by
@@ -87,7 +90,7 @@ compared at the 15 significant digits spreadsheets keep.
 ### A workbook made by hand
 
 A workbook with no `_data` tab (made in Excel, or from another system) is read as all new: its
-`Units`, `Lines`, `COAs`, `Forecast` and `Light` tabs, with the columns above, become a project in
+`Units`, `Lines`, `COAs`, `Forecast`, `Light` and `AO` tabs, with the columns above, become a project in
 one go. Save it from the app to get the full workbook.
 
 ## On the command line

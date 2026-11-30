@@ -145,7 +145,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length;
+    const edits = p.coas.length + p.forecasts.length + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -160,7 +160,10 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
         ]),
         ...p.forecasts.map((f) => el('tr', { class: 'change-change', dataset: { change: 'weather' } },
           el('td', { class: 'change-action', text: f.isNew ? 'Add' : 'Replace' }), el('td', { text: `Forecast ${f.name}` }),
-          el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') })))));
+          el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') }))),
+        ...(p.ao ? [el('tr', { class: `change-${p.ao.action === 'clear' ? 'remove' : 'change'}`, dataset: { change: 'ao' } },
+          el('td', { class: 'change-action', text: { set: 'Set', change: 'Change', clear: 'Clear' }[p.ao.action] }), el('td', { text: `Area of operations${p.ao.name ? ` ${p.ao.name}` : ''}` }),
+          el('td', { text: p.ao.action === 'clear' ? 'no rows: none' : `${p.ao.corners} corners, the first at ${p.ao.first}` }))] : [])));
     applyButton.hidden = false; plainButton.hidden = false;
     openDialog.showModal();
   }

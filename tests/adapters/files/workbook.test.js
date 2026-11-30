@@ -20,6 +20,7 @@ async function project() {
   okValue(await h.dispatch('graphic.add', { coaId: coa.id, expectedRevision: r++, kind: 'rangeRing', label: 'R1', center: { mgrs: '18S UJ 2300 0650' }, radius: 3000 }));
   const f = okValue(await h.dispatch('weather.create', { name: 'Fcst 1' }));
   okValue(await h.dispatch('weather.import', { forecastId: f.id, expectedRevision: f.revision, periods: [{ date: '2026-11-29', half: '0000-1200', windSpeedKt: 10 }, { date: '2026-11-29', half: '1200-2400', windSpeedKt: 5 }], light: [{ date: '2026-11-29', sunrise: '0645' }] }));
+  okValue(await h.dispatch('settings.update', { expectedRevision: 0, ao: { name: 'AO IRON', points: [{ lat: 38.8812345678, lng: -77.05 }, { lat: 38.88, lng: -76.95 }, { lat: 38.95, lng: -76.95 }] } }));
   return { doc: okValue(await h.query('project.export')), coaId: coa.id, u1, u2 };
 }
 let n = 0;
@@ -32,7 +33,7 @@ describe('the workbook', () => {
   it('opens untouched to exactly the project, with no edits', async () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
-    assert.deepEqual(sheets.map((s) => [s.name, s.hidden]), [['README', false], ['COAs', false], ['Units', false], ['Lines', false], ['Weapons', false], ['Forecast', false], ['Light', false], ['_data', true]]);
+    assert.deepEqual(sheets.map((s) => [s.name, s.hidden]), [['README', false], ['COAs', false], ['Units', false], ['Lines', false], ['Weapons', false], ['Forecast', false], ['Light', false], ['AO', false], ['_data', true]]);
     const plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.project, doc);
     assert.deepEqual([plan.edited, plan.coas, plan.forecasts, plan.problems], [[], [], [], []]);
@@ -109,6 +110,35 @@ describe('the workbook', () => {
     assert.deepEqual(plan.coas.map((c) => [c.name, c.after.symbols.map((s) => s.label), c.after.graphics.map((g) => g.label)]), [['COA A', ['1 MRC', '2 MRC'], ['PL GOLD']]]);
     assert.deepEqual(plan.forecasts[0].light, [{ date: '2026-11-29', sunrise: '0630', sunset: '1700' }]);
     assert.ok(treeHashes(plan.coas[0].after).root);
+  });
+});
+
+describe('the AO tab', () => {
+  it('shows each corner; a changed grid moves that corner, a new row adds one, the rest keep every digit', async () => {
+    const { doc } = await project();
+    const sheets = await roundTrip(doc);
+    const ao = sheet(sheets, TABS.ao).rows;
+    assert.deepEqual(ao[0], ['name', 'point', 'mgrs', 'lat', 'lng']);
+    assert.deepEqual(ao[1].slice(0, 2), ['AO IRON', 1]);
+    ao[3][2] = '18S UJ 3000 1000';
+    ao.push(['', 4, '', 38.95, -77.05]);
+    const plan = planWorkbook(sheets, { newId });
+    assert.deepEqual([plan.problems, plan.edited], [[], ['AO']]);
+    const { name, points } = plan.ao.value;
+    assert.equal(name, 'AO IRON');
+    assert.deepEqual(points.length, 4);
+    assert.deepEqual(points[0], { lat: 38.8812345678, lng: -77.05 }, 'untouched: exact');
+    assert.equal(points[3].lat, 38.95);
+  });
+
+  it('no rows: no AO; fewer than 3 corners is a problem', async () => {
+    const { doc } = await project();
+    let sheets = await roundTrip(doc);
+    sheet(sheets, TABS.ao).rows.splice(1);
+    assert.deepEqual(planWorkbook(sheets, { newId }).ao, { value: null });
+    sheets = await roundTrip(doc);
+    sheet(sheets, TABS.ao).rows.splice(2);
+    assert.match(planWorkbook(sheets, { newId }).problems[0].reason, /3 or more corners/);
   });
 });
 
