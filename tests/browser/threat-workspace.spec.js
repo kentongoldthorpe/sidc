@@ -168,8 +168,8 @@ describe('template editor', () => {
     const { panel, stored, sa15 } = await setup();
     button(panel, 'Add unit').click();
     await waitFor(() => field(panel, 'unit-x'));
-    choose(field(panel, 'affiliation'), '6');
-    choose(field(panel, 'unitType'), '130100');
+    choose(field(panel, 'unit-symbol-identity'), '6');
+    choose(field(panel, 'unit-symbol-entity'), '130100');
     type(field(panel, 'unit-label'), 'AD Bty');
     type(field(panel, 'unit-x'), '-1200');
     type(field(panel, 'unit-y'), '-3000');

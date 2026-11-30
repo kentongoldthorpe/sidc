@@ -4,7 +4,7 @@
 import { mgrsOf, parseMgrs, toMgrs } from '../../../domain/mgrs.js';
 import { insideAo } from '../../../domain/area-of-operations.js';
 import { el, describeError } from './dom.js';
-import { AFFILIATIONS, UNIT_TYPES, ECHELONS, composeSidc, readSidc } from '../sidc-builder.js';
+import { mountSymbolPicker, DEFAULT_SIDC } from './symbol-picker.js';
 import { createActiveCoa } from '../active-coa.js';
 import { mountWeaponsEditor } from './weapons-editor.js';
 import { unitFromTemplate } from '../../../domain/unit-template.js';
@@ -16,7 +16,6 @@ const TEXT_MODIFIERS = Object.freeze([
 const PREVIEW_DELAY_MS = 150;
 const THUMB_SIZE = 22;
 const PREVIEW_SIZE = 56;
-const DEFAULT_SIDC = composeSidc({ affiliation: '3', unitType: '121100', echelon: '00', hq: false });
 /** Copies made within the same COA are nudged south-east so they don't sit on the originals. */
 const SAME_COA_OFFSET = Object.freeze({ lat: -0.005, lng: 0.005 });
 const unitsText = (n) => `${n} unit${n === 1 ? '' : 's'}`;
@@ -229,13 +228,9 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     const errors = {};
     const add = (name, built) => { fields[name] = built.control; errors[name] = errorSlot(name); return [built.row, errors[name]]; };
 
-    const affiliation = select('affiliation', 'Affiliation', AFFILIATIONS);
-    const unitType = select('unitType', 'Unit type', [['', 'Custom (typed SIDC)'], ...UNIT_TYPES]);
-    const echelon = select('echelon', 'Echelon', ECHELONS);
-    const hq = el('input', { attrs: { type: 'checkbox', name: 'hq' } });
-    Object.assign(fields, { affiliation: affiliation.control, unitType: unitType.control, echelon: echelon.control, hq });
-
     const sidcRows = add('sidc', input('sidc', 'SIDC', { spellcheck: 'false', inputmode: 'text' }));
+    // Every field of the SIDC as lists from the standard's tables (symbol set, entity, modifiers 1 and 2…).
+    const symbolPicker = mountSymbolPicker({ input: fields.sidc, name: 'unit-symbol' });
     const preview = el('div', { class: 'unit-preview', dataset: { preview: '' }, attrs: { 'aria-hidden': 'true' } });
     const status = el('p', { class: 'preview-status', dataset: { previewStatus: '' }, attrs: { 'aria-live': 'polite' } });
     const labelRows = add('label', input('label', 'Label (unique designation)'));
@@ -271,8 +266,7 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
       linkNote,
       startFrom ? el('label', { class: 'field' }, el('span', { text: 'Unit template' }), startFrom) : null,
       el('fieldset', { class: 'builder' }, el('legend', { text: 'Symbol' }),
-        affiliation.row, unitType.row, echelon.row,
-        el('label', { class: 'check' }, hq, el('span', { text: 'Headquarters' })),
+        symbolPicker.element,
         ...sidcRows, el('div', { class: 'preview-row' }, preview, status)),
       ...labelRows,
       ...mgrsRows,
@@ -289,22 +283,20 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
         mode === 'edit' ? el('button', { attrs: { type: 'button' }, text: 'Copy unit', on: { click: copyEditedUnit } }) : null,
         mode === 'edit' ? el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete unit', on: { click: askDelete } }) : null));
 
-    form = { mode, symbolId, element, fields, errors, preview, status, pickButton, weapons, linkNote, previewTimer: null, touched: new Set() };
+    form = { mode, symbolId, element, fields, errors, preview, status, pickButton, weapons, linkNote, symbolPicker, previewTimer: null, touched: new Set() };
     fillForm(symbol ?? { sidc: DEFAULT_SIDC, label: '', position: null, modifiers: {} }, { onlyUntouched: false });
 
     // Which fields the user has changed (the builder edits the SIDC; Pick on map edits the position).
-    const BUILDER = ['affiliation', 'unitType', 'echelon', 'hq'];
     const touch = (event) => {
       const name = event.target.name;
-      if (!name || name.startsWith('unit-weapons')) return; // the weapons list says when it changes
-      form.touched.add(BUILDER.includes(name) ? 'sidc' : name.startsWith('details-') ? 'details' : name);
+      if (!name || name.startsWith('unit-weapons') || name === 'unit-symbol-search') return; // the weapons list says when it changes
+      form.touched.add(name.startsWith('unit-symbol-') ? 'sidc' : name.startsWith('details-') ? 'details' : name);
     };
     element.addEventListener('input', touch);
     element.addEventListener('change', touch);
 
-    // Builder ⇄ SIDC.
-    for (const name of ['affiliation', 'unitType', 'echelon', 'hq']) fields[name].addEventListener('change', onBuilderChange);
-    fields.sidc.addEventListener('input', () => { syncBuilderFromSidc(); schedulePreview(); });
+    // The picker writes the SIDC (and fires its input event); a typed SIDC sets the picker.
+    fields.sidc.addEventListener('input', () => schedulePreview());
     fields.label.addEventListener('input', schedulePreview);
     fields.direction.addEventListener('input', schedulePreview);
     // Grid ⇄ lat/long (E6-1): a typed grid fills in lat/long; typed lat/long fills in the grid.
@@ -392,22 +384,7 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     formSlot.replaceChildren();
   }
 
-  function syncBuilderFromSidc() {
-    const parts = readSidc(form.fields.sidc.value);
-    form.fields.unitType.value = parts ? parts.unitType : '';
-    if (parts) {
-      form.fields.affiliation.value = parts.affiliation;
-      form.fields.echelon.value = parts.echelon;
-      form.fields.hq.checked = parts.hq;
-    }
-  }
-
-  function onBuilderChange() {
-    const f = form.fields;
-    if (f.unitType.value === '') return; // custom SIDC: the builder cannot express it
-    f.sidc.value = composeSidc({ affiliation: f.affiliation.value, unitType: f.unitType.value, echelon: f.echelon.value, hq: f.hq.checked });
-    schedulePreview();
-  }
+  function syncBuilderFromSidc() { form?.symbolPicker.set(form.fields.sidc.value); }
 
   function schedulePreview(delay = PREVIEW_DELAY_MS) {
     clearTimeout(form.previewTimer);

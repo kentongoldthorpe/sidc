@@ -3,7 +3,7 @@
 // unit is "placed" when the COA has a unit of that name. In the workbook each ORBAT is a sheet
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 import { el, describeError } from './dom.js';
-import { AFFILIATIONS, UNIT_TYPES, ECHELONS, composeSidc, readSidc } from '../sidc-builder.js';
+import { mountSymbolPicker } from './symbol-picker.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
 
 const DEFAULT_SIDC = '10061000001211000000';
@@ -111,10 +111,8 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
     const select = (name, options) => el('select', { attrs: { name } }, ...options.map(([v, text]) => el('option', { attrs: { value: v }, text })));
     const fromTemplate = select('orbat-template', [['', 'None'], ...templates.map((t) => [t.name, t.name])]);
-    const affiliation = select('orbat-affiliation', AFFILIATIONS);
-    const unitType = select('orbat-unit-type', [['', 'Custom (typed SIDC)'], ...UNIT_TYPES]);
-    const echelon = select('orbat-echelon', ECHELONS);
-    const sidc = el('input', { attrs: { name: 'orbat-sidc', autocomplete: 'off', spellcheck: 'false' } });
+    const sidc = el('input', { attrs: { name: 'orbat-sidc', autocomplete: 'off', spellcheck: 'false', value: DEFAULT_SIDC } });
+    const symbol = mountSymbolPicker({ input: sidc, name: 'orbat-symbol' });
     const label = el('input', { attrs: { name: 'orbat-label', autocomplete: 'off', maxlength: 30, placeholder: 'e.g. 1/21' } });
     const higher = el('input', { attrs: { name: 'orbat-higher', autocomplete: 'off', maxlength: 21 } });
     const quantity = el('input', { attrs: { name: 'orbat-quantity', autocomplete: 'off', maxlength: 9 } });
@@ -122,17 +120,10 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     const hvt = el('input', { attrs: { type: 'checkbox', name: 'orbat-hvt' } });
     const preview = el('span', { class: 'unit-thumb' });
     const showSidc = (value) => {
-      sidc.value = value;
-      const parts = readSidc(value);
-      affiliation.value = parts?.affiliation ?? '6';
-      unitType.value = parts?.unitType ?? '';
-      echelon.value = parts?.echelon ?? '00';
+      symbol.set(value);
       preview.replaceChildren(thumb(value));
     };
-    [affiliation, unitType, echelon].forEach((c) => c.addEventListener('change', () => {
-      if (unitType.value) showSidc(composeSidc({ affiliation: affiliation.value, unitType: unitType.value, echelon: echelon.value, hq: false }));
-    }));
-    sidc.addEventListener('change', () => showSidc(sidc.value.trim()));
+    sidc.addEventListener('input', () => preview.replaceChildren(thumb(sidc.value.trim())));
     let weapons = u?.weapons ?? [];
     let details = u?.details ?? {};
     fromTemplate.addEventListener('change', () => {
@@ -163,8 +154,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     editing = { index };
     editor.replaceChildren(el('fieldset', { class: 'group', dataset: { orbatEditor: '' } }, el('legend', { text: u ? `Edit ${u.label || 'unit'}` : `Add a unit to ${o.name}` }),
       field('From unit template (optional)', fromTemplate),
-      el('div', { class: 'position' }, field('Affiliation', affiliation), field('Echelon', echelon)),
-      field('Unit type', unitType),
+      symbol.element,
       el('div', { class: 'preview-row' }, field('SIDC', sidc), preview),
       el('div', { class: 'position' }, field('Name', label), field('Higher formation', higher)),
       el('div', { class: 'position' }, field('Quantity', quantity), field('Staff comments', comments)),

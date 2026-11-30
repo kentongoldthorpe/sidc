@@ -3,7 +3,7 @@
 // (symbol, label, position in metres, facing, weapons, HVT tag) and lines and areas drawn on the
 // template canvas. Every change replaces the formation (threat-model.set-template) through the store.
 import { el, describeError } from './dom.js';
-import { AFFILIATIONS, UNIT_TYPES, ECHELONS, composeSidc, readSidc } from '../sidc-builder.js';
+import { mountSymbolPicker } from './symbol-picker.js';
 import { GRAPHIC_KINDS, shapeOf } from '../../../domain/graphic.js';
 import { KIND_NAMES } from './graphics-view.js';
 import { mountWeaponsEditor } from './weapons-editor.js';
@@ -80,12 +80,8 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
     const inPlay = store.play() !== 'formation';
     const touched = new Set();
     const track = (key, control) => { ['input', 'change'].forEach((t) => control.addEventListener(t, () => touched.add(key))); return control; };
-    const select = (name, options) => el('select', { attrs: { name } }, ...options.map(([v, t]) => el('option', { attrs: { value: v }, text: t })));
-    const affiliation = select('affiliation', AFFILIATIONS);
-    const unitType = select('unitType', [['', 'Custom (typed SIDC)'], ...UNIT_TYPES]);
-    const echelon = select('echelon', ECHELONS);
-    const hq = el('input', { attrs: { type: 'checkbox', name: 'hq' } });
-    const sidc = track('sidc', el('input', { attrs: { name: 'unit-sidc', autocomplete: 'off', spellcheck: 'false' } }));
+    const sidc = track('sidc', el('input', { attrs: { name: 'unit-sidc', autocomplete: 'off', spellcheck: 'false', value: DEFAULT_SIDC } }));
+    const symbol = mountSymbolPicker({ input: sidc, name: 'unit-symbol' }); // its lists write the SIDC (and mark it touched)
     const label = track('label', el('input', { attrs: { name: 'unit-label', autocomplete: 'off', maxlength: 30 } }));
     const x = track('x', el('input', { attrs: { name: 'unit-x', inputmode: 'decimal', autocomplete: 'off' } }));
     const y = track('y', el('input', { attrs: { name: 'unit-y', inputmode: 'decimal', autocomplete: 'off' } }));
@@ -111,19 +107,7 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
     });
     const errors = el('ul', { class: 'import-problems' });
 
-    const fromBuilder = () => {
-      touched.add('sidc');
-      if (unitType.value) sidc.value = composeSidc({ affiliation: affiliation.value, unitType: unitType.value, echelon: echelon.value, hq: hq.checked });
-    };
-    [affiliation, unitType, echelon, hq].forEach((c) => c.addEventListener('change', fromBuilder));
-    const showSidc = (value) => {
-      sidc.value = value;
-      const parts = readSidc(value);
-      affiliation.value = parts?.affiliation ?? '6';
-      unitType.value = parts?.unitType ?? '';
-      echelon.value = parts?.echelon ?? '00';
-      hq.checked = parts?.hq ?? false;
-    };
+    const showSidc = (value) => symbol.set(value);
 
     function sync(u) {
       if (!touched.has('sidc')) showSidc(u.sidc);
@@ -186,9 +170,7 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
     const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
     unitEditor.replaceChildren(el('fieldset', { class: 'group' }, el('legend', { text: unit ? `Edit ${unit.label || 'unit'}` : 'New unit' }),
       startFrom ? field('Unit template', startFrom) : null,
-      el('div', { class: 'position' }, field('Affiliation', affiliation), field('Echelon', echelon)),
-      field('Unit type', unitType),
-      el('label', { class: 'check' }, hq, el('span', { text: 'Headquarters' })),
+      symbol.element,
       field('SIDC', sidc), field('Label', label),
       el('div', { class: 'position' }, field('Across, x (m)', x), field('Along, y (m)', y)),
       el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, text: 'Pick on canvas', on: { click: pick } })),

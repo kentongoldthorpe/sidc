@@ -80,7 +80,7 @@ app. Every sheet is printed with the marking at the top and bottom of each page.
 ### Orders of battle into COAs
 
 The first eight columns of an `ORBAT_…` sheet are the first eight of every `…_units` sheet. So: build
-the order of battle in the app (its symbol builder makes the codes), save, then in Excel select the
+the order of battle in the app (its symbol picker makes the codes, modifiers included), save, then in Excel select the
 ORBAT's rows (columns A to H), paste them into a COA's units sheet, and type the grids in the `mgrs`
 column. Open the workbook: the new units are shown, then added. A unit's `template` names a unit
 template in the project; it fills in the symbol (when `sidc` is blank) and copies the weapons and

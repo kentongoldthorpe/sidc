@@ -8,6 +8,7 @@ files and update this table (the test suite checks the versions here match the b
 |---|---|---|---|---|
 | Leaflet | 1.9.4 | `leaflet/leaflet.js`, `leaflet/leaflet.css`, `leaflet/images/*` | https://www.npmjs.com/package/leaflet (https://github.com/Leaflet/Leaflet) | BSD-2-Clause (`leaflet/LICENSE`) |
 | milsymbol | 3.0.5 | `milsymbol/milsymbol.js` | https://www.npmjs.com/package/milsymbol (https://github.com/spatialillusions/milsymbol) | MIT (`milsymbol/LICENSE`) |
+| mil-std-2525 | 0.2.8 | `mil-std-2525/2525d/*.tsv` (the MIL-STD-2525D Change 1 tables) | https://www.npmjs.com/package/mil-std-2525 (https://github.com/spatialillusions/mil-std-2525) | MIT (`mil-std-2525/LICENSE`) |
 
 SHA-256 checksums:
 
@@ -20,3 +21,7 @@ bcd2e1be63e75935ca318037523e01379e07d0c0b5c22cb82465ccaef59f058c  milsymbol/mils
 `vendor/package.json` sets `"type": "commonjs"` so Node can `require()` these UMD bundles from
 tests, while the project root is `"type": "module"`. In the browser they are loaded with classic
 `<script>` tags and expose the globals `L` and `ms`, which only `src/main.js` reads.
+
+The `mil-std-2525` tables are not loaded by the app: `tools/build-symbology.mjs` (`npm run
+build:symbology`) turns them into `src/adapters/ui/symbology-2525d.js`, the symbol picker's lists,
+and `tests/symbology.test.js` fails when that file is behind them.

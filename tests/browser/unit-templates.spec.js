@@ -28,7 +28,7 @@ describe('Unit templates panel', () => {
     const s = await panel();
     button(s.host, 'New template').click();
     type(field(s.host, 'template-name'), 'BMP-2 Coy');
-    choose(field(s.host, 'template-unit-type'), '121100');
+    choose(field(s.host, 'template-symbol-entity'), '121100');
     type(field(s.host, 'template-label'), 'MRC');
     type(field(s.host, 'template-weapons-name'), '30 mm cannon');
     type(field(s.host, 'template-weapons-max'), '2');

@@ -46,26 +46,42 @@ describe('symbol editor', () => {
     assert.deepEqual(unitLabels(root), ['A/1-5', '10061000001205000000']);
   });
 
-  it('builds a SIDC from affiliation, unit type, echelon and HQ, with a live preview', async () => {
+  it('builds a SIDC from the picker: identity, entity, echelon, HQ and modifiers 1 and 2, with a live preview', async () => {
     const { root } = await mountEditor();
     button(root, 'Add unit').click();
-    choose(field(root, 'affiliation'), '6');
-    choose(field(root, 'unitType'), '120500');
-    choose(field(root, 'echelon'), '15');
-    check(field(root, 'hq'), true);
-    assert.equal(field(root, 'sidc').value, '10061002151205000000');
+    choose(field(root, 'unit-symbol-identity'), '6');
+    choose(field(root, 'unit-symbol-entity'), '120500');
+    choose(field(root, 'unit-symbol-amplifier'), '15');
+    choose(field(root, 'unit-symbol-hq'), '2');
+    choose(field(root, 'unit-symbol-modifier1'), '03');
+    choose(field(root, 'unit-symbol-modifier2'), '01');
+    assert.equal(field(root, 'sidc').value, '10061002151205000301');
     await waitFor(() => root.querySelector('[data-preview] svg') && /valid/i.test(root.querySelector('[data-preview-status]').textContent));
   });
 
-  it('reflects a typed SIDC in the builder, and shows a typed custom SIDC as custom', async () => {
+  it('lists modifiers by category, finds entities by name, and changes lists with the symbol set', async () => {
     const { root } = await mountEditor();
     button(root, 'Add unit').click();
-    type(field(root, 'sidc'), '10031000161211000000');
-    assert.deepEqual([field(root, 'affiliation').value, field(root, 'unitType').value, field(root, 'echelon').value, field(root, 'hq').checked], ['3', '121100', '16', false]);
+    const groups = [...field(root, 'unit-symbol-modifier1').querySelectorAll('optgroup')].map((g) => g.label);
+    assert.ok(groups.includes('Capability'), groups.join());
+    type(field(root, 'unit-symbol-search'), 'air defense');
+    assert.ok([...field(root, 'unit-symbol-entity').options].some((o) => o.value === '130100'));
+    assert.ok(![...field(root, 'unit-symbol-entity').options].some((o) => o.value === '120500'), 'armor is filtered out');
+    assert.equal(field(root, 'unit-symbol-entity').selectedOptions[0].textContent, '· Infantry', 'the chosen entity stays, by name');
+    choose(field(root, 'unit-symbol-set'), '15'); // land equipment: mobility instead of echelon
+    assert.equal(field(root, 'sidc').value.slice(4, 6), '15');
+    assert.equal(field(root, 'sidc').value.slice(10, 16), '000000');
+    assert.equal(field(root, 'unit-symbol-amplifier').closest('label').firstChild.textContent, 'Mobility');
+  });
+
+  it('reflects a typed SIDC in the picker, and leaves a code it cannot express alone', async () => {
+    const { root } = await mountEditor();
+    button(root, 'Add unit').click();
+    type(field(root, 'sidc'), '10031002161211000102');
+    assert.deepEqual(['identity', 'entity', 'amplifier', 'hq', 'modifier1', 'modifier2'].map((k) => field(root, `unit-symbol-${k}`).value), ['3', '121100', '16', '2', '01', '02']);
     type(field(root, 'sidc'), 'SFGPUCI----D---');
-    assert.equal(field(root, 'unitType').value, '');
-    choose(field(root, 'affiliation'), '6');
-    assert.equal(field(root, 'sidc').value, 'SFGPUCI----D---', 'the builder must not overwrite a SIDC it cannot express');
+    assert.match(root.querySelector('[data-picker-note]').textContent, /Not a 20-digit SIDC/);
+    assert.equal(field(root, 'sidc').value, 'SFGPUCI----D---', 'the picker must not overwrite a SIDC it cannot express');
     await waitFor(() => root.querySelector('[data-preview] svg'));
   });
 
@@ -136,7 +152,7 @@ describe('symbol editor', () => {
     symbolSelection.set(symbols[0].id);
     await waitFor(() => field(root, 'label')?.value === 'A/1-5');
     type(field(root, 'label'), 'A/2-5');
-    choose(field(root, 'unitType'), '120500');
+    choose(field(root, 'unit-symbol-entity'), '120500');
     type(field(root, 'lat'), '10');
     save(root);
     await waitFor(() => unitLabels(root).includes('A/2-5'));

@@ -3,7 +3,7 @@
 // copies them. Templates can be imported and exported as a file (docs/UNIT-TEMPLATES.md). The old
 // systems list can be turned into templates in one step.
 import { el, describeError } from './dom.js';
-import { AFFILIATIONS, UNIT_TYPES, ECHELONS, composeSidc, readSidc } from '../sidc-builder.js';
+import { mountSymbolPicker } from './symbol-picker.js';
 import { mountWeaponsEditor, describeWeapon } from './weapons-editor.js';
 
 const DEFAULT_SIDC = '10061000001211000000'; // hostile infantry: most templates describe the threat
@@ -78,12 +78,9 @@ export function mountUnitTemplatesView({ client, root, saveFile, summary = null 
     const t = templateId ? templates.find((x) => x.id === templateId) : null;
     if (templateId && !t) return;
     const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
-    const select = (name, options) => el('select', { attrs: { name } }, ...options.map(([v, text]) => el('option', { attrs: { value: v }, text })));
     const name = el('input', { attrs: { name: 'template-name', autocomplete: 'off', maxlength: 60, placeholder: 'e.g. BMP-2 Coy' } });
-    const affiliation = select('template-affiliation', AFFILIATIONS);
-    const unitType = select('template-unit-type', [['', 'Custom (typed SIDC)'], ...UNIT_TYPES]);
-    const echelon = select('template-echelon', ECHELONS);
-    const sidc = el('input', { attrs: { name: 'template-sidc', autocomplete: 'off', spellcheck: 'false' } });
+    const sidc = el('input', { attrs: { name: 'template-sidc', autocomplete: 'off', spellcheck: 'false', value: DEFAULT_SIDC } });
+    const symbol = mountSymbolPicker({ input: sidc, name: 'template-symbol' });
     const label = el('input', { attrs: { name: 'template-label', autocomplete: 'off', maxlength: 30 } });
     const facing = el('input', { attrs: { name: 'template-facing', inputmode: 'decimal', autocomplete: 'off', placeholder: 'none' } });
     const hvt = el('input', { attrs: { type: 'checkbox', name: 'template-hvt' } });
@@ -91,16 +88,7 @@ export function mountUnitTemplatesView({ client, root, saveFile, summary = null 
     const details = Object.fromEntries(['strength', 'reference', 'notes'].map((k) => [k, el('input', { attrs: { name: `template-${k}`, autocomplete: 'off' } })]));
     const errors = el('ul', { class: 'import-problems' });
 
-    const showSidc = (value) => {
-      sidc.value = value;
-      const parts = readSidc(value);
-      affiliation.value = parts?.affiliation ?? '6';
-      unitType.value = parts?.unitType ?? '';
-      echelon.value = parts?.echelon ?? '00';
-    };
-    [affiliation, unitType, echelon].forEach((c) => c.addEventListener('change', () => {
-      if (unitType.value) sidc.value = composeSidc({ affiliation: affiliation.value, unitType: unitType.value, echelon: echelon.value, hq: false });
-    }));
+    const showSidc = (value) => symbol.set(value);
     name.value = t?.name ?? '';
     showSidc(t?.sidc ?? DEFAULT_SIDC);
     label.value = t?.label ?? '';
@@ -131,8 +119,7 @@ export function mountUnitTemplatesView({ client, root, saveFile, summary = null 
     editing = { templateId };
     editor.replaceChildren(el('fieldset', { class: 'group', dataset: { templateEditor: '' } }, el('legend', { text: t ? `Edit ${t.name}` : 'New unit template' }),
       field('Name', name),
-      el('div', { class: 'position' }, field('Affiliation', affiliation), field('Echelon', echelon)),
-      field('Unit type', unitType), field('SIDC', sidc), field('Label', label),
+      symbol.element, field('SIDC', sidc), field('Label', label),
       field('Facing (degrees; weapons with an arc point this way)', facing),
       el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })),
       weapons.element,
