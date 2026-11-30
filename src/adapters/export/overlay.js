@@ -141,7 +141,7 @@ function sheetSvg({ coa, symbols, sheet, layout, scale, weapons }) {
       ? (() => { const ps = g.points.map(mm); return [f2(ps.reduce((a, p) => a + p[0], 0) / ps.length), f2(ps.reduce((a, p) => a + p[1], 0) / ps.length)]; })()
       : mm(g.center);
     if (g.annotation && shape === 'line') out.push(labelAt(g.annotation, at, 'label note', g.label ? -5 : -1.8));
-    if (g.label) out.push(labelAt(g.label, at, 'label', shape === 'line' ? -1.8 : 1));
+    if (graphicText(g)) out.push(labelAt(graphicText(g), at, 'label', shape === 'line' ? -1.8 : 1));
   }
   coa.symbols.forEach((u, i) => {
     const [x, y] = mm(u.position);

@@ -24,7 +24,7 @@ async function coaWithPoints() {
 describe('point graphics and NAI / TAI', () => {
   it('a point has exactly one position and no annotation; its text is its code and name', async () => {
     const { h, coa, cp } = await coaWithPoints();
-    assert.deepEqual(coa.graphics.map((g) => [g.kind, shapeOf(g.kind), graphicText(g)]), [['checkpoint', 'point', 'CP 1'], ['nai', 'area', '3'], ['keyTerrain', 'point', 'KT HILL 402']]);
+    assert.deepEqual(coa.graphics.map((g) => [g.kind, shapeOf(g.kind), graphicText(g)]), [['checkpoint', 'point', 'CP 1'], ['nai', 'area', 'NAI 3'], ['keyTerrain', 'point', 'KT HILL 402']]);
     const e = errorOf(await h.dispatch('graphic.add', { coaId: coa.id, expectedRevision: coa.revision, kind: 'decisionPoint', points: [{ lat: 1, lng: 1 }, { lat: 2, lng: 2 }] }), 'VALIDATION_FAILED');
     assert.match(e.details.problems[0].reason, /one point/);
     errorOf(await h.dispatch('graphic.add', { coaId: coa.id, expectedRevision: coa.revision, kind: 'decisionPoint', annotation: 'x', points: [{ lat: 1, lng: 1 }] }), 'VALIDATION_FAILED');

@@ -2,6 +2,7 @@
 // its UTM grid with 1 km registration crosses, to lay over the paper map and the original acetate.
 // Layout: export/overlay.js; docs/OVERLAYS.md.
 import { el, describeError } from './dom.js';
+import { withLayers } from '../layers-store.js';
 import { overlayHtml, overlaySheets, OVERLAY_SCALES, OVERLAY_PAPERS } from '../../export/overlay.js';
 import { coaFingerprint } from '../../../domain/coa-changes.js';
 import { formatDtg, slideFileName } from '../../export/slide-layout.js';
@@ -13,7 +14,7 @@ const SYMBOL_PX = 60;
 /**
  * @param {{ client: object, root: HTMLElement, activeCoa: object, prefs?: object, saveFile?: Function, printHtml?: (html: string) => Promise<void>, now?: () => string }} options
  */
-export function mountOverlayView({ client, root, activeCoa, prefs = null, saveFile = (blob, name) => downloadBlob(blob, name), printHtml = null, now = () => new Date().toISOString() }) {
+export function mountOverlayView({ client, root, activeCoa, layers = null, prefs = null, saveFile = (blob, name) => downloadBlob(blob, name), printHtml = null, now = () => new Date().toISOString() }) {
   let destroyed = false;
   const remembered = (key, fallback, ok) => { const v = prefs?.get(key, fallback); return ok(v) ? v : fallback; };
   const scale = el('select', { attrs: { name: 'overlay-scale', 'aria-label': 'Scale' } }, ...OVERLAY_SCALES.map((s) => el('option', { attrs: { value: String(s) }, text: `1:${s.toLocaleString('en-GB')}` })));
@@ -37,8 +38,10 @@ export function mountOverlayView({ client, root, activeCoa, prefs = null, saveFi
     status));
 
   const options = () => ({ scale: Number(scale.value), paper: paper.value, orientation: orientation.value, weapons: weapons.checked });
+  /** The COA with the project's layers that go on slides and overlays (Epic 8). */
+  const withTheLayers = (coa) => withLayers(coa, layers?.get() ?? []);
   function describeSheets() {
-    const coa = activeCoa.get();
+    const coa = withTheLayers(activeCoa.get());
     const layout = coa ? overlaySheets(coa, options()) : null;
     sheets.textContent = !coa ? 'Select a COA to print its overlay.' : !layout ? 'This COA has nothing on it yet.'
       : `${layout.sheets.length} sheet${layout.sheets.length === 1 ? '' : 's'}${layout.sheets.length > 1 ? ` (${layout.rows} × ${layout.cols})` : ''}, UTM zone ${layout.zone}${layout.hemisphere}; each sheet ${(layout.tileM.w / 1000).toFixed(1)} × ${(layout.tileM.h / 1000).toFixed(1)} km.`;
@@ -59,7 +62,7 @@ export function mountOverlayView({ client, root, activeCoa, prefs = null, saveFi
       return r.ok ? r.value : null;
     }));
     if (destroyed) return;
-    const html = overlayHtml({ coa, symbols, ...options(), header: header.value, fingerprint: coaFingerprint(coa) });
+    const html = overlayHtml({ coa: withTheLayers(coa), symbols, ...options(), header: header.value, fingerprint: coaFingerprint(coa) });
     if (!html) { status.textContent = 'This COA has nothing on it yet.'; return; }
     if (action === 'save') {
       const name = slideFileName(`${coa.name} overlay 1-${scale.value}`, formatDtg(now()), 'html');

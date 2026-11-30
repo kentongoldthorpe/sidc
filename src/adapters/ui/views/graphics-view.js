@@ -3,7 +3,7 @@
 // drawer (the draw tool on the map collects the clicks); saving goes through the app client.
 import { el, describeError } from './dom.js';
 import { readTypedPoints } from '../../../domain/typed-points.js';
-import { GRAPHIC_KINDS, SIDES, POINT_CODES, graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
+import { GRAPHIC_KINDS, SIDES, graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { createActiveCoa } from '../active-coa.js';
 
 export const KIND_NAMES = Object.freeze({
@@ -15,7 +15,7 @@ export const KIND_NAMES = Object.freeze({
 const SIDE_NAMES = Object.freeze({ friendly: 'Friendly', hostile: 'Hostile', neutral: 'Neutral', unknown: 'Unknown' });
 const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['point', 'Points'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
 const kindsOf = (shape) => Object.keys(GRAPHIC_KINDS).filter((k) => GRAPHIC_KINDS[k] === shape);
-const nameOf = (g) => (POINT_CODES[g.kind] ? graphicText(g) : g.label || KIND_NAMES[g.kind]);
+const nameOf = (g) => graphicText(g) || KIND_NAMES[g.kind];
 
 /** Radius text in km → metres, '' → undefined, anything else → NaN. */
 function parseKm(text) {

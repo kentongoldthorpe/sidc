@@ -40,6 +40,8 @@ import { createSnapSettings, createSnapper, coaSnapTargets, latLngGrid } from '.
 import { mountSnapControl } from './views/snap-control.js';
 import { mountCoaVersionView } from './views/coa-version-view.js';
 import { mountCoaSyncView } from './views/coa-sync-view.js';
+import { createLayersStore } from './layers-store.js';
+import { mountLayersView, mountLayersOnMap } from './views/layers-view.js';
 import { mountWorksheetsView } from './views/worksheets-view.js';
 import { mountOverlayView } from './views/overlay-view.js';
 import { mountAoView } from './views/ao-view.js';
@@ -127,7 +129,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)
   const summary = (name) => root.querySelector(`[data-section="${name}"] [data-summary]`);
   const coaList = mountCoaListView({ client, root: root.querySelector('[data-region="coa-list"]'), selection, levels: true, prefs: uiPrefs, summary: summary('coas'), backup });
-  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile });
+  const layers = createLayersStore({ client, prefs: uiPrefs }); // the project's own graphics, under every COA (Epic 8)
+  cleanups.push(() => layers.destroy());
+  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers });
   const workbookView = session
     ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
@@ -179,7 +183,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore }), // E6-6
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
-    mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-4
+    mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
+    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
+    mountLayersOnMap({ L, map, layers, selection }),
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
     mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper }),

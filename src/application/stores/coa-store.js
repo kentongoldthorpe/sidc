@@ -9,8 +9,8 @@ export const COAS = 'coas';
 export const SETTINGS = 'settings';
 const SETTINGS_ID = 'settings';
 
-/** @typedef {{ id: string, name: string, symbolCount: number, revision: number, updatedAt: string }} CoaSummary */
-const toSummary = ({ id, name, symbols, revision, updatedAt }) => ({ id, name, symbolCount: symbols.length, revision, updatedAt });
+/** @typedef {{ id: string, name: string, symbolCount: number, revision: number, updatedAt: string, layer?: { slides: boolean } }} CoaSummary (layer: Epic 8) */
+const toSummary = ({ id, name, symbols, revision, updatedAt, layer }) => ({ id, name, symbolCount: symbols.length, revision, updatedAt, ...(layer ? { layer } : {}) });
 /** Most recently updated first, then name, then id. */
 const bySummaryOrder = (a, b) =>
   (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0)

@@ -10,7 +10,7 @@ import { ok } from '../../shared/result.js';
  */
 export const updateCoa = defineMessage({
   kind: 'command', type: 'coa.update', v: 1,
-  required: ['coaId', 'expectedRevision'], optional: ['name', 'description', 'frame'],
+  required: ['coaId', 'expectedRevision'], optional: ['name', 'description', 'frame', 'layer'],
   async handle({ payload: { coaId, expectedRevision, ...changes }, ctx, ports: { coaStore, clock } }) {
     const problems = [
       ...checkId('coaId', coaId),

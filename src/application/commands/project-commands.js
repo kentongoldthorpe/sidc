@@ -10,7 +10,7 @@ import {
   DEFAULT_PROJECT, DEFAULT_PROJECT_ID, PROJECT_COLLECTIONS, PROJECT_FORMAT, PROJECT_FORMAT_VERSION,
   createProject as create, renameProject, readProject, projectIdFrom, isProjectId, checkProjectName, scopedCollection,
 } from '../../domain/project.js';
-import { parseCoaContent, restoreCoa, readSource } from '../../domain/coa.js';
+import { parseCoaContent, restoreCoa, readSource, parseLayer } from '../../domain/coa.js';
 import { readSystem } from '../../domain/system.js';
 import { readThreatModel } from '../../domain/threat-model.js';
 import { readUnitTemplate } from '../../domain/unit-template.js';
@@ -202,7 +202,7 @@ function uniqueName(name, taken) {
 }
 
 export const PROJECT_DOCUMENT_KEYS = ['format', 'version', 'header', 'name', 'exportedAt', 'settings', 'coas', 'systems', 'threatModels', 'unitTemplates', 'weatherForecasts', 'weatherCriteria', 'knownVersions'];
-const COA_META_KEYS = ['id', 'createdAt', 'updatedAt', 'revision', 'source', 'transfers'];
+const COA_META_KEYS = ['id', 'createdAt', 'updatedAt', 'revision', 'source', 'transfers', 'layer'];
 
 /** Check a project document; every problem is listed. → { problems, value?: { name, settings, coas, systems, threatModels } } */
 function readProjectDocument(doc, { symbolRenderer, now }) {
@@ -234,7 +234,9 @@ function readProjectDocument(doc, { symbolRenderer, now }) {
     const source = raw.source === undefined ? null : readSource(raw.source); // placed from a threat play in this project: keep the link
     const transfers = readTransfers(raw.transfers, `${at}.transfers`); // its record of updates from files and syncs
     if (transfers.problems.length) { problems.push(...transfers.problems); return null; }
-    return { ...coa, ...(source ? { source } : {}), ...(transfers.value ? { transfers: transfers.value } : {}) };
+    const layer = raw.layer === undefined ? null : parseLayer(raw.layer, `${at}.layer`); // a layer of the project's graphics (Epic 8)
+    if (layer?.problems.length) { problems.push(...layer.problems); return null; }
+    return { ...coa, ...(layer ? { layer: layer.value } : {}), ...(source ? { source } : {}), ...(transfers.value ? { transfers: transfers.value } : {}) };
   });
   const systems = list('systems').map((raw, i) => readSystem(raw) ?? (problems.push({ field: `systems[${i}]`, reason: 'is not a valid system' }), null));
   const threatModels = list('threatModels').map((raw, i) => readThreatModel(raw, systemsById(systems.filter(Boolean))) ?? (problems.push({ field: `threatModels[${i}]`, reason: 'is not a valid threat model' }), null));

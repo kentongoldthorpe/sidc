@@ -6,6 +6,7 @@ import { createMemoryPrefs } from '../prefs.js';
 import { ASPECTS } from '../../../domain/frame.js';
 import { textColorOn } from '../../export/colors.js';
 import { layoutSlide, formatDtg, slideFileName, mapAreaRatio } from '../../export/slide-layout.js';
+import { withLayers } from '../layers-store.js';
 import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/paint-slide.js';
 import { buildKmz } from '../../exchange/kmz.js';
 import { buildTakPackage } from '../../exchange/cot.js';
@@ -74,7 +75,7 @@ const DATA_FORMAT_HINTS = Object.freeze({
   nvg: 'NATO Vector Graphics 2.0, for C2 systems that take NVG overlays.',
 });
 
-export function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa }) {
+export function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa, layers = null }) {
   let destroyed = false;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
   const store = activeCoa ?? ownStore;
@@ -217,7 +218,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   }
 
   /** Render one COA as a PNG slide with `frame`. @returns {Promise<{ ok: true, png: Blob, fileName: string } | { ok: false, message: string }>} */
-  async function renderSlide(target, frame, dtg) {
+  async function renderSlide(coaOnly, frame, dtg) {
+    const target = withLayers(coaOnly, layers?.get() ?? []); // the project's layers under the COA (Epic 8)
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
     const size = Math.round(SLIDE_SYMBOL_SIZE * k);
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
@@ -267,7 +269,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     await exporting(async () => {
       const listed = await client.ask('coa.list', {});
       if (!listed.ok) return describeError(listed.error);
-      const ids = [...listed.value].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id);
+      const ids = listed.value.filter((x) => !x.layer).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id); // a slide per COA; layers go under each
       const dtg = formatDtg(new Date().toISOString());
       let count = 0;
       for (const id of ids) {

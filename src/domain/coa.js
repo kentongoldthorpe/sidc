@@ -44,7 +44,23 @@ function checkText(field, value, { max, required }) {
 export const checkCoaFields = (fields) => [
   ...Object.entries(TEXT_FIELDS).filter(([f]) => f in fields).flatMap(([f, rule]) => checkText(f, fields[f], rule)),
   ...('frame' in fields && fields.frame !== null ? parseFrame(fields.frame).problems ?? [] : []),
+  ...('layer' in fields && fields.layer !== null ? parseLayer(fields.layer).problems ?? [] : []),
 ];
+
+/**
+ * A layer (Epic 8, D52): graphics that belong to the project, not to one COA (an event template,
+ * obstacles, boundaries), drawn under every COA. It is a COA document with `layer: { slides }`:
+ * slides false keeps it off slides and printed overlays (it still shows on the map).
+ * @returns {{ problems: object[], value?: { slides: boolean } }}
+ */
+export function parseLayer(raw, field = 'layer') {
+  if (raw === true) return { problems: [], value: { slides: true } };
+  if (!isObject(raw)) return { problems: [{ field, reason: 'must be { slides: true | false } (or null for a COA)' }] };
+  const unknown = Object.keys(raw).filter((k) => k !== 'slides').map((k) => ({ field: `${field}.${k}`, reason: 'unknown field' }));
+  if ('slides' in raw && typeof raw.slides !== 'boolean') unknown.push({ field: `${field}.slides`, reason: 'must be true or false' });
+  return unknown.length ? { problems: unknown } : { problems: [], value: { slides: raw.slides ?? true } };
+}
+export const isLayer = (coa) => Boolean(coa?.layer);
 
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The COA is not valid', { problems });
 
@@ -52,12 +68,13 @@ const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The COA is not v
  * @param {{ id: string, name: unknown, description?: unknown }} input
  * @param {{ now: string }} context
  */
-export function createCoa({ id, name, description = '' }, { now }) {
-  const problems = checkCoaFields({ name, description });
+export function createCoa({ id, name, description = '', layer }, { now }) {
+  const problems = checkCoaFields({ name, description, ...(layer === undefined ? {} : { layer }) });
   if (problems.length) return invalid(problems);
 
   const coa = deepFreeze({
     id, name: name.trim(), description: description.trim(),
+    ...(layer ? { layer: parseLayer(layer).value } : {}),
     createdAt: now, updatedAt: now, revision: 1, symbols: [], graphics: [],
   });
   return ok({ coa, events: [{ type: 'coa.created', v: 1, payload: { coa } }] });
@@ -83,11 +100,18 @@ export function updateCoa(coa, changes, { now }) {
     const value = changes.frame === null ? undefined : parseFrame(changes.frame).value;
     if (!jsonEqual(value ?? null, coa.frame ?? null)) { frameChanged = true; frame = value; }
   }
-  const changed = [...Object.keys(next), ...(frameChanged ? ['frame'] : [])];
+  // A layer (Epic 8): { slides } changes it; null makes it a COA again, an object makes a COA a layer.
+  let layerChanged = false;
+  let layer = coa.layer;
+  if ('layer' in changes) {
+    const value = changes.layer === null ? undefined : parseLayer(changes.layer).value;
+    if (!jsonEqual(value ?? null, coa.layer ?? null)) { layerChanged = true; layer = value; }
+  }
+  const changed = [...Object.keys(next), ...(frameChanged ? ['frame'] : []), ...(layerChanged ? ['layer'] : [])];
   if (changed.length === 0) return ok({ coa, events: [] });
 
-  const { frame: _old, ...rest } = coa;
-  const updated = touch(frame === undefined ? rest : { ...rest, frame }, next, now);
+  const { frame: _old, layer: _oldLayer, ...rest } = coa;
+  const updated = touch({ ...rest, ...(frame === undefined ? {} : { frame }), ...(layer === undefined ? {} : { layer }) }, next, now);
   return ok({ coa: updated, events: [{ type: 'coa.updated', v: 1, payload: { coa: updated, changed } }] });
 }
 
@@ -111,6 +135,7 @@ export function duplicateCoa(source, { id, name, symbolIds, graphicIds = [] }, {
     id, name: copyName.trim(), description: source.description,
     createdAt: now, updatedAt: now, revision: 1,
     ...(source.frame ? { frame: source.frame } : {}),
+    ...(source.layer ? { layer: source.layer } : {}),
     symbols: source.symbols.map((symbol, i) => ({ ...unlinked(symbol), id: symbolIds[i] })), // a copy is not linked to a play
     graphics: source.graphics.map((graphic, i) => ({ ...unlinked(graphic), id: graphicIds[i] })),
   });
@@ -465,7 +490,7 @@ export function restoreCoa(existing, { id, content }, { now }) {
   if (problems.length) return invalid(problems);
   if (existing && jsonEqual(contentOf(existing), value)) return ok({ coa: existing, events: [] });
   const coa = deepFreeze(existing
-    ? { id, createdAt: existing.createdAt, updatedAt: now, revision: existing.revision + 1, ...value, ...(existing.source ? { source: existing.source } : {}), ...(existing.transfers ? { transfers: existing.transfers } : {}) }
+    ? { id, createdAt: existing.createdAt, updatedAt: now, revision: existing.revision + 1, ...value, ...(existing.layer ? { layer: existing.layer } : {}), ...(existing.source ? { source: existing.source } : {}), ...(existing.transfers ? { transfers: existing.transfers } : {}) }
     : { id, createdAt: now, updatedAt: now, revision: 1, ...value });
   return ok({ coa, events: [{ type: 'coa.restored', v: 1, payload: { coa } }] });
 }

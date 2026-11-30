@@ -21,8 +21,14 @@ export const GRAPHIC_KINDS = Object.freeze({
 });
 /** Short codes shown with a point (as written on overlays): CP 1, DP 3, KT HILL 402. */
 export const POINT_CODES = Object.freeze({ checkpoint: 'CP', decisionPoint: 'DP', keyTerrain: 'KT', contactPoint: 'CTP', point: 'PT' });
-/** A point's text: its code and name ("CP 1"); other graphics: their name. */
-export const graphicText = (g) => (POINT_CODES[g.kind] ? `${POINT_CODES[g.kind]}${g.label ? ` ${g.label}` : ''}` : g.label ?? '');
+/** Areas named by their code on overlays: NAI 1, TAI 3. */
+export const AREA_CODES = Object.freeze({ nai: 'NAI', tai: 'TAI' });
+/** A graphic's text: a point's or an NAI/TAI's code and name ("CP 1", "NAI 3"); other graphics: their name. */
+export const graphicText = (g) => {
+  const code = POINT_CODES[g.kind] ?? AREA_CODES[g.kind];
+  if (!code) return g.label ?? '';
+  return g.label && !g.label.toUpperCase().startsWith(code) ? `${code} ${g.label}` : g.label || code; // "NAI 3" typed in full stays as it is
+};
 export const SIDES = Object.freeze(['friendly', 'hostile', 'neutral', 'unknown']);
 /** Default colour per side (friendly blue, hostile red, neutral green, unknown amber). */
 export const SIDE_COLORS = Object.freeze({ friendly: '#1f4fbf', hostile: '#d0021b', neutral: '#00882e', unknown: '#b07d00' });

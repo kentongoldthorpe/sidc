@@ -152,9 +152,9 @@ export function mountCoaListView({ client, root, selection, levels = false, pref
     const result = await client.ask('coa.list', {});
     if (destroyed || seq !== loadSeq) return; // a newer refresh is on its way
     if (!result.ok) { showAlert(describeError(result.error)); return; }
-    summaries = result.value;
+    summaries = result.value.filter((s) => !s.layer); // layers are listed in the Layers section (Epic 8)
     const selectedId = selection.get();
-    if (selectedId !== null && !summaries.some((s) => s.id === selectedId)) selection.set(null);
+    if (selectedId !== null && !result.value.some((s) => s.id === selectedId)) selection.set(null);
     if (editing && !summaries.some((s) => s.id === editing.coaId)) editing = null;
     render();
   }

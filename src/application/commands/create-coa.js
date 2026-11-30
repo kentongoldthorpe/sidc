@@ -5,7 +5,7 @@ import { ok } from '../../shared/result.js';
 /** coa.create { name, description? } → ok(Coa); emits coa.created { coa } */
 export const createCoa = defineMessage({
   kind: 'command', type: 'coa.create', v: 1,
-  required: ['name'], optional: ['description'],
+  required: ['name'], optional: ['description', 'layer'],
   async handle({ payload, ctx, ports: { coaStore, clock, ids } }) {
     const created = createCoaAggregate({ id: ids.next('coa'), ...payload }, { now: clock.now() });
     if (!created.ok) return created;

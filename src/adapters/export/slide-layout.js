@@ -115,12 +115,12 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     });
   }
   const labels = [];
-  if (graphic.label) {
+  if (graphicText(graphic)) {
     const at = shape === 'line' ? (({ x, y }) => ({ x, y: y - 20 * k }))(halfway(points))
       : shape === 'circle' ? points.reduce((top, p) => (p.y < top.y ? p : top)) // the top edge: the centre is often a unit
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
-    if (inMap(at)) labels.push({ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphic.label, size: 20 * k, weight: 700, color: COLORS.text, align: 'center', halo: '#ffffff' });
+    if (inMap(at)) labels.push({ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'center', halo: '#ffffff' });
   }
   if (shape === 'line' && graphic.annotation) { // above the name (or where the name would be)
     const mid = halfway(points);
