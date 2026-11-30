@@ -61,6 +61,7 @@ export function mountDrawTool({ L, map, drawer, snapper = null }) {
 
   function message() {
     const r = request();
+    if (r.shape === 'point') return 'Click where the point is';
     if (r.shape === 'circle') return center ? 'Click the edge of the ring to set its radius' : 'Click the centre of the ring';
     if (r.shape === 'sector') {
       if (!center) return 'Click the weapon\'s position (the centre of the sector)';
@@ -123,6 +124,9 @@ export function mountDrawTool({ L, map, drawer, snapper = null }) {
     } else if (r.shape === 'sector') {
       if (!center) center = latlng;
       else { drawer.finish(sectorOf(latlng)); return; }
+    } else if (r.shape === 'point') {
+      drawer.finish({ points: [plain(latlng)] }); // one click places it
+      return;
     } else {
       points.push(latlng);
     }
@@ -130,7 +134,7 @@ export function mountDrawTool({ L, map, drawer, snapper = null }) {
   };
   const onDblClick = (e) => {
     const r = request();
-    if (!r || CENTRED.has(r.shape)) return;
+    if (!r || CENTRED.has(r.shape) || r.shape === 'point') return;
     // A double-click also fired two clicks at the same spot: keep that point once.
     const near = (a, b) => map.latLngToContainerPoint(a).distanceTo(map.latLngToContainerPoint(b)) < 4;
     while (points.length > 1 && near(points.at(-1), points.at(-2))) points.pop();

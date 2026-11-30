@@ -3,6 +3,7 @@
 //   { id, kind, side, label, color?, points }          lines and areas (points: LatLng[])
 //   lines may also have annotation: a second line of text above the line (a time, H+2…)
 //   { id, kind, side, label, color?, center, radius }  range rings (radius in metres)
+//   { id, kind, side, label, color?, points: [one] }   points: checkpoints, decision points, key terrain (Epic 8)
 //
 // The kind fixes the shape: a line kind can become another line kind, never an area or a ring.
 // The colour comes from the side unless `color` overrides it (graphicColor).
@@ -13,9 +14,15 @@ import { parseLatLng } from './lat-lng.js';
 export const GRAPHIC_KINDS = Object.freeze({
   phaseLine: 'line', boundary: 'line', axisOfAdvance: 'line', route: 'line', line: 'line',
   objective: 'area', assemblyArea: 'area', engagementArea: 'area', area: 'area',
+  nai: 'area', tai: 'area', // named and target areas of interest (the event template)
+  checkpoint: 'point', decisionPoint: 'point', keyTerrain: 'point', contactPoint: 'point', point: 'point',
   rangeRing: 'circle',
   sector: 'sector',
 });
+/** Short codes shown with a point (as written on overlays): CP 1, DP 3, KT HILL 402. */
+export const POINT_CODES = Object.freeze({ checkpoint: 'CP', decisionPoint: 'DP', keyTerrain: 'KT', contactPoint: 'CTP', point: 'PT' });
+/** A point's text: its code and name ("CP 1"); other graphics: their name. */
+export const graphicText = (g) => (POINT_CODES[g.kind] ? `${POINT_CODES[g.kind]}${g.label ? ` ${g.label}` : ''}` : g.label ?? '');
 export const SIDES = Object.freeze(['friendly', 'hostile', 'neutral', 'unknown']);
 /** Default colour per side (friendly blue, hostile red, neutral green, unknown amber). */
 export const SIDE_COLORS = Object.freeze({ friendly: '#1f4fbf', hostile: '#d0021b', neutral: '#00882e', unknown: '#b07d00' });
@@ -24,13 +31,14 @@ export const ANNOTATION_MAX = 40;
 export const MAX_POINTS = 500;
 export const MAX_RADIUS = 5_000_000;
 
-const MIN_POINTS = Object.freeze({ line: 2, area: 3 });
-const GEOMETRY_FIELDS = Object.freeze({ line: ['points'], area: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'minRadius', 'bearing', 'arc'] });
-const REQUIRED_GEOMETRY = Object.freeze({ line: ['points'], area: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'bearing', 'arc'] });
+const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
+const MAX_POINTS_OF = Object.freeze({ point: 1 });
+const GEOMETRY_FIELDS = Object.freeze({ line: ['points'], area: ['points'], point: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'minRadius', 'bearing', 'arc'] });
+const REQUIRED_GEOMETRY = Object.freeze({ line: ['points'], area: ['points'], point: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'bearing', 'arc'] });
 const ALL_GEOMETRY = Object.freeze(['points', 'center', 'radius', 'minRadius', 'bearing', 'arc']);
 /** Fields graphic.update may change, in the order changes are reported. */
 export const EDITABLE_GRAPHIC_FIELDS = Object.freeze(['kind', 'side', 'color', 'label', 'annotation', 'points', 'center', 'radius', 'minRadius', 'bearing', 'arc']);
-const SHAPE_NAMES = Object.freeze({ line: 'line', area: 'area', circle: 'range ring', sector: 'sector of fire' });
+const SHAPE_NAMES = Object.freeze({ line: 'line', area: 'area', point: 'point', circle: 'range ring', sector: 'sector of fire' });
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /** A sector's minimum range must be inside its range. */
@@ -38,7 +46,7 @@ export function checkSectorWhole(g) {
   return g.minRadius && g.radius !== undefined && g.minRadius >= g.radius ? [{ field: 'minRadius', reason: 'must be less than the radius' }] : [];
 }
 
-/** 'line' | 'area' | 'circle' | undefined */
+/** 'line' | 'area' | 'point' | 'circle' | 'sector' | undefined */
 export const shapeOf = (kind) => (typeof kind === 'string' && Object.hasOwn(GRAPHIC_KINDS, kind) ? GRAPHIC_KINDS[kind] : undefined);
 
 /** The colour a graphic is drawn in. */
@@ -46,9 +54,10 @@ export const graphicColor = (graphic) => graphic.color ?? SIDE_COLORS[graphic.si
 
 function parsePoints(raw, shape) {
   const min = MIN_POINTS[shape] ?? 2;
+  const max = MAX_POINTS_OF[shape] ?? MAX_POINTS;
   if (!Array.isArray(raw)) return { problems: [{ field: 'points', reason: 'must be a list of { lat, lng } points' }] };
-  if (raw.length < min || raw.length > MAX_POINTS) {
-    return { problems: [{ field: 'points', reason: `must have ${min} to ${MAX_POINTS} points for ${shape === 'area' ? 'an area' : 'a line'}` }] };
+  if (raw.length < min || raw.length > max) {
+    return { problems: [{ field: 'points', reason: shape === 'point' ? 'must be one point' : `must have ${min} to ${MAX_POINTS} points for ${shape === 'area' ? 'an area' : 'a line'}` }] };
   }
   const problems = [];
   const points = [];

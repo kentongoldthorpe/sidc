@@ -26,7 +26,8 @@ export const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
 export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end']);
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
-const MIN_POINTS = Object.freeze({ line: 2, area: 3 });
+const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
+const MAX_POINTS_OF = Object.freeze({ point: 1 });
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The threat model is not valid', { problems });
 
@@ -139,8 +140,8 @@ export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById 
       geometry = center.value ? { center: center.value, radius: g.radius } : null;
     } else {
       for (const key of ['center', 'radius']) if (key in g) problems.push({ field: `${at}.${key}`, reason: `is not used by a${shape === 'area' ? 'n area' : ' line'}` });
-      if (!Array.isArray(g.points) || g.points.length < MIN_POINTS[shape] || g.points.length > MAX_POINTS) {
-        problems.push({ field: `${at}.points`, reason: `must have ${MIN_POINTS[shape]} to ${MAX_POINTS} points` });
+      if (!Array.isArray(g.points) || g.points.length < MIN_POINTS[shape] || g.points.length > (MAX_POINTS_OF[shape] ?? MAX_POINTS)) {
+        problems.push({ field: `${at}.points`, reason: shape === 'point' ? 'must be one point' : `must have ${MIN_POINTS[shape]} to ${MAX_POINTS} points` });
       } else {
         const points = g.points.map((p, j) => parsePoint(p, `${at}.points[${j}]`));
         points.forEach((p) => { if (p.problems) problems.push(...p.problems); });

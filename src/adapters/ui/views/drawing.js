@@ -4,7 +4,7 @@
 // how a sector's outline is worked out there.
 import { sectorOutlineGeo, destination } from '../../../domain/geodesy.js';
 import { sectorOutline, pointAt } from '../../../domain/template-geometry.js';
-import { graphicColor, shapeOf } from '../../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { coverageGraphics } from '../../../domain/weapon.js';
 
 /** Map space: { lat, lng } points, geodesic sectors. */
@@ -35,6 +35,7 @@ export function shapeLayer(L, graphic, space, style = {}) {
   if (shape === 'circle') return L.circle(space.toLatLng(graphic.center), { fillOpacity: 0.05, ...base, radius: graphic.radius });
   if (shape === 'sector') return L.polygon(space.sector(graphic).map(space.toLatLng), { fillOpacity: 0.1, ...base });
   if (shape === 'area') return L.polygon(graphic.points.map(space.toLatLng), { fillOpacity: 0.12, ...base });
+  if (shape === 'point') return L.circleMarker(space.toLatLng(graphic.points[0]), { radius: 7, fillOpacity: 0.3, ...base, dashArray: null });
   return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false });
 }
 
@@ -47,9 +48,10 @@ export function addLabel(L, group, layer, graphic, space, doc) {
   const shape = shapeOf(graphic.kind);
   const onLine = shape === 'line';
   const annotation = onLine ? graphic.annotation ?? '' : '';
-  if (!graphic.label && !annotation) return [];
-  const options = { permanent: true, direction: onLine ? 'top' : 'center', offset: onLine ? [0, -4] : [0, 0], className: 'graphic-label', interactive: false };
-  let text = doc.createTextNode(graphic.label);
+  const name = graphicText(graphic); // a point: its code and name (CP 1)
+  if (!name && !annotation) return [];
+  const options = { permanent: true, direction: onLine ? 'top' : shape === 'point' ? 'right' : 'center', offset: onLine ? [0, -4] : shape === 'point' ? [8, 0] : [0, 0], className: 'graphic-label', interactive: false };
+  let text = doc.createTextNode(name);
   if (annotation) { // a line's annotation (a time, H+2…) sits above its name, both above the line
     text = doc.createElement('span');
     text.className = 'graphic-label-lines';

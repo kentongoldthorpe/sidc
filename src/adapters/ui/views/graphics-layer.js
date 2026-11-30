@@ -130,6 +130,12 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
       rim.on('dragend', () => { const g = live(); save(graphic, { radius: g.radius, bearing: g.bearing }); });
       return;
     }
+    if (shape === 'point') {
+      const h = handle([graphic.points[0].lat, graphic.points[0].lng], 'is-center');
+      h.on('drag', () => layer.setLatLng(h.getLatLng()));
+      h.on('dragend', () => { const { lat, lng } = h.getLatLng(); save(graphic, { points: [{ lat, lng }] }); });
+      return;
+    }
     const points = graphic.points.map((p) => L.latLng(p.lat, p.lng));
     const closed = shape === 'area';
     const toPlain = (list) => list.map((p) => ({ lat: p.lat, lng: p.lng }));

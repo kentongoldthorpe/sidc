@@ -149,7 +149,7 @@ storage, slides.
 | Field | Type | Notes |
 |---|---|---|
 | `id` | text | |
-| `kind` | text | lines `phaseLine`, `boundary`, `axisOfAdvance`, `route`, `line`; areas `objective`, `assemblyArea`, `engagementArea`, `area`; `rangeRing`; `sector` |
+| `kind` | text | lines `phaseLine`, `boundary`, `axisOfAdvance`, `route`, `line`; areas `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai`; points `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` (one point); `rangeRing`; `sector` |
 | `side` | text | `friendly`, `hostile`, `neutral`, `unknown`: the colour |
 | `label` | text | ≤ 40 |
 | `annotation` | text | lines only, optional, ≤ 40: a second line of text above the line, e.g. a time or `H+2` |

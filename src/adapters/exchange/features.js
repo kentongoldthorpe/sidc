@@ -56,6 +56,9 @@ function graphicFeature(coaName, g) {
   if (shape === 'area') {
     return { type: 'Feature', id: g.id, geometry: { type: 'Polygon', coordinates: [closedRing(g.points)] }, properties: { ...base, ...style, fill: color, 'fill-opacity': 0.12 } };
   }
+  if (shape === 'point') {
+    return { type: 'Feature', id: g.id, geometry: { type: 'Point', coordinates: position(g.points[0]) }, properties: { ...base, 'marker-color': color } };
+  }
   // A ring or sector: the outline as a polygon, the parameters kept.
   const outline = shape === 'circle' ? sectorOutlineGeo(g.center, { radius: g.radius, bearing: 0, arc: 360 }, 3) : sectorOutlineGeo(g.center, g);
   const params = { centerLat: g.center.lat, centerLng: g.center.lng, radius: g.radius, ...(shape === 'sector' ? { ...(g.minRadius ? { minRadius: g.minRadius } : {}), bearing: g.bearing, arc: g.arc } : {}) };

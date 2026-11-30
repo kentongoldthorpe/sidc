@@ -57,6 +57,8 @@ export const VALUES = Object.freeze([
   'friendly', 'hostile', 'neutral', 'unknown',
   'phaseLine', 'boundary', 'axisOfAdvance', 'route', 'objective', 'assemblyArea', 'engagementArea', 'area', 'rangeRing', 'sector',
   'direct', 'indirect', 'airDefence', 'sensor', 'other', '16:9', '4:3', '',
+  // Epic 8
+  'nai', 'tai', 'checkpoint', 'decisionPoint', 'keyTerrain', 'contactPoint', 'point',
 ]);
 const VALUE_INDEX = new Map(VALUES.map((v, i) => [v, i]));
 

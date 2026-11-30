@@ -11,7 +11,7 @@
 //   └────────────────────── classification banner ──────────────────────┘
 import { coaFingerprint } from '../../domain/coa-changes.js';
 import { textColorOn, withAlpha } from './colors.js';
-import { graphicColor, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 
@@ -81,6 +81,16 @@ export function halfway(points) {
 function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
   const shape = shapeOf(graphic.kind);
   const color = graphicColor(graphic);
+  if (shape === 'point') { // a ring marker, its code and name to the right (CP 1)
+    const c = toSlide(graphic.points[0].lat, graphic.points[0].lng);
+    const r = 12 * k;
+    const ring = Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) }));
+    const at = { x: c.x + r + 8 * k, y: c.y };
+    return {
+      shapes: [{ kind: 'path', role: 'graphic', id: graphic.id, points: ring, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3) }],
+      labels: inMap(c) ? [{ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'left', halo: '#ffffff' }] : [],
+    };
+  }
   const geo = shape === 'circle' ? sectorOutlineGeo(graphic.center, { radius: graphic.radius, bearing: 0, arc: 360 }, 3.75) // a geodesic circle
     : shape === 'sector' ? sectorOutlineGeo(graphic.center, graphic)
       : graphic.points;

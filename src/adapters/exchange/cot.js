@@ -91,6 +91,11 @@ export function cotEvents(coas, { header, staleHours = 168 }) {
         + `${p.direction !== undefined ? `<track course="${Number(p.direction)}" speed="0.0"/>` : ''}<remarks>${xml(unitRemarks(p, coa.name, marking))}</remarks>`;
       return { uid, name, xml: event({ uid, type: cotType(p.sidc), time, stale, at: f.geometry.coordinates, detail }) };
     }
+    if (f.geometry.type === 'Point') { // a point graphic: a checkpoint, or a spot point (decision point, key terrain…)
+      const name = p.label || p.kind;
+      const detail = `<contact callsign="${xml(name)}"/><color argb="${takColor(p['marker-color'] ?? '#1f4fbf', 1)}"/><remarks>${xml(`${marking} | COA: ${coa.name} | ${p.kind}`)}</remarks>`;
+      return { uid, name, xml: event({ uid, type: p.kind === 'checkpoint' ? 'b-m-p-c-cp' : 'b-m-p-s-p-i', time, stale, at: f.geometry.coordinates, detail }) };
+    }
     const closed = f.geometry.type === 'Polygon';
     const points = closed ? f.geometry.coordinates[0] : f.geometry.coordinates;
     const name = p.layer === 'weapon' ? `${p.weapon_name}${p.unit_label ? ` (${p.unit_label})` : ''}` : (p.label || p.kind);

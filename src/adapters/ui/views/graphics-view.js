@@ -3,18 +3,19 @@
 // drawer (the draw tool on the map collects the clicks); saving goes through the app client.
 import { el, describeError } from './dom.js';
 import { readTypedPoints } from '../../../domain/typed-points.js';
-import { GRAPHIC_KINDS, SIDES, graphicColor, shapeOf } from '../../../domain/graphic.js';
+import { GRAPHIC_KINDS, SIDES, POINT_CODES, graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { createActiveCoa } from '../active-coa.js';
 
 export const KIND_NAMES = Object.freeze({
   phaseLine: 'Phase line', boundary: 'Boundary', axisOfAdvance: 'Axis of advance', route: 'Route', line: 'Line',
-  objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area',
+  objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area', nai: 'NAI (named area of interest)', tai: 'TAI (target area of interest)',
+  checkpoint: 'Checkpoint', decisionPoint: 'Decision point', keyTerrain: 'Key terrain', contactPoint: 'Contact point', point: 'Point',
   rangeRing: 'Range ring', sector: 'Sector of fire',
 });
 const SIDE_NAMES = Object.freeze({ friendly: 'Friendly', hostile: 'Hostile', neutral: 'Neutral', unknown: 'Unknown' });
-const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
+const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['point', 'Points'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
 const kindsOf = (shape) => Object.keys(GRAPHIC_KINDS).filter((k) => GRAPHIC_KINDS[k] === shape);
-const nameOf = (g) => g.label || KIND_NAMES[g.kind];
+const nameOf = (g) => (POINT_CODES[g.kind] ? graphicText(g) : g.label || KIND_NAMES[g.kind]);
 
 /** Radius text in km → metres, '' → undefined, anything else → NaN. */
 function parseKm(text) {
@@ -240,6 +241,9 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
       const bearing = degreesFrom(drawBearing.value);
       if (parsed.points.length !== 1 || !(radius > 0) || bearing === undefined) { drawStatus.textContent = 'A sector needs one centre point, a radius in km, a bearing and an arc.'; return; }
       geometry = { center: parsed.points[0], radius, bearing, arc: degreesFrom(drawArc.value) ?? 60 };
+    } else if (shape === 'point') {
+      if (parsed.points.length !== 1) { drawStatus.textContent = `A point needs one position (${parsed.points.length} given).`; return; }
+      geometry = { points: parsed.points };
     } else {
       geometry = { points: parsed.points };
     }

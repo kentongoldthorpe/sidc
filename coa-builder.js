@@ -1615,6 +1615,8 @@ function parseFrame(raw, field = 'frame') {
 __define("src/domain/graphic.js", function (__exports) {
 Object.defineProperties(__exports, {
   "GRAPHIC_KINDS": { get: () => GRAPHIC_KINDS, enumerable: true },
+  "POINT_CODES": { get: () => POINT_CODES, enumerable: true },
+  "graphicText": { get: () => graphicText, enumerable: true },
   "SIDES": { get: () => SIDES, enumerable: true },
   "SIDE_COLORS": { get: () => SIDE_COLORS, enumerable: true },
   "GRAPHIC_LABEL_MAX": { get: () => GRAPHIC_LABEL_MAX, enumerable: true },
@@ -1633,6 +1635,7 @@ Object.defineProperties(__exports, {
 //   { id, kind, side, label, color?, points }          lines and areas (points: LatLng[])
 //   lines may also have annotation: a second line of text above the line (a time, H+2…)
 //   { id, kind, side, label, color?, center, radius }  range rings (radius in metres)
+//   { id, kind, side, label, color?, points: [one] }   points: checkpoints, decision points, key terrain (Epic 8)
 //
 // The kind fixes the shape: a line kind can become another line kind, never an area or a ring.
 // The colour comes from the side unless `color` overrides it (graphicColor).
@@ -1643,9 +1646,15 @@ const { parseLatLng } = __require("src/domain/lat-lng.js");
 const GRAPHIC_KINDS = Object.freeze({
   phaseLine: 'line', boundary: 'line', axisOfAdvance: 'line', route: 'line', line: 'line',
   objective: 'area', assemblyArea: 'area', engagementArea: 'area', area: 'area',
+  nai: 'area', tai: 'area', // named and target areas of interest (the event template)
+  checkpoint: 'point', decisionPoint: 'point', keyTerrain: 'point', contactPoint: 'point', point: 'point',
   rangeRing: 'circle',
   sector: 'sector',
 });
+/** Short codes shown with a point (as written on overlays): CP 1, DP 3, KT HILL 402. */
+const POINT_CODES = Object.freeze({ checkpoint: 'CP', decisionPoint: 'DP', keyTerrain: 'KT', contactPoint: 'CTP', point: 'PT' });
+/** A point's text: its code and name ("CP 1"); other graphics: their name. */
+const graphicText = (g) => (POINT_CODES[g.kind] ? `${POINT_CODES[g.kind]}${g.label ? ` ${g.label}` : ''}` : g.label ?? '');
 const SIDES = Object.freeze(['friendly', 'hostile', 'neutral', 'unknown']);
 /** Default colour per side (friendly blue, hostile red, neutral green, unknown amber). */
 const SIDE_COLORS = Object.freeze({ friendly: '#1f4fbf', hostile: '#d0021b', neutral: '#00882e', unknown: '#b07d00' });
@@ -1654,13 +1663,14 @@ const ANNOTATION_MAX = 40;
 const MAX_POINTS = 500;
 const MAX_RADIUS = 5_000_000;
 
-const MIN_POINTS = Object.freeze({ line: 2, area: 3 });
-const GEOMETRY_FIELDS = Object.freeze({ line: ['points'], area: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'minRadius', 'bearing', 'arc'] });
-const REQUIRED_GEOMETRY = Object.freeze({ line: ['points'], area: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'bearing', 'arc'] });
+const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
+const MAX_POINTS_OF = Object.freeze({ point: 1 });
+const GEOMETRY_FIELDS = Object.freeze({ line: ['points'], area: ['points'], point: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'minRadius', 'bearing', 'arc'] });
+const REQUIRED_GEOMETRY = Object.freeze({ line: ['points'], area: ['points'], point: ['points'], circle: ['center', 'radius'], sector: ['center', 'radius', 'bearing', 'arc'] });
 const ALL_GEOMETRY = Object.freeze(['points', 'center', 'radius', 'minRadius', 'bearing', 'arc']);
 /** Fields graphic.update may change, in the order changes are reported. */
 const EDITABLE_GRAPHIC_FIELDS = Object.freeze(['kind', 'side', 'color', 'label', 'annotation', 'points', 'center', 'radius', 'minRadius', 'bearing', 'arc']);
-const SHAPE_NAMES = Object.freeze({ line: 'line', area: 'area', circle: 'range ring', sector: 'sector of fire' });
+const SHAPE_NAMES = Object.freeze({ line: 'line', area: 'area', point: 'point', circle: 'range ring', sector: 'sector of fire' });
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 
 /** A sector's minimum range must be inside its range. */
@@ -1668,7 +1678,7 @@ function checkSectorWhole(g) {
   return g.minRadius && g.radius !== undefined && g.minRadius >= g.radius ? [{ field: 'minRadius', reason: 'must be less than the radius' }] : [];
 }
 
-/** 'line' | 'area' | 'circle' | undefined */
+/** 'line' | 'area' | 'point' | 'circle' | 'sector' | undefined */
 const shapeOf = (kind) => (typeof kind === 'string' && Object.hasOwn(GRAPHIC_KINDS, kind) ? GRAPHIC_KINDS[kind] : undefined);
 
 /** The colour a graphic is drawn in. */
@@ -1676,9 +1686,10 @@ const graphicColor = (graphic) => graphic.color ?? SIDE_COLORS[graphic.side] ?? 
 
 function parsePoints(raw, shape) {
   const min = MIN_POINTS[shape] ?? 2;
+  const max = MAX_POINTS_OF[shape] ?? MAX_POINTS;
   if (!Array.isArray(raw)) return { problems: [{ field: 'points', reason: 'must be a list of { lat, lng } points' }] };
-  if (raw.length < min || raw.length > MAX_POINTS) {
-    return { problems: [{ field: 'points', reason: `must have ${min} to ${MAX_POINTS} points for ${shape === 'area' ? 'an area' : 'a line'}` }] };
+  if (raw.length < min || raw.length > max) {
+    return { problems: [{ field: 'points', reason: shape === 'point' ? 'must be one point' : `must have ${min} to ${MAX_POINTS} points for ${shape === 'area' ? 'an area' : 'a line'}` }] };
   }
   const problems = [];
   const points = [];
@@ -3451,7 +3462,8 @@ const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
 const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end']);
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
-const MIN_POINTS = Object.freeze({ line: 2, area: 3 });
+const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
+const MAX_POINTS_OF = Object.freeze({ point: 1 });
 const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The threat model is not valid', { problems });
 
@@ -3564,8 +3576,8 @@ function parseTemplate(raw, { newId, knownSidc = () => true, systemsById = null,
       geometry = center.value ? { center: center.value, radius: g.radius } : null;
     } else {
       for (const key of ['center', 'radius']) if (key in g) problems.push({ field: `${at}.${key}`, reason: `is not used by a${shape === 'area' ? 'n area' : ' line'}` });
-      if (!Array.isArray(g.points) || g.points.length < MIN_POINTS[shape] || g.points.length > MAX_POINTS) {
-        problems.push({ field: `${at}.points`, reason: `must have ${MIN_POINTS[shape]} to ${MAX_POINTS} points` });
+      if (!Array.isArray(g.points) || g.points.length < MIN_POINTS[shape] || g.points.length > (MAX_POINTS_OF[shape] ?? MAX_POINTS)) {
+        problems.push({ field: `${at}.points`, reason: shape === 'point' ? 'must be one point' : `must have ${MIN_POINTS[shape]} to ${MAX_POINTS} points` });
       } else {
         const points = g.points.map((p, j) => parsePoint(p, `${at}.points[${j}]`));
         points.forEach((p) => { if (p.problems) problems.push(...p.problems); });
@@ -6342,7 +6354,8 @@ const updateGraphic = defineMessage({
   async handle({ payload: { coaId, expectedRevision, graphicId, ...changes }, ctx, ports: { coaStore, clock } }) {
     const problems = [
       ...checkId('coaId', coaId), ...checkRevision('expectedRevision', expectedRevision), ...checkId('graphicId', graphicId),
-      ...parseGraphicFields(changes, undefined, { forUpdate: true }).problems,
+      // Points are checked against the graphic's own shape (a line, an area or one point), in the domain.
+      ...parseGraphicFields(Object.fromEntries(Object.entries(changes).filter(([k]) => k !== 'points')), undefined, { forUpdate: true }).problems,
     ];
     if (problems.length) return validationFailed('Invalid graphic.update payload', problems);
     const result = await mutateCoa({
@@ -6924,7 +6937,7 @@ Object.defineProperties(__exports, {
 //         "properties": { "sidc", "label", ...modifiers,                // modifiers flattened (GIS/CSV friendly)
 //                         "facing"?, "hvt"?, "weapons"?, "details"? } },  // unit extras (v3, D28)
 //       { "type": "Feature", "id": "<graphic id>",                      // lines, areas, range rings, after the units:
-//         "geometry": LineString [[lng, lat], …] | Polygon [[…closed ring…]] | Point [lng, lat] (ring centre),
+//         "geometry": LineString [[lng, lat], …] | Polygon [[…closed ring…]] | Point [lng, lat] (a point, or a ring's centre),
 //         "properties": { "kind", "side", "label", "annotation"?, "color"?, "radius"?, "minRadius"?, "bearing"?, "arc"? } } // "kind" marks a graphic
 //       (a sector of fire is a Point at its centre with radius, bearing, arc and an optional minRadius)
 //     ]
@@ -6999,14 +7012,15 @@ const EXTRA_KEYS = Object.freeze(Object.keys(UNIT_EXTRAS));
 const unitExtras = (s) => Object.fromEntries(EXTRA_KEYS.filter((k) => k in s).map((k) => [k, JSON.parse(JSON.stringify(s[k]))]));
 
 const position = (p) => [p.lng, p.lat];
-const GEOMETRY_TYPES = Object.freeze({ line: 'LineString', area: 'Polygon', circle: 'Point', sector: 'Point' });
+const GEOMETRY_TYPES = Object.freeze({ line: 'LineString', area: 'Polygon', point: 'Point', circle: 'Point', sector: 'Point' });
 const centred = (shape) => shape === 'circle' || shape === 'sector';
 
 /** A graphic as a GeoJSON Feature (also used by data export). */
 function graphicToFeature(g) {
   const shape = shapeOf(g.kind);
   const coordinates = centred(shape) ? position(g.center)
-    : shape === 'area' ? [[...g.points, g.points[0]].map(position)]
+    : shape === 'point' ? position(g.points[0])
+      : shape === 'area' ? [[...g.points, g.points[0]].map(position)]
       : g.points.map(position);
   return {
     type: 'Feature',
@@ -7029,7 +7043,7 @@ function readGraphicFeature(feature, at, problems) {
   const props = feature.properties;
   for (const key of Object.keys(props)) if (!GRAPHIC_PROPERTIES.includes(key)) problems.push({ field: `${at}.properties.${key}`, reason: 'unknown field' });
   const shape = shapeOf(props.kind);
-  if (!shape) { problems.push({ field: `${at}.properties.kind`, reason: 'is not a known line, area or range ring kind' }); return null; }
+  if (!shape) { problems.push({ field: `${at}.properties.kind`, reason: 'is not a known line, area, point or range ring kind' }); return null; }
   const g = feature.geometry;
   if (!isObject(g) || g.type !== GEOMETRY_TYPES[shape]) { problems.push({ field: `${at}.geometry`, reason: `must be a ${GEOMETRY_TYPES[shape]} for ${props.kind}` }); return null; }
 
@@ -7040,6 +7054,10 @@ function readGraphicFeature(feature, at, problems) {
     if (!isPosition(g.coordinates)) { problems.push({ field: `${at}.geometry.coordinates`, reason: 'must be [longitude, latitude]' }); return null; }
     Object.assign(fields, { center: { lng: g.coordinates[0], lat: g.coordinates[1] }, ...(radius === undefined ? {} : { radius }) });
     if (shape === 'sector') Object.assign(fields, ...[['minRadius', minRadius], ['bearing', bearing], ['arc', arc]].filter(([, v]) => v !== undefined).map(([k, v]) => ({ [k]: v })));
+  } else if (shape === 'point') {
+    base = `${at}.geometry.coordinates`;
+    if (!isPosition(g.coordinates)) { problems.push({ field: base, reason: 'must be [longitude, latitude]' }); return null; }
+    fields.points = [{ lng: g.coordinates[0], lat: g.coordinates[1] }];
   } else {
     let ring = shape === 'area' ? (Array.isArray(g.coordinates) ? g.coordinates[0] : undefined) : g.coordinates;
     base = shape === 'area' ? `${at}.geometry.coordinates[0]` : `${at}.geometry.coordinates`;
@@ -7051,7 +7069,7 @@ function readGraphicFeature(feature, at, problems) {
   const parsed = parseNewGraphic(fields);
   const where = (field) => {
     const point = /^points\[(\d+)\]\.(lat|lng)$/.exec(field);
-    if (point) return `${base}[${point[1]}][${point[2] === 'lng' ? 0 : 1}]`;
+    if (point) return shape === 'point' ? `${base}[${point[2] === 'lng' ? 0 : 1}]` : `${base}[${point[1]}][${point[2] === 'lng' ? 0 : 1}]`;
     if (field === 'points') return base;
     if (field === 'center.lng') return `${at}.geometry.coordinates[0]`;
     if (field === 'center.lat') return `${at}.geometry.coordinates[1]`;
@@ -8074,6 +8092,9 @@ function graphicFeature(coaName, g) {
   if (shape === 'area') {
     return { type: 'Feature', id: g.id, geometry: { type: 'Polygon', coordinates: [closedRing(g.points)] }, properties: { ...base, ...style, fill: color, 'fill-opacity': 0.12 } };
   }
+  if (shape === 'point') {
+    return { type: 'Feature', id: g.id, geometry: { type: 'Point', coordinates: position(g.points[0]) }, properties: { ...base, 'marker-color': color } };
+  }
   // A ring or sector: the outline as a polygon, the parameters kept.
   const outline = shape === 'circle' ? sectorOutlineGeo(g.center, { radius: g.radius, bearing: 0, arc: 360 }, 3) : sectorOutlineGeo(g.center, g);
   const params = { centerLat: g.center.lat, centerLng: g.center.lng, radius: g.radius, ...(shape === 'sector' ? { ...(g.minRadius ? { minRadius: g.minRadius } : {}), bearing: g.bearing, arc: g.arc } : {}) };
@@ -8287,6 +8308,7 @@ const GROUPS = Object.freeze({ unit: 'Units', graphic: 'Lines and areas', weapon
 
 function style(p) {
   if (p.layer === 'unit') return '';
+  if (p['marker-color'] && !p.stroke) return ` style="${xml(`stroke:${p['marker-color']};stroke-width:2;fill:${p['marker-color']};fill-opacity:0.3`)}"`; // a point graphic
   const parts = [`stroke:${p.stroke}`, `stroke-width:${p['stroke-width'] ?? 2}`];
   if (p.fill) parts.push(`fill:${p.fill}`, `fill-opacity:${p['fill-opacity'] ?? 0}`);
   else parts.push('fill:none');
@@ -8307,7 +8329,8 @@ function element(f) {
   const body = `><ExtendedData>${data}</ExtendedData>`;
   if (f.geometry.type === 'Point') {
     const [x, y] = f.geometry.coordinates;
-    return `<point x="${r7(x)}" y="${r7(y)}" symbol="${xml(nvgSymbol(p.sidc))}"${p.direction !== undefined ? ` course="${Number(p.direction)}"` : ''}${common}${body}</point>`;
+    const symbol = p.layer === 'unit' ? ` symbol="${xml(nvgSymbol(p.sidc))}"` : ''; // a point graphic (checkpoint, key terrain…): its kind is in the data
+    return `<point x="${r7(x)}" y="${r7(y)}"${symbol}${p.direction !== undefined ? ` course="${Number(p.direction)}"` : ''}${common}${body}</point>`;
   }
   if (f.geometry.type === 'LineString') return `<polyline points="${pts(f.geometry.coordinates)}"${common}${body}</polyline>`;
   return `<polygon points="${pts(f.geometry.coordinates[0].slice(0, -1))}"${common}${body}</polygon>`; // NVG closes polygons itself
@@ -8495,7 +8518,7 @@ Object.defineProperties(__exports, {
 //   └────────────────────── classification banner ──────────────────────┘
 const { coaFingerprint } = __require("src/domain/coa-changes.js");
 const { textColorOn, withAlpha } = __require("src/adapters/export/colors.js");
-const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
+const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { sectorOutlineGeo, destination } = __require("src/domain/geodesy.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
 
@@ -8565,6 +8588,16 @@ function halfway(points) {
 function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
   const shape = shapeOf(graphic.kind);
   const color = graphicColor(graphic);
+  if (shape === 'point') { // a ring marker, its code and name to the right (CP 1)
+    const c = toSlide(graphic.points[0].lat, graphic.points[0].lng);
+    const r = 12 * k;
+    const ring = Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) }));
+    const at = { x: c.x + r + 8 * k, y: c.y };
+    return {
+      shapes: [{ kind: 'path', role: 'graphic', id: graphic.id, points: ring, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3) }],
+      labels: inMap(c) ? [{ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'left', halo: '#ffffff' }] : [],
+    };
+  }
   const geo = shape === 'circle' ? sectorOutlineGeo(graphic.center, { radius: graphic.radius, bearing: 0, arc: 360 }, 3.75) // a geodesic circle
     : shape === 'sector' ? sectorOutlineGeo(graphic.center, graphic)
       : graphic.points;
@@ -10641,6 +10674,7 @@ function mountDrawTool({ L, map, drawer, snapper = null }) {
 
   function message() {
     const r = request();
+    if (r.shape === 'point') return 'Click where the point is';
     if (r.shape === 'circle') return center ? 'Click the edge of the ring to set its radius' : 'Click the centre of the ring';
     if (r.shape === 'sector') {
       if (!center) return 'Click the weapon\'s position (the centre of the sector)';
@@ -10703,6 +10737,9 @@ function mountDrawTool({ L, map, drawer, snapper = null }) {
     } else if (r.shape === 'sector') {
       if (!center) center = latlng;
       else { drawer.finish(sectorOf(latlng)); return; }
+    } else if (r.shape === 'point') {
+      drawer.finish({ points: [plain(latlng)] }); // one click places it
+      return;
     } else {
       points.push(latlng);
     }
@@ -10710,7 +10747,7 @@ function mountDrawTool({ L, map, drawer, snapper = null }) {
   };
   const onDblClick = (e) => {
     const r = request();
-    if (!r || CENTRED.has(r.shape)) return;
+    if (!r || CENTRED.has(r.shape) || r.shape === 'point') return;
     // A double-click also fired two clicks at the same spot: keep that point once.
     const near = (a, b) => map.latLngToContainerPoint(a).distanceTo(map.latLngToContainerPoint(b)) < 4;
     while (points.length > 1 && near(points.at(-1), points.at(-2))) points.pop();
@@ -10864,7 +10901,7 @@ Object.defineProperties(__exports, {
 // how a sector's outline is worked out there.
 const { sectorOutlineGeo, destination } = __require("src/domain/geodesy.js");
 const { sectorOutline, pointAt } = __require("src/domain/template-geometry.js");
-const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
+const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
 
 /** Map space: { lat, lng } points, geodesic sectors. */
@@ -10895,6 +10932,7 @@ function shapeLayer(L, graphic, space, style = {}) {
   if (shape === 'circle') return L.circle(space.toLatLng(graphic.center), { fillOpacity: 0.05, ...base, radius: graphic.radius });
   if (shape === 'sector') return L.polygon(space.sector(graphic).map(space.toLatLng), { fillOpacity: 0.1, ...base });
   if (shape === 'area') return L.polygon(graphic.points.map(space.toLatLng), { fillOpacity: 0.12, ...base });
+  if (shape === 'point') return L.circleMarker(space.toLatLng(graphic.points[0]), { radius: 7, fillOpacity: 0.3, ...base, dashArray: null });
   return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false });
 }
 
@@ -10907,9 +10945,10 @@ function addLabel(L, group, layer, graphic, space, doc) {
   const shape = shapeOf(graphic.kind);
   const onLine = shape === 'line';
   const annotation = onLine ? graphic.annotation ?? '' : '';
-  if (!graphic.label && !annotation) return [];
-  const options = { permanent: true, direction: onLine ? 'top' : 'center', offset: onLine ? [0, -4] : [0, 0], className: 'graphic-label', interactive: false };
-  let text = doc.createTextNode(graphic.label);
+  const name = graphicText(graphic); // a point: its code and name (CP 1)
+  if (!name && !annotation) return [];
+  const options = { permanent: true, direction: onLine ? 'top' : shape === 'point' ? 'right' : 'center', offset: onLine ? [0, -4] : shape === 'point' ? [8, 0] : [0, 0], className: 'graphic-label', interactive: false };
+  let text = doc.createTextNode(name);
   if (annotation) { // a line's annotation (a time, H+2…) sits above its name, both above the line
     text = doc.createElement('span');
     text.className = 'graphic-label-lines';
@@ -11818,18 +11857,19 @@ Object.defineProperties(__exports, {
 // drawer (the draw tool on the map collects the clicks); saving goes through the app client.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { readTypedPoints } = __require("src/domain/typed-points.js");
-const { GRAPHIC_KINDS, SIDES, graphicColor, shapeOf } = __require("src/domain/graphic.js");
+const { GRAPHIC_KINDS, SIDES, POINT_CODES, graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { createActiveCoa } = __require("src/adapters/ui/active-coa.js");
 
 const KIND_NAMES = Object.freeze({
   phaseLine: 'Phase line', boundary: 'Boundary', axisOfAdvance: 'Axis of advance', route: 'Route', line: 'Line',
-  objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area',
+  objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area', nai: 'NAI (named area of interest)', tai: 'TAI (target area of interest)',
+  checkpoint: 'Checkpoint', decisionPoint: 'Decision point', keyTerrain: 'Key terrain', contactPoint: 'Contact point', point: 'Point',
   rangeRing: 'Range ring', sector: 'Sector of fire',
 });
 const SIDE_NAMES = Object.freeze({ friendly: 'Friendly', hostile: 'Hostile', neutral: 'Neutral', unknown: 'Unknown' });
-const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
+const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['point', 'Points'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
 const kindsOf = (shape) => Object.keys(GRAPHIC_KINDS).filter((k) => GRAPHIC_KINDS[k] === shape);
-const nameOf = (g) => g.label || KIND_NAMES[g.kind];
+const nameOf = (g) => (POINT_CODES[g.kind] ? graphicText(g) : g.label || KIND_NAMES[g.kind]);
 
 /** Radius text in km → metres, '' → undefined, anything else → NaN. */
 function parseKm(text) {
@@ -12055,6 +12095,9 @@ function mountGraphicsView({ client, root, selection, graphicSelection, drawer, 
       const bearing = degreesFrom(drawBearing.value);
       if (parsed.points.length !== 1 || !(radius > 0) || bearing === undefined) { drawStatus.textContent = 'A sector needs one centre point, a radius in km, a bearing and an arc.'; return; }
       geometry = { center: parsed.points[0], radius, bearing, arc: degreesFrom(drawArc.value) ?? 60 };
+    } else if (shape === 'point') {
+      if (parsed.points.length !== 1) { drawStatus.textContent = `A point needs one position (${parsed.points.length} given).`; return; }
+      geometry = { points: parsed.points };
     } else {
       geometry = { points: parsed.points };
     }
@@ -12870,7 +12913,7 @@ Object.defineProperties(__exports, {
 const { gridSpacing } = __require("src/domain/snap.js");
 const { SLIDE_SIZES, COLORS, bands, slideChrome, halfway } = __require("src/adapters/export/slide-layout.js");
 const { withAlpha } = __require("src/adapters/export/colors.js");
-const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
+const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
 const { sectorOutline, pointAt, formationExtent } = __require("src/domain/template-geometry.js");
 const { STATEMENT_PARTS } = __require("src/domain/threat-model.js");
@@ -13000,6 +13043,15 @@ function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg, symbo
     labelAt(g, ...places.map(toSlide));
   }
   for (const g of template.graphics) {
+    if (shapeOf(g.kind) === 'point') { // a ring marker, its code and name to the right (CP 1)
+      const c = toSlide(g.points[0]);
+      const r = 11 * k;
+      const color = graphicColor(g);
+      items.push({ kind: 'path', role: 'graphic', id: g.id, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3),
+        points: Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) })) });
+      labelTextAt(g, { role: 'graphic-label', text: graphicText(g), size: 18 * k, weight: 700, align: 'left' }, { x: c.x + r + 8 * k, y: c.y });
+      continue;
+    }
     items.push(pathOf(g, 'graphic', 4, 0.1));
     if (g.kind === 'axisOfAdvance') items.push(...arrowhead(g.points.slice(-2).map(toSlide), graphicColor(g), k, 'graphic-arrow'));
     if (g.label) {
@@ -13344,7 +13396,8 @@ const SIGN_OFF_MM = 30;
 /** Short codes for line and area kinds, as written on paper (the CSV importer reads them too). */
 const KIND_CODES = Object.freeze({
   PL: 'phaseLine', BDY: 'boundary', AXIS: 'axisOfAdvance', RTE: 'route', LN: 'line',
-  OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', RING: 'rangeRing', SECT: 'sector',
+  OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', NAI: 'nai', TAI: 'tai', RING: 'rangeRing', SECT: 'sector',
+  CP: 'checkpoint', DP: 'decisionPoint', KT: 'keyTerrain', CTP: 'contactPoint', PT: 'point',
 });
 const CODE_OF = Object.freeze(Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k, c])));
 /** Side letters, as written on paper. */
@@ -15393,6 +15446,11 @@ function cotEvents(coas, { header, staleHours = 168 }) {
         + `${p.direction !== undefined ? `<track course="${Number(p.direction)}" speed="0.0"/>` : ''}<remarks>${xml(unitRemarks(p, coa.name, marking))}</remarks>`;
       return { uid, name, xml: event({ uid, type: cotType(p.sidc), time, stale, at: f.geometry.coordinates, detail }) };
     }
+    if (f.geometry.type === 'Point') { // a point graphic: a checkpoint, or a spot point (decision point, key terrain…)
+      const name = p.label || p.kind;
+      const detail = `<contact callsign="${xml(name)}"/><color argb="${takColor(p['marker-color'] ?? '#1f4fbf', 1)}"/><remarks>${xml(`${marking} | COA: ${coa.name} | ${p.kind}`)}</remarks>`;
+      return { uid, name, xml: event({ uid, type: p.kind === 'checkpoint' ? 'b-m-p-c-cp' : 'b-m-p-s-p-i', time, stale, at: f.geometry.coordinates, detail }) };
+    }
     const closed = f.geometry.type === 'Polygon';
     const points = closed ? f.geometry.coordinates[0] : f.geometry.coordinates;
     const name = p.layer === 'weapon' ? `${p.weapon_name}${p.unit_label ? ` (${p.unit_label})` : ''}` : (p.label || p.kind);
@@ -15935,6 +15993,12 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
       rim.on('dragend', () => { const g = live(); save(graphic, { radius: g.radius, bearing: g.bearing }); });
       return;
     }
+    if (shape === 'point') {
+      const h = handle([graphic.points[0].lat, graphic.points[0].lng], 'is-center');
+      h.on('drag', () => layer.setLatLng(h.getLatLng()));
+      h.on('dragend', () => { const { lat, lng } = h.getLatLng(); save(graphic, { points: [{ lat, lng }] }); });
+      return;
+    }
     const points = graphic.points.map((p) => L.latLng(p.lat, p.lng));
     const closed = shape === 'area';
     const toPlain = (list) => list.map((p) => ({ lat: p.lat, lng: p.lng }));
@@ -16278,6 +16342,8 @@ const VALUES = Object.freeze([
   'friendly', 'hostile', 'neutral', 'unknown',
   'phaseLine', 'boundary', 'axisOfAdvance', 'route', 'objective', 'assemblyArea', 'engagementArea', 'area', 'rangeRing', 'sector',
   'direct', 'indirect', 'airDefence', 'sensor', 'other', '16:9', '4:3', '',
+  // Epic 8
+  'nai', 'tai', 'checkpoint', 'decisionPoint', 'keyTerrain', 'contactPoint', 'point',
 ]);
 const VALUE_INDEX = new Map(VALUES.map((v, i) => [v, i]));
 
@@ -16924,7 +16990,7 @@ Object.defineProperties(__exports, {
 // size but 100 %, the bar is not 100 mm and the overlay will not fit the map.
 const { toUtmInZone, fromUtm, toMgrs, zoneOf } = __require("src/domain/mgrs.js");
 const { sectorOutlineGeo } = __require("src/domain/geodesy.js");
-const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
+const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
 
 const OVERLAY_SCALES = Object.freeze([25000, 50000, 100000]);
@@ -17043,8 +17109,15 @@ function sheetSvg({ coa, symbols, sheet, layout, scale, weapons }) {
   const labelAt = (text, [x, y], cls = 'label', dy = 0) => `<text class="${cls}" x="${x}" y="${f2(y + dy)}" text-anchor="middle">${esc(text)}</text>`;
   if (weapons) for (const u of coa.symbols) for (const c of coverageGraphics(u)) out.push(drawShape(c, 'weapon'));
   for (const g of coa.graphics) {
-    out.push(drawShape(g, 'graphic'));
     const shape = shapeOf(g.kind);
+    if (shape === 'point') { // a ring 2 mm across, its code and name to the right (CP 1)
+      const [x, y] = mm(g.points[0]);
+      const color = graphicColor(g);
+      out.push(`<circle class="graphic" cx="${x}" cy="${y}" r="2" stroke="${color}" fill="${color}"/>`);
+      out.push(`<text class="label" x="${f2(Number(x) + 3)}" y="${f2(Number(y) + 1)}" text-anchor="start">${esc(graphicText(g))}</text>`);
+      continue;
+    }
+    out.push(drawShape(g, 'graphic'));
     const at = shape === 'line' ? mm(g.points[Math.floor((g.points.length - 1) / 2)]) : shape === 'area'
       ? (() => { const ps = g.points.map(mm); return [f2(ps.reduce((a, p) => a + p[0], 0) / ps.length), f2(ps.reduce((a, p) => a + p[1], 0) / ps.length)]; })()
       : mm(g.center);

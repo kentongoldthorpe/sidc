@@ -26,7 +26,8 @@ const SIGN_OFF_MM = 30;
 /** Short codes for line and area kinds, as written on paper (the CSV importer reads them too). */
 export const KIND_CODES = Object.freeze({
   PL: 'phaseLine', BDY: 'boundary', AXIS: 'axisOfAdvance', RTE: 'route', LN: 'line',
-  OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', RING: 'rangeRing', SECT: 'sector',
+  OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', NAI: 'nai', TAI: 'tai', RING: 'rangeRing', SECT: 'sector',
+  CP: 'checkpoint', DP: 'decisionPoint', KT: 'keyTerrain', CTP: 'contactPoint', PT: 'point',
 });
 const CODE_OF = Object.freeze(Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k, c])));
 /** Side letters, as written on paper. */

@@ -9,7 +9,7 @@
 //         "properties": { "sidc", "label", ...modifiers,                // modifiers flattened (GIS/CSV friendly)
 //                         "facing"?, "hvt"?, "weapons"?, "details"? } },  // unit extras (v3, D28)
 //       { "type": "Feature", "id": "<graphic id>",                      // lines, areas, range rings, after the units:
-//         "geometry": LineString [[lng, lat], …] | Polygon [[…closed ring…]] | Point [lng, lat] (ring centre),
+//         "geometry": LineString [[lng, lat], …] | Polygon [[…closed ring…]] | Point [lng, lat] (a point, or a ring's centre),
 //         "properties": { "kind", "side", "label", "annotation"?, "color"?, "radius"?, "minRadius"?, "bearing"?, "arc"? } } // "kind" marks a graphic
 //       (a sector of fire is a Point at its centre with radius, bearing, arc and an optional minRadius)
 //     ]
@@ -84,14 +84,15 @@ const EXTRA_KEYS = Object.freeze(Object.keys(UNIT_EXTRAS));
 export const unitExtras = (s) => Object.fromEntries(EXTRA_KEYS.filter((k) => k in s).map((k) => [k, JSON.parse(JSON.stringify(s[k]))]));
 
 const position = (p) => [p.lng, p.lat];
-const GEOMETRY_TYPES = Object.freeze({ line: 'LineString', area: 'Polygon', circle: 'Point', sector: 'Point' });
+const GEOMETRY_TYPES = Object.freeze({ line: 'LineString', area: 'Polygon', point: 'Point', circle: 'Point', sector: 'Point' });
 const centred = (shape) => shape === 'circle' || shape === 'sector';
 
 /** A graphic as a GeoJSON Feature (also used by data export). */
 export function graphicToFeature(g) {
   const shape = shapeOf(g.kind);
   const coordinates = centred(shape) ? position(g.center)
-    : shape === 'area' ? [[...g.points, g.points[0]].map(position)]
+    : shape === 'point' ? position(g.points[0])
+      : shape === 'area' ? [[...g.points, g.points[0]].map(position)]
       : g.points.map(position);
   return {
     type: 'Feature',
@@ -114,7 +115,7 @@ export function readGraphicFeature(feature, at, problems) {
   const props = feature.properties;
   for (const key of Object.keys(props)) if (!GRAPHIC_PROPERTIES.includes(key)) problems.push({ field: `${at}.properties.${key}`, reason: 'unknown field' });
   const shape = shapeOf(props.kind);
-  if (!shape) { problems.push({ field: `${at}.properties.kind`, reason: 'is not a known line, area or range ring kind' }); return null; }
+  if (!shape) { problems.push({ field: `${at}.properties.kind`, reason: 'is not a known line, area, point or range ring kind' }); return null; }
   const g = feature.geometry;
   if (!isObject(g) || g.type !== GEOMETRY_TYPES[shape]) { problems.push({ field: `${at}.geometry`, reason: `must be a ${GEOMETRY_TYPES[shape]} for ${props.kind}` }); return null; }
 
@@ -125,6 +126,10 @@ export function readGraphicFeature(feature, at, problems) {
     if (!isPosition(g.coordinates)) { problems.push({ field: `${at}.geometry.coordinates`, reason: 'must be [longitude, latitude]' }); return null; }
     Object.assign(fields, { center: { lng: g.coordinates[0], lat: g.coordinates[1] }, ...(radius === undefined ? {} : { radius }) });
     if (shape === 'sector') Object.assign(fields, ...[['minRadius', minRadius], ['bearing', bearing], ['arc', arc]].filter(([, v]) => v !== undefined).map(([k, v]) => ({ [k]: v })));
+  } else if (shape === 'point') {
+    base = `${at}.geometry.coordinates`;
+    if (!isPosition(g.coordinates)) { problems.push({ field: base, reason: 'must be [longitude, latitude]' }); return null; }
+    fields.points = [{ lng: g.coordinates[0], lat: g.coordinates[1] }];
   } else {
     let ring = shape === 'area' ? (Array.isArray(g.coordinates) ? g.coordinates[0] : undefined) : g.coordinates;
     base = shape === 'area' ? `${at}.geometry.coordinates[0]` : `${at}.geometry.coordinates`;
@@ -136,7 +141,7 @@ export function readGraphicFeature(feature, at, problems) {
   const parsed = parseNewGraphic(fields);
   const where = (field) => {
     const point = /^points\[(\d+)\]\.(lat|lng)$/.exec(field);
-    if (point) return `${base}[${point[1]}][${point[2] === 'lng' ? 0 : 1}]`;
+    if (point) return shape === 'point' ? `${base}[${point[2] === 'lng' ? 0 : 1}]` : `${base}[${point[1]}][${point[2] === 'lng' ? 0 : 1}]`;
     if (field === 'points') return base;
     if (field === 'center.lng') return `${at}.geometry.coordinates[0]`;
     if (field === 'center.lat') return `${at}.geometry.coordinates[1]`;

@@ -13,7 +13,7 @@
 import { gridSpacing } from '../../domain/snap.js';
 import { SLIDE_SIZES, COLORS, bands, slideChrome, halfway } from './slide-layout.js';
 import { withAlpha } from './colors.js';
-import { graphicColor, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { sectorOutline, pointAt, formationExtent } from '../../domain/template-geometry.js';
 import { STATEMENT_PARTS } from '../../domain/threat-model.js';
@@ -143,6 +143,15 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
     labelAt(g, ...places.map(toSlide));
   }
   for (const g of template.graphics) {
+    if (shapeOf(g.kind) === 'point') { // a ring marker, its code and name to the right (CP 1)
+      const c = toSlide(g.points[0]);
+      const r = 11 * k;
+      const color = graphicColor(g);
+      items.push({ kind: 'path', role: 'graphic', id: g.id, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3),
+        points: Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) })) });
+      labelTextAt(g, { role: 'graphic-label', text: graphicText(g), size: 18 * k, weight: 700, align: 'left' }, { x: c.x + r + 8 * k, y: c.y });
+      continue;
+    }
     items.push(pathOf(g, 'graphic', 4, 0.1));
     if (g.kind === 'axisOfAdvance') items.push(...arrowhead(g.points.slice(-2).map(toSlide), graphicColor(g), k, 'graphic-arrow'));
     if (g.label) {

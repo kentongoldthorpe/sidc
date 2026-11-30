@@ -127,7 +127,8 @@ Each entry of a COA's `graphics` list is one of three shapes. Its `kind` decides
 | Shape | `kind` | Geometry |
 |---|---|---|
 | Line | `phaseLine`, `boundary`, `axisOfAdvance` (arrow at the last point), `route`, `line` | `points`: 2 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`, in order |
-| Area | `objective`, `assemblyArea`, `engagementArea`, `area` | `points`: 3 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`. Don't repeat the first point at the end; the area is closed automatically |
+| Area | `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai` | `points`: 3 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`. Don't repeat the first point at the end; the area is closed automatically |
+| Point | `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` | `points`: exactly one `{ "lat", "lng" }` or `{ "mgrs" }` |
 | Range ring | `rangeRing` | `center`: `{ "lat", "lng" }` or `{ "mgrs" }`, and `radius`: metres, more than 0, at most 5 000 000 |
 | Sector of fire | `sector` | `center` and `radius` as for a ring, plus `bearing` (the centre line, degrees clockwise from true north, 0 to less than 360), `arc` (width in degrees, more than 0, at most 360), and optionally `minRadius` (minimum range in metres, less than `radius`) |
 

@@ -35,7 +35,8 @@ export const updateGraphic = defineMessage({
   async handle({ payload: { coaId, expectedRevision, graphicId, ...changes }, ctx, ports: { coaStore, clock } }) {
     const problems = [
       ...checkId('coaId', coaId), ...checkRevision('expectedRevision', expectedRevision), ...checkId('graphicId', graphicId),
-      ...parseGraphicFields(changes, undefined, { forUpdate: true }).problems,
+      // Points are checked against the graphic's own shape (a line, an area or one point), in the domain.
+      ...parseGraphicFields(Object.fromEntries(Object.entries(changes).filter(([k]) => k !== 'points')), undefined, { forUpdate: true }).problems,
     ];
     if (problems.length) return validationFailed('Invalid graphic.update payload', problems);
     const result = await mutateCoa({

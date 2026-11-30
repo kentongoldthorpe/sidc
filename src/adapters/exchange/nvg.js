@@ -25,6 +25,7 @@ const GROUPS = Object.freeze({ unit: 'Units', graphic: 'Lines and areas', weapon
 
 function style(p) {
   if (p.layer === 'unit') return '';
+  if (p['marker-color'] && !p.stroke) return ` style="${xml(`stroke:${p['marker-color']};stroke-width:2;fill:${p['marker-color']};fill-opacity:0.3`)}"`; // a point graphic
   const parts = [`stroke:${p.stroke}`, `stroke-width:${p['stroke-width'] ?? 2}`];
   if (p.fill) parts.push(`fill:${p.fill}`, `fill-opacity:${p['fill-opacity'] ?? 0}`);
   else parts.push('fill:none');
@@ -45,7 +46,8 @@ function element(f) {
   const body = `><ExtendedData>${data}</ExtendedData>`;
   if (f.geometry.type === 'Point') {
     const [x, y] = f.geometry.coordinates;
-    return `<point x="${r7(x)}" y="${r7(y)}" symbol="${xml(nvgSymbol(p.sidc))}"${p.direction !== undefined ? ` course="${Number(p.direction)}"` : ''}${common}${body}</point>`;
+    const symbol = p.layer === 'unit' ? ` symbol="${xml(nvgSymbol(p.sidc))}"` : ''; // a point graphic (checkpoint, key terrain…): its kind is in the data
+    return `<point x="${r7(x)}" y="${r7(y)}"${symbol}${p.direction !== undefined ? ` course="${Number(p.direction)}"` : ''}${common}${body}</point>`;
   }
   if (f.geometry.type === 'LineString') return `<polyline points="${pts(f.geometry.coordinates)}"${common}${body}</polyline>`;
   return `<polygon points="${pts(f.geometry.coordinates[0].slice(0, -1))}"${common}${body}</polygon>`; // NVG closes polygons itself

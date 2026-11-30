@@ -9,7 +9,7 @@
 // size but 100 %, the bar is not 100 mm and the overlay will not fit the map.
 import { toUtmInZone, fromUtm, toMgrs, zoneOf } from '../../domain/mgrs.js';
 import { sectorOutlineGeo } from '../../domain/geodesy.js';
-import { graphicColor, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 
 export const OVERLAY_SCALES = Object.freeze([25000, 50000, 100000]);
@@ -128,8 +128,15 @@ function sheetSvg({ coa, symbols, sheet, layout, scale, weapons }) {
   const labelAt = (text, [x, y], cls = 'label', dy = 0) => `<text class="${cls}" x="${x}" y="${f2(y + dy)}" text-anchor="middle">${esc(text)}</text>`;
   if (weapons) for (const u of coa.symbols) for (const c of coverageGraphics(u)) out.push(drawShape(c, 'weapon'));
   for (const g of coa.graphics) {
-    out.push(drawShape(g, 'graphic'));
     const shape = shapeOf(g.kind);
+    if (shape === 'point') { // a ring 2 mm across, its code and name to the right (CP 1)
+      const [x, y] = mm(g.points[0]);
+      const color = graphicColor(g);
+      out.push(`<circle class="graphic" cx="${x}" cy="${y}" r="2" stroke="${color}" fill="${color}"/>`);
+      out.push(`<text class="label" x="${f2(Number(x) + 3)}" y="${f2(Number(y) + 1)}" text-anchor="start">${esc(graphicText(g))}</text>`);
+      continue;
+    }
+    out.push(drawShape(g, 'graphic'));
     const at = shape === 'line' ? mm(g.points[Math.floor((g.points.length - 1) / 2)]) : shape === 'area'
       ? (() => { const ps = g.points.map(mm); return [f2(ps.reduce((a, p) => a + p[0], 0) / ps.length), f2(ps.reduce((a, p) => a + p[1], 0) / ps.length)]; })()
       : mm(g.center);

@@ -309,10 +309,17 @@
             "assemblyArea",
             "engagementArea",
             "area",
+            "nai",
+            "tai",
+            "checkpoint",
+            "decisionPoint",
+            "keyTerrain",
+            "contactPoint",
+            "point",
             "rangeRing",
             "sector"
           ],
-          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line. Areas: objective, assemblyArea, engagementArea, area. Circle: rangeRing. Sector of fire: sector."
+          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line. Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
         },
         "side": {
           "enum": [
@@ -435,7 +442,9 @@
                   "objective",
                   "assemblyArea",
                   "engagementArea",
-                  "area"
+                  "area",
+                  "nai",
+                  "tai"
                 ]
               }
             }
@@ -538,6 +547,32 @@
               "required": [
                 "points"
               ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "checkpoint",
+                  "decisionPoint",
+                  "keyTerrain",
+                  "contactPoint",
+                  "point"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "points"
+            ],
+            "properties": {
+              "points": {
+                "minItems": 1,
+                "maxItems": 1
+              }
             }
           }
         }
