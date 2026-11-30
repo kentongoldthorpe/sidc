@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Epic ID | COA-1 |
-| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). **Epic 7, Sync between copies** done 2026-11-29: S-1 to S-5 (`docs/SYNC.md`). History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
+| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). **Epic 7, Sync between copies** done 2026-11-29: S-1 to S-5 (`docs/SYNC.md`). **The workbook** (D51, 2026-11-30): the app is the engine, an `.xlsx` workbook holds the work (`docs/WORKBOOK.md`). History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
 | Architecture | Ports & Adapters (Hexagonal), message envelopes, in-process message bus |
 | Delivery method | Test-Driven Development (red → green → refactor), testing messages at the boundaries only |
 | Reference | `docs/ARCHITECTURE.md`: UML diagrams and the message catalogue for every boundary |
@@ -968,6 +968,38 @@ theirs choice per conflict. Projects → Export marks the COAs shared.
 `apply` (preview; `--out` writes the merged project; `--theirs`), `inspect` (sizes in each form) and
 `decode`, over the same application core with the real symbol rules.
 
+### The workbook: the app as engine, the file as state (D51, done 2026-11-30)
+
+Asked for 2026-11-30: in a constrained environment that keeps nothing between sessions, and offline at
+any time, the work must live in one file that can be carried, edited in Excel, and opened by any copy
+of the app; the app keeps no state of its own, except a recovery copy in case the file is lost.
+
+**WB-1 xlsx ✅.** `src/adapters/files/xlsx.js`: read and write `.xlsx` with no dependencies (zip with
+platform deflate, a small XML parser; shared and inline strings, rich text, numbers, booleans,
+formulas' values, hidden sheets, frozen header row, text-format columns, marking in the print header).
+Checked against openpyxl and LibreOffice files, both ways.
+
+**WB-2 Mapping ✅.** `src/adapters/files/workbook.js`: README, COAs, Units, Lines, Weapons, Forecast and
+Light tabs from the project file, and the project file itself in a hidden `_data` tab. Opening finds
+the tabs edited since they were written (by hash; numbers at Excel's 15 digits, so a re-save is not an
+edit) and applies only the cells that changed, by id; new rows (no id) are new items, deleted rows
+removed; a workbook without `_data` is all new. The project file gains `knownVersions`, so sync carries
+on after a workbook is opened again.
+
+**WB-3 Applying ✅.** `workbook-apply.js`: the changes previewed COA by COA and forecast by forecast;
+applied with `coa.restore` (now with an optional transfer record, `kind: edit`) and `weather.import`.
+
+**WB-4 Session ✅.** `workbook-session.js`, `file-access.js`, `recovery-store.js`,
+`views/workbook-view.js`, `main.js`: every workbook in a fresh engine over memory; Open, Save (over the
+opened file where the browser allows, else a DTG-named download), Save as, New; ● unsaved in the
+header, Ctrl+S, a question before unsaved changes are replaced or the tab closed; the recovery copy
+updated within a second of every change and kept after saving; the app resumes from it. The Project
+section is now the Workbook section (projects are workbooks).
+
+**WB-5 ✅.** Work saved before workbooks (browser storage, `serve.ps1`'s `data/`) is listed and brought
+in, left as it was. The CLI reads and writes workbooks (`convert`). Checked in the real app: an earlier
+version's COA brought in, saved, edited in another program, and opened with its edits shown and applied.
+
 ### Later epics (out of scope here)
 
 - **B-2 Snapping and the template grid ✅** (asked for 2026-11-23, done 2026-11-25, D42): a **Snap** control on the map and on the template canvas turns on snapping to points (units, line and area vertices, ring and sector centres), to the grid (the map's lat/long grid shown; the canvas grid) and to angles from the last point (15°, 45°, 90°); points win over angles, angles over the grid; **Alt** places freely; a small ring shows where a point snapped. It applies to drawing, dragging line handles and units, and click-to-place, on both. The canvas's **grid spacing** (auto, or 50 m to 10 km) sets the grid drawn (thinned to round multiples when lines would crowd), the grid snapped to, and the template slide's grid. Off by default; remembered per browser. The rule is `src/domain/snap.js` (`snapPoint`, `gridSpacing`); `src/adapters/ui/snapper.js` and `views/snap-control.js` apply it. Not yet: arrow-key nudges do not snap.
@@ -1072,3 +1104,4 @@ mountUi({ client: createAppClient(app), L: globalThis.L, root: document.getEleme
 | D48 | **A photo is placed by its own grid, with the fit shown.** Control points are a pixel and a typed grid (not a click on the web map): grid crossings are what a photographed map shows best, and typing a grid is how planners already read maps. 3 points give an affine fit, 4 or more a projective one (perspective), by least squares, and every point's residual is shown in metres, so registration is checked like any other transfer. The photo is never stored or sent: it is a tracing aid, kept in the tab, and the traced items are the record. | 2026-11-25 |
 | D49 | **Copies sync by id, as a tree of typed leaves, by three-way merge, with a bespoke compact encoding.** A COA is a heading and two lists of leaves with fixed fields; each leaf and the whole have hashes (FNV-1a 64 over the canonical form, ids included), so equal roots mean equal content on every machine. Copies keep the versions they share (from project files and packages); a package holds only what changed since one of them: added items whole, changed items as their changed fields before and after (so a stale base still merges), removed items as a hash. The receiver merges field by field and a person decides every clash, previewed before anything is saved, applied as one revision with a transfer record. Matching is by id (copies come from one file); paper keeps matching by name (D44). The compact encoding is CBOR with an append-only key and value dictionary and lossless shortcuts the structure allows (positions as integers at 10⁻⁷°, the precision hashes compare at; hashes and ids as bytes; repeated texts by number), deflated on top when smaller: it decodes to the same package with the same hashes, and makes everyday deltas a few hundred bytes. Not signed or encrypted: a package carries the COA's marking and is handled like it. | 2026-11-29 |
 | D50 | **The app also opens from a file, as a generated classic script.** Browsers refuse ES modules from `file://`, and many machines have no Node, Python or a PowerShell allowed to run scripts. `tools/build-file.mjs` (no dependencies) turns every module reached from `src/main.js` into a function in a small registry, imports into lookups of the names they use, exports into getters, and writes `coa-builder.js` and `coa-builder.html` (index.html with that script, its policy also allowing `file:` for browsers that give each local file its own origin). Both are committed, so a checkout or the release zip opens with a double-click; a test rebuilds them and fails when they are behind `src/`. The source keeps to the forms the builder handles and has no import cycles (it stops otherwise). `src/` stays the source of truth and is served as modules as before. | 2026-11-30 |
+| D51 | **The app is an engine; a workbook file is the state.** Each workbook (`.xlsx`) runs in a fresh engine over memory; the app keeps nothing of its own except a recovery copy of the last workbook in the browser (a safety net for a closed tab or a lost file, never the record). The workbook is another encoding of the project file: the file itself in a hidden tab, so nothing is lost, and readable tabs in the CSV layouts people already use, so it can be read, printed and edited in Excel. Edits made in the tabs are found by comparing with what was written, applied cell by cell by id (an untouched value keeps every digit), shown before they are applied, and recorded like any transfer. This replaces browser and `serve.ps1` storage as where work lives (D27 projects become workbooks; D20's windows in step no longer share storage); work stored before is offered for bringing in. Why: work must survive environments that keep nothing, move as one file, and be opened offline anywhere, with the same rules for every change whichever way it is made. | 2026-11-30 |

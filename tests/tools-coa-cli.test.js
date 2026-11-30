@@ -68,3 +68,34 @@ describe('tools/coa-cli.mjs', () => {
     assert.deepEqual([r.status, /not a sync package/.test(r.stderr)], [1, true]);
   });
 });
+
+describe('tools/coa-cli.mjs with workbooks (D51)', () => {
+  it('converts a project file to a workbook and back, lists and packs from a workbook, writes a merged workbook', async () => {
+    let r = run('convert', 'v2.json', 'v2.xlsx');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run('list', 'v2.xlsx').stdout, run('list', 'v2.json').stdout);
+    run('convert', 'v1.json', 'v1.xlsx');
+    r = run('pack', 'v2.xlsx', 'COA 1', '--base', 'v1.xlsx', '--out', 'w.coasync');
+    assert.match(r.stderr, /1 changes since/);
+    r = run('apply', 'v1.xlsx', 'w.coasync', '--out', 'merged.xlsx');
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(run('list', 'merged.xlsx').stdout, run('list', 'v2.json').stdout);
+    r = run('convert', 'merged.xlsx', 'back.json');
+    assert.equal(JSON.parse(readFileSync(join(dir, 'back.json'), 'utf8')).coas[0].symbols.length, 2);
+  });
+
+  it('applies the edits made in a workbook\'s tabs, and refuses a workbook with problems', async () => {
+    run('convert', 'v2.json', 'e.xlsx');
+    const { readXlsx, writeXlsx } = await import('../src/adapters/files/xlsx.js');
+    const { sheets } = await readXlsx(new Uint8Array(readFileSync(join(dir, 'e.xlsx'))));
+    const units = sheets.find((s) => s.name === 'Units').rows;
+    units[1][units[0].indexOf('label')] = '1 MRC (-)';
+    writeFileSync(join(dir, 'e.xlsx'), await writeXlsx(sheets));
+    let r = run('list', 'e.xlsx');
+    assert.match(r.stderr, /applied the edits made in its tabs \(Units\)/);
+    units[1][units[0].indexOf('sidc')] = 'nope';
+    writeFileSync(join(dir, 'bad.xlsx'), await writeXlsx(sheets));
+    r = run('list', 'bad.xlsx');
+    assert.deepEqual([r.status, /Units row 2 \(sidc\)/.test(r.stderr)], [1, true]);
+  });
+});

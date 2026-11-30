@@ -4,7 +4,7 @@
 // inside one project, chosen when it is created (ports.projectId); switching means a new app.
 import { treeHashes } from '../../domain/coa-tree.js';
 import { readTransfers } from '../../domain/coa-changes.js';
-import { contentOf } from './sync-commands.js';
+import { contentOf, ORIGINS, MAX_SNAPSHOTS } from './sync-commands.js';
 import { defineMessage, checkRevision, validationFailed, checkSidcKnown } from '../message-definition.js';
 import {
   DEFAULT_PROJECT, DEFAULT_PROJECT_ID, PROJECT_COLLECTIONS, PROJECT_FORMAT, PROJECT_FORMAT_VERSION,
@@ -168,10 +168,12 @@ export const exportProject = defineMessage({
     if (!project.ok) return project;
     const settings = await settingsStore.get();
     if (!settings.ok) return settings;
-    const lists = await Promise.all(['coas', 'systems', 'threat-models', 'unit-templates', 'weather-forecasts', 'weather-criteria'].map((c) => documentRepository.list(c)));
+    const lists = await Promise.all(['coas', 'systems', 'threat-models', 'unit-templates', 'weather-forecasts', 'weather-criteria', 'coa-snapshots'].map((c) => documentRepository.list(c)));
     const failed = lists.find((r) => !r.ok);
     if (failed) return failed;
-    const [coas, systems, models, templates, forecasts, criteria] = lists.map((r) => r.value);
+    const [coas, systems, models, templates, forecasts, criteria, known] = lists.map((r) => r.value);
+    const coaIds = new Set(coas.map((c) => c.id));
+    const knownVersions = known.filter((k) => coaIds.has(k.id) && k.snapshots?.length).map((k) => ({ coaId: k.id, snapshots: k.snapshots }));
     const { frame, marking, ao } = settings.value ?? DEFAULT_SETTINGS;
     const header = await headerFor({ settingsStore, allDocuments, projectId, clock }, PROJECT_FORMAT, PROJECT_FORMAT_VERSION);
     if (!header.ok) return header;
@@ -184,6 +186,7 @@ export const exportProject = defineMessage({
       unitTemplates: templates.map(readUnitTemplate).filter(Boolean),
       weatherForecasts: forecasts.map(readForecast).filter(Boolean),
       weatherCriteria: criteria.map(readCriterion).filter(Boolean),
+      ...(knownVersions.length ? { knownVersions: JSON.parse(JSON.stringify(knownVersions)) } : {}), // Epic 7: so sync carries on after the file is opened again
     });
   },
 });
@@ -198,7 +201,7 @@ function uniqueName(name, taken) {
   }
 }
 
-export const PROJECT_DOCUMENT_KEYS = ['format', 'version', 'header', 'name', 'exportedAt', 'settings', 'coas', 'systems', 'threatModels', 'unitTemplates', 'weatherForecasts', 'weatherCriteria'];
+export const PROJECT_DOCUMENT_KEYS = ['format', 'version', 'header', 'name', 'exportedAt', 'settings', 'coas', 'systems', 'threatModels', 'unitTemplates', 'weatherForecasts', 'weatherCriteria', 'knownVersions'];
 const COA_META_KEYS = ['id', 'createdAt', 'updatedAt', 'revision', 'source', 'transfers'];
 
 /** Check a project document; every problem is listed. → { problems, value?: { name, settings, coas, systems, threatModels } } */
@@ -240,8 +243,22 @@ function readProjectDocument(doc, { symbolRenderer, now }) {
   const weatherCriteria = list('weatherCriteria').map((raw, i) => readCriterion(raw) ?? (problems.push({ field: `weatherCriteria[${i}]`, reason: 'are not valid critical values' }), null));
   uniqueIds('coas', coas); uniqueIds('systems', systems); uniqueIds('threatModels', threatModels); uniqueIds('unitTemplates', unitTemplates);
   uniqueIds('weatherForecasts', weatherForecasts); uniqueIds('weatherCriteria', weatherCriteria);
+  // Known versions (Epic 7): optional; each COA's, checked like a COA's content.
+  const coaIdSet = new Set(coas.filter(Boolean).map((c) => c.id));
+  const knownVersions = list('knownVersions').map((k, i) => {
+    const at = `knownVersions[${i}]`;
+    if (!isObject(k) || !coaIdSet.has(k.coaId) || !Array.isArray(k.snapshots) || k.snapshots.length > MAX_SNAPSHOTS) { problems.push({ field: at, reason: `must be { coaId (a COA in this file), snapshots: up to ${MAX_SNAPSHOTS} versions }` }); return null; }
+    const snapshots = k.snapshots.map((v, j) => {
+      const where = `${at}.snapshots[${j}]`;
+      if (!isObject(v) || !/^[0-9a-f]{16}$/.test(v.root) || typeof v.at !== 'string' || !ORIGINS.includes(v.origin)) { problems.push({ field: where, reason: 'must be { root, at, origin, content }' }); return null; }
+      const parsed = parseCoaContent(v.content);
+      problems.push(...parsed.problems.map((p) => ({ ...p, field: p.field.replace(/^content/, `${where}.content`) })));
+      return parsed.problems.length ? null : { root: v.root, at: v.at, origin: v.origin, content: parsed.value };
+    });
+    return { coaId: k.coaId, snapshots };
+  });
   if (problems.length) return { problems };
-  return { problems: [], value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria } };
+  return { problems: [], knownVersions, value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria } };
 }
 
 /**
@@ -268,12 +285,14 @@ export const importProject = defineMessage({
     if (!all.ok) return all;
     const id = ok(projectIdFrom(ids.next('p'), new Set(all.value.map((p) => p.id))));
     const { settings, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria } = read.value;
+    const known = new Map(read.knownVersions.map((k) => [k.coaId, k.snapshots]));
     const name = uniqueName(read.value.name, new Set(all.value.map((p) => p.name)));
     const writes = [
       ['settings', { id: 'settings', revision: 1, ...settings }],
       ...coas.map((d) => ['coas', d]), ...systems.map((d) => ['systems', d]), ...threatModels.map((d) => ['threat-models', d]), ...unitTemplates.map((d) => ['unit-templates', d]), ...weatherForecasts.map((d) => ['weather-forecasts', d]), ...weatherCriteria.map((d) => ['weather-criteria', d]),
       // Every COA in a project file is a version the others have too (Epic 7, D49).
-      ...coas.map((d) => ['coa-snapshots', { id: d.id, revision: 1, snapshots: [{ root: treeHashes(contentOf(d)).root, at: now, origin: 'shared', content: JSON.parse(JSON.stringify(contentOf(d))) }] }]),
+      // (or, when the file carries them, the versions it knew).
+      ...coas.map((d) => ['coa-snapshots', { id: d.id, revision: 1, snapshots: known.get(d.id) ?? [{ root: treeHashes(contentOf(d)).root, at: now, origin: 'shared', content: JSON.parse(JSON.stringify(contentOf(d))) }] }]),
     ];
     for (const [collection, doc] of writes) {
       const saved = await allDocuments.save(scopedCollection(collection, id.value), doc, { expectedRevision: 0 });

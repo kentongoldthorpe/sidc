@@ -21,27 +21,26 @@ milsymbol are vendored in `vendor/`.
 > MGRS reference under the pointer; grid snapping then uses it. Positions can be typed as MGRS grids anywhere
 > (unit editor, Or type the points, imports with an `mgrs` column or field).
 
-## Where your COAs are saved
+## Where your work is saved
 
-The header shows which is in use:
+**In a workbook (`.xlsx`) that you save** (D51, [`docs/WORKBOOK.md`](docs/WORKBOOK.md)). The app itself
+keeps nothing: open a workbook (**Workbook → Open workbook…**), work, and save it (**Save**, Ctrl+S). The
+header shows the file and **● Changes not saved** until it is saved. The workbook opens in Excel too, and
+edits made there are shown before they are applied.
 
-| Started with | COAs are saved |
-|---|---|
-| `serve.ps1` / `serve.cmd` | as GeoJSON files, one per COA, in `data/` next to the app (or `-DataDir <folder>`). They open in QGIS or ArcGIS. |
-| `coa-builder.html` (opened from the file), `serve.py` or any other server | in this browser's storage only: not shared between browsers or machines. |
-| storage blocked (some private modes) | **not saved**: memory only. |
+The browser keeps a **recovery copy** of the last workbook (in case the tab closes or the file is lost),
+and the app carries on from it when it starts. It is a safety net, not the record.
 
-With a non-PowerShell server, the browser console shows a harmless `404` for `/api/health`. That's the
-app checking for `serve.ps1`.
+Work saved in the browser (or by `serve.ps1` in `data/`) before workbooks is listed in the Workbook section
+under **Saved before workbooks**: bring it in, then save it as a workbook.
 
 ## Run it
 
 **No server: open `coa-builder.html`.** Double-click it in the app's folder (it needs the `vendor`
-and `css` folders beside it). COAs are saved in this browser's storage, as with `serve.py`. Nothing
-to install, and no PowerShell or Python.
+and `css` folders beside it). Nothing to install, and no PowerShell or Python. Your work is in the
+workbook you save.
 
-A server is needed only for `serve.ps1`'s GeoJSON files in `data/` (shared between browsers, open in
-QGIS or ArcGIS). Start one of these, then open the address:
+A server works the same way, if you prefer one:
 
 | You have | Run | Then open |
 |---|---|---|
@@ -51,10 +50,10 @@ QGIS or ArcGIS). Start one of these, then open the address:
 
 Opened from the file:
 
-- Browser storage belongs to the browser *and* to how the app was opened. COAs saved with
-  `coa-builder.html` are not the ones saved at http://localhost:8080/, and some browsers (Firefox)
-  also tie them to the file's folder: moving the folder can look like losing them. To move work
-  between them, use **Project → Export** and **Import**, or **Back up all COAs**.
+- The recovery copy belongs to the browser *and* to how the app was opened (`coa-builder.html` and
+  http://localhost:8080/ each have their own). The workbook is what carries the work. Work saved in
+  the browser before workbooks is offered only where it was saved: open the app the same way as before
+  to bring it in.
 - `coa-builder.html` and `coa-builder.js` are generated from `index.html` and `src/` (browsers do not
   load ES modules from `file://`, so `coa-builder.js` is all of `src/` as one classic script). After
   changing `src/`, run `npm run build:file`; the tests fail until it is done. A `git pull` brings them
@@ -87,6 +86,7 @@ Ctrl+C.
 - [`CHANGELOG.md`](CHANGELOG.md) and [`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md): what changed, and how to test and package a release (`npm run package` → a zip for an offline machine).
 - [`docs/UI-STYLE.md`](docs/UI-STYLE.md): the panel's building blocks (groups, segmented choices, buttons, hints) and their rules.
 - [`docs/IMPORT-FORMAT.md`](docs/IMPORT-FORMAT.md): the import file format for systems that produce COAs, with a JSON Schema and examples in [`docs/import/`](docs/import/).
+- [`docs/WORKBOOK.md`](docs/WORKBOOK.md): the workbook (`.xlsx`) that holds the work: its tabs, editing them in Excel, the recovery copy.
 - [`docs/SYNC.md`](docs/SYNC.md): syncing copies of a COA with small packages (a file, or text to paste), merged with every clash shown; and `tools/coa-cli.mjs` to do it from a terminal.
 - [`docs/PHOTO-UNDERLAY.md`](docs/PHOTO-UNDERLAY.md): tracing a photo or scan placed under the map by its grids.
 - [`docs/OVERLAYS.md`](docs/OVERLAYS.md): printing a COA at map scale (1:25 000 to 1:100 000) to lay over the paper map.

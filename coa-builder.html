@@ -22,18 +22,18 @@
         <label><input type="radio" name="workspace" value="threat"><span>Threat models</span></label>
         <label><input type="radio" name="workspace" value="weather"><span>Weather</span></label>
       </div>
-      <span class="storage-status" data-storage-status role="status"></span>
+      <div class="workbook-bar" data-region="workbook-bar" role="status" aria-label="Workbook"></div>
       <div class="header-history" data-region="history" data-workspace="map"></div>
     </header>
     <main class="app-main">
       <aside id="side-panel" class="panel" aria-label="Tools" data-open="true">
-        <section class="panel-section" data-section="project" data-open="false">
+        <section class="panel-section" data-section="workbook" data-open="false">
           <h2 class="section-heading">
-            <button type="button" class="section-toggle" aria-expanded="false" aria-controls="section-project">
-              <span class="section-name">Project</span><span class="section-summary" data-summary></span>
+            <button type="button" class="section-toggle" aria-expanded="false" aria-controls="section-workbook">
+              <span class="section-name">Workbook</span><span class="section-summary" data-summary></span>
             </button>
           </h2>
-          <div id="section-project" class="section-body" data-region="projects"></div>
+          <div id="section-workbook" class="section-body" data-region="workbook"></div>
         </section>
         <section class="panel-section" data-section="coas" data-workspace="map" data-open="true">
           <h2 class="section-heading">

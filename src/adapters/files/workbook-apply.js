@@ -1,0 +1,98 @@
+// Opening and saving a workbook through the app's messages (D51; docs/WORKBOOK.md). No DOM: the
+// browser and the CLI both use it.
+//
+//   readWorkbookFile(bytes, { fileName, newId })   → { plan } | { problems }   (planWorkbook, below)
+//   previewPlan(plan)                              → what the edited tabs change, item by item, to show
+//   applyPlan(client, plan, { fileName })          → applies it: each COA as one revision with a record
+//                                                    of the edit (coa.restore), each forecast replaced
+//   workbookBytes(client, { savedAt })             → the open project as a workbook (.xlsx bytes)
+import { readXlsx, writeXlsx, XlsxError } from './xlsx.js';
+import { planWorkbook, workbookSheets } from './workbook.js';
+import { changesSince } from '../../domain/coa-tree.js';
+import { mgrsOf } from '../../domain/mgrs.js';
+
+/** @returns {Promise<{ plan: object } | { problems: object[] }>} */
+export async function readWorkbookFile(bytes, { fileName = 'workbook.xlsx', newId }) {
+  let sheets;
+  try { ({ sheets } = await readXlsx(bytes)); } catch (e) {
+    if (e instanceof XlsxError) return { problems: [{ tab: '', row: 0, column: '', reason: `${fileName} is ${e.message.replace(/^not /, 'not ')}` }] };
+    throw e;
+  }
+  const plan = planWorkbook(sheets, { newId, fileName });
+  return plan.problems.length ? { problems: plan.problems, plan } : { plan };
+}
+
+const nameOf = (x) => x?.label || x?.name || '';
+const FIELD_WORDS = Object.freeze({ position: 'grid', sidc: 'symbol', label: 'name', modifiers: 'text', points: 'points', center: 'centre', name: 'name', description: 'description' });
+
+/**
+ * What the plan changes, to show before applying.
+ * @returns {{ coas: { name: string, isNew: boolean, changes: { action: 'add'|'change'|'remove', kind: string, name: string, detail: string }[] }[],
+ *             forecasts: { name: string, isNew: boolean, periods: number|null, light: number|null }[], edited: string[], notes: string[] }}
+ */
+export function previewPlan(plan) {
+  return {
+    edited: plan.edited,
+    notes: plan.notes,
+    coas: plan.coas.map((c) => {
+      const d = changesSince(c.before, c.after);
+      const before = (kind, id) => (c.before?.[kind === 'unit' ? 'symbols' : 'graphics'] ?? []).find((x) => x.id === id);
+      return {
+        name: c.name, isNew: !c.before,
+        changes: [
+          ...(c.before && d.meta ? [{ action: 'change', kind: 'coa', name: c.name, detail: Object.keys(d.meta.theirs).filter((k) => JSON.stringify(d.meta.theirs[k]) !== JSON.stringify(d.meta.base?.[k])).map((k) => FIELD_WORDS[k] ?? k).join(', ') }] : []),
+          ...d.changes.map((x) => {
+            const was = before(x.kind, x.id);
+            if (x.theirs) return { action: 'add', kind: x.kind, name: nameOf(x.theirs), detail: x.kind === 'unit' ? `at ${mgrsOf(x.theirs.position)}` : 'new' };
+            if (!x.fields) return { action: 'remove', kind: x.kind, name: nameOf(was), detail: 'row deleted' };
+            return { action: 'change', kind: x.kind, name: x.fields.label?.theirs ?? nameOf(was), detail: Object.keys(x.fields).map((f) => (f === 'position' ? `grid ${mgrsOf(x.fields.position.base)} → ${mgrsOf(x.fields.position.theirs)}` : f === 'label' ? `renamed from ${x.fields.label.base ?? '(none)'}` : FIELD_WORDS[f] ?? f)).join('; ') };
+          }),
+        ],
+      };
+    }),
+    forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
+  };
+}
+
+/**
+ * Apply the plan's edits (the project from _data must already be open in `client`).
+ * @returns {Promise<{ ok: boolean, applied: string[], problems: { tab: string, row: number, column: string, reason: string }[] }>}
+ */
+export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
+  const applied = [];
+  const problems = [];
+  const transfer = { file: fileName.slice(0, 120) };
+  for (const c of plan.coas) {
+    const got = c.before ? await client.ask('coa.get', { coaId: c.id }) : null;
+    if (got && !got.ok) { problems.push({ tab: 'COAs', row: 0, column: '', reason: `${c.name}: ${got.error.message}` }); continue; }
+    const r = await client.send('coa.restore', { coaId: c.id, expectedRevision: got ? got.value.revision : 0, content: c.after, transfer });
+    if (r.ok) applied.push(c.name); else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: 'COAs', row: 0, column: '', reason: `${c.name}: ${p.field.replace(/^content\./, '')} ${p.reason}`.trim() })));
+  }
+  for (const f of plan.forecasts) {
+    let forecast;
+    if (f.id) {
+      const got = await client.ask('weather.get', { forecastId: f.id });
+      if (!got.ok) { problems.push({ tab: 'Forecast', row: 0, column: '', reason: `${f.name}: ${got.error.message}` }); continue; }
+      forecast = got.value;
+    } else {
+      const made = await client.send('weather.create', { name: f.name });
+      if (!made.ok) { problems.push({ tab: 'Forecast', row: f.lines.periods?.[0] ?? f.lines.light?.[0] ?? 0, column: 'forecast', reason: `${f.name}: ${made.error.details?.problems?.[0]?.reason ?? made.error.message}` }); continue; }
+      forecast = made.value;
+    }
+    // Replace both lists: the edited one from the tab, the other as it is.
+    const r = await client.send('weather.import', { forecastId: forecast.id, expectedRevision: forecast.revision, mode: 'replace', periods: f.periods ?? forecast.periods, light: f.light ?? forecast.light });
+    if (r.ok) { applied.push(f.name); continue; }
+    for (const p of r.error.details?.problems ?? [{ field: '', reason: r.error.message }]) {
+      const m = /^(periods|light)\[(\d+)\](?:\.(\w+))?/.exec(p.field);
+      problems.push({ tab: m?.[1] === 'light' ? 'Light' : 'Forecast', row: m ? f.lines[m[1]]?.[Number(m[2])] ?? 0 : 0, column: m?.[3] ?? '', reason: `${f.name}: ${p.reason}` });
+    }
+  }
+  return { ok: problems.length === 0, applied, problems };
+}
+
+/** The open project as a workbook. */
+export async function workbookBytes(client, { savedAt }) {
+  const project = await client.ask('project.export');
+  if (!project.ok) throw new Error(project.error.message);
+  return writeXlsx(workbookSheets(project.value, { savedAt }));
+}

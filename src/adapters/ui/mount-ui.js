@@ -24,7 +24,7 @@ import { mountTemplateCanvas } from './views/template-canvas.js';
 import { mountThreatModelsView } from './views/threat-models-view.js';
 import { mountTemplateEditorView } from './views/template-editor-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
-import { mountProjectsView } from './views/projects-view.js';
+import { mountWorkbookView } from './views/workbook-view.js';
 import { mountThreatCoasView } from './views/threat-coas-view.js';
 import { VERSION, BUILD } from '../../shared/version.js';
 import { downloadBlob } from '../export/paint-slide.js';
@@ -49,16 +49,16 @@ import { stepFor } from './views/grid-layer.js';
 import { createMgrsLayer } from './views/mgrs-layer.js';
 
 /**
- * @param {{ client: object, L: object, root: HTMLElement, storageLabel?: string, narrow?: boolean, media?: object, prefs?: object,
- *           saveFile?: (blob: Blob, name: string) => Promise<void>, openProject?: (projectId: string) => void }} options
- *   openProject: start the app inside another project (D27); main.js remembers it and reloads.
+ * @param {{ client: object, L: object, root: HTMLElement, narrow?: boolean, media?: object, prefs?: object,
+ *           saveFile?: (blob: Blob, name: string) => Promise<void>, session?: object|null }} options
+ *   session: the workbook session (D51, workbook-session.js): the Workbook section and the header's file status.
  *   saveFile: where exported and backup files go (default: a browser download).
  *   narrow: fixes small-screen mode (panel starts closed and slides over the map). Without it the mode
  *   follows `media` (default: the same max-width query as the CSS), also when the window is resized.
  *   prefs: per-viewer UI preferences; defaults to browser storage.
  * @returns {{ map: object, selection: object, symbolSelection: object, graphicSelection: object, picker: object, drawer: object, ready: Promise<void>, destroy: () => void }}
  */
-export function mountUi({ client: appClient, L, root, storageLabel = '', narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), openProject = () => {} }) {
+export function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), session = null }) {
   if (!(root instanceof HTMLElement)) throw new TypeError('mountUi: a root element is required');
   if (typeof L?.map !== 'function') throw new TypeError('mountUi: Leaflet (L) is required');
 
@@ -100,7 +100,6 @@ export function mountUi({ client: appClient, L, root, storageLabel = '', narrow,
     });
   }
 
-  root.querySelector('[data-storage-status]').textContent = storageLabel;
   root.querySelector('.app-title').title = `COA Builder ${VERSION} (build ${BUILD})`;
   map.invalidateSize();
 
@@ -129,7 +128,9 @@ export function mountUi({ client: appClient, L, root, storageLabel = '', narrow,
   const summary = (name) => root.querySelector(`[data-section="${name}"] [data-summary]`);
   const coaList = mountCoaListView({ client, root: root.querySelector('[data-region="coa-list"]'), selection, levels: true, prefs: uiPrefs, summary: summary('coas'), backup });
   const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile });
-  const projectsView = mountProjectsView({ client, root: root.querySelector('[data-region="projects"]'), summary: summary('project'), headerName: root.querySelector('[data-project-name]'), onOpen: openProject, saveFile });
+  const workbookView = session
+    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
+    : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
@@ -171,7 +172,7 @@ export function mountUi({ client: appClient, L, root, storageLabel = '', narrow,
   cleanups.push(() => threatStore.destroy());
   const undoControls = mountUndoControls({ root: root.querySelector('[data-region="history"]'), history });
   const views = [
-    projectsView,
+    workbookView,
     coaList,
     mountCoaVersionView({ client, root: root.querySelector('[data-region="coa-version"]'), activeCoa, aoStore }), // E6-3
     mountCoaSyncView({ client, root: root.querySelector('[data-region="coa-sync"]'), activeCoa, saveFile }), // Epic 7
@@ -200,7 +201,7 @@ export function mountUi({ client: appClient, L, root, storageLabel = '', narrow,
   // Other windows of this app (same person, D20): show their changes here as they happen.
   const sync = createCrossWindowSync({
     client, win, activeCoa,
-    refreshList: () => { projectsView.refresh(); coaList.refresh(); templatesView.refresh(); forecastsView.refresh(); criteriaView.refresh(); weatherBoard.refresh(); modelsView.refresh(); threatStore.refresh(); }, refreshSettings: () => exportView.refreshSettings(), onUpdated: (text) => undoControls.note(text),
+    refreshList: () => { workbookView.refresh(); coaList.refresh(); templatesView.refresh(); forecastsView.refresh(); criteriaView.refresh(); weatherBoard.refresh(); modelsView.refresh(); threatStore.refresh(); }, refreshSettings: () => exportView.refreshSettings(), onUpdated: (text) => undoControls.note(text),
   });
   cleanups.push(() => sync.destroy());
 

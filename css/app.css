@@ -36,15 +36,26 @@ body {
   white-space: nowrap;
 }
 
-.storage-status {
+/* The workbook in the header (D51): its file name, whether changes are saved, and Save. */
+.workbook-bar {
   flex: 1;
   min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
   font-size: 0.8125rem;
   color: var(--color-text-muted);
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
+.workbook-bar .workbook-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-text);
+}
+.workbook-bar .workbook-state.is-dirty { color: var(--color-danger); font-weight: 600; }
+.workbook-bar button.link { font-size: inherit; }
 
 .panel-toggle {
   font: inherit;

@@ -1,63 +1,114 @@
-// Composition root: the only module that reads browser and vendor globals and picks
-// concrete adapters. Everything else receives what it needs from here.
+// Composition root: the only module that reads browser and vendor globals and picks concrete
+// adapters. Everything else receives what it needs from here.
+//
+// The app is an engine; the workbook file holds the work (D51). Each workbook runs in a fresh engine
+// over memory. On start, the last workbook comes back from this browser's recovery copy; work saved
+// in this browser (or by serve.ps1) before workbooks is offered for bringing in, and left as it was.
 import { createApplication } from './application/create-application.js';
 import { pickStorage } from './adapters/persistence/pick-storage.js';
+import { InMemoryDocumentRepository } from './adapters/persistence/in-memory-document-repository.js';
 import { MilsymbolRenderer } from './adapters/rendering/milsymbol-renderer.js';
 import { SystemClock } from './adapters/system/system-clock.js';
 import { CryptoIdGenerator } from './adapters/system/crypto-id-generator.js';
 import { createAppClient } from './adapters/ui/app-client.js';
 import { mountUi } from './adapters/ui/mount-ui.js';
 import { createPrefs } from './adapters/ui/prefs.js';
+import { createRecoveryStore } from './adapters/ui/recovery-store.js';
+import { createFileAccess } from './adapters/ui/file-access.js';
+import { createWorkbookSession, BLANK_PROJECT } from './adapters/ui/workbook-session.js';
+import { downloadBlob } from './adapters/export/paint-slide.js';
+import { formatDtg } from './adapters/export/slide-layout.js';
 
 const { L, ms, crypto, document } = globalThis;
-
 const clock = new SystemClock();
 const ids = new CryptoIdGenerator(crypto);
-
-// GeoJSON files when served by serve.ps1; otherwise this browser's storage; otherwise memory only.
-// Opened from a file (coa-builder.html), there is no server to ask.
-const served = /^https?:$/.test(globalThis.location?.protocol ?? '');
-const storage = await pickStorage({
-  fetch: served ? globalThis.fetch : undefined,
-  getStorage: () => globalThis.localStorage, // a function: reading localStorage itself can throw
-});
-
-const prefs = createPrefs(globalThis.localStorage);
 const symbolRenderer = new MilsymbolRenderer(ms);
-const appIn = (projectId) => createApplication({
-  clock,
-  ids,
-  projectId,
-  documentRepository: storage.documentRepository,
-  symbolRenderer,
+const prefs = createPrefs(globalThis.localStorage);
+const getStorage = () => globalThis.localStorage; // a function: reading localStorage itself can throw
+
+const appOver = (documentRepository, projectId) => createApplication({
+  clock, ids, symbolRenderer, documentRepository, ...(projectId ? { projectId } : {}),
   onError: (error, event) => console.error(`COA Builder: a subscriber failed on ${event.type}`, error),
 });
 
-// The app runs inside one project (D27): the one this browser last opened, if it still exists.
-const DEFAULT_PROJECT = 'default';
-let projectId = prefs.get('project', DEFAULT_PROJECT);
-let app;
-try { app = appIn(projectId); } catch { app = null; }
-let client = app && createAppClient(app, { clock, ids, source: 'ui' });
-const found = client && await client.ask('project.get');
-if (!found?.ok && projectId !== DEFAULT_PROJECT) {
-  projectId = DEFAULT_PROJECT;
-  prefs.set('project', projectId);
-  client?.close();
-  app = appIn(projectId);
-  client = createAppClient(app, { clock, ids, source: 'ui' });
+/** A fresh engine holding one project: memory only, nothing kept by the app itself. */
+async function startEngine(project) {
+  const documentRepository = new InMemoryDocumentRepository();
+  const loader = createAppClient(appOver(documentRepository), { clock, ids, source: 'workbook' });
+  const imported = await loader.send('project.import', { document: project });
+  loader.close();
+  if (!imported.ok) return imported;
+  const app = appOver(documentRepository, imported.value.id);
+  return { ok: true, app, client: createAppClient(app, { clock, ids, source: 'ui' }), projectId: imported.value.id };
 }
 
-mountUi({
-  client,
-  L,
-  root: document.getElementById('app'),
-  prefs,
-  storageLabel: storage.label,
-  // Opening another project starts the app afresh inside it, like opening another ArcGIS Pro project.
-  openProject: (id) => { prefs.set('project', id); globalThis.location.reload(); },
+/** Work kept by the app before workbooks (browser storage, or serve.ps1's data folder), if any. */
+async function findLegacy() {
+  const served = /^https?:$/.test(globalThis.location?.protocol ?? '');
+  const storage = await pickStorage({ fetch: served ? globalThis.fetch : undefined, getStorage });
+  if (storage.kind === 'memory') return null;
+  const projectsIn = async () => {
+    const client = createAppClient(appOver(storage.documentRepository), { clock, ids, source: 'legacy' });
+    const listed = await client.ask('project.list');
+    client.close();
+    if (!listed.ok) return [];
+    const out = [];
+    for (const p of listed.value) {
+      const c = createAppClient(appOver(storage.documentRepository, p.id), { clock, ids, source: 'legacy' });
+      const coas = await c.ask('coa.list');
+      c.close();
+      if (coas.ok && coas.value.length) out.push({ id: p.id, name: p.name, coas: coas.value.length });
+    }
+    return out;
+  };
+  const found = await projectsIn().catch(() => []);
+  if (!found.length) return null;
+  return {
+    label: storage.kind === 'files' ? 'The data folder of serve.ps1' : 'This browser',
+    list: projectsIn,
+    async exportProject(projectId) {
+      const c = createAppClient(appOver(storage.documentRepository, projectId), { clock, ids, source: 'legacy' });
+      const r = await c.ask('project.export');
+      c.close();
+      if (!r.ok) throw new Error(r.error.message);
+      return r.value;
+    },
+  };
+}
+
+const root = document.getElementById('app');
+let ui = null;
+let client = null;
+
+const recovery = createRecoveryStore(getStorage);
+const session = createWorkbookSession({
+  startEngine,
+  recovery,
+  files: createFileAccess({ win: globalThis, download: downloadBlob, dtg: () => formatDtg(clock.now()) }),
+  restart: show,
+  newId: (prefix) => ids.next(prefix),
+  now: () => clock.now(),
+  legacy: await findLegacy().catch(() => null),
 });
 
-// For manual testing from the browser console until the views exist, e.g.
-//   const { value: coa } = await coaBuilder.client.send('coa.create', { name: 'COA 1' })
-globalThis.coaBuilder = Object.freeze({ client, storage: storage.kind, projectId });
+/** Start (or restart) the app with a workbook. */
+async function show(spec) {
+  const started = await session.begin(spec);
+  if (!started.ok) {
+    console.error('COA Builder: could not open', started.error);
+    if (spec.resumed) { recovery.setAside(); await show({ project: BLANK_PROJECT, fileName: null }); return; }
+    if (!ui) { await show({ project: BLANK_PROJECT, fileName: null }); return; }
+    return;
+  }
+  ui?.destroy();
+  client?.close();
+  client = started.client;
+  ui = mountUi({ client, L, root, prefs, session });
+  globalThis.coaBuilder = Object.freeze({ client, session });
+}
+
+// The last workbook, from the recovery copy; otherwise a new one.
+const recovered = recovery.read();
+await show(recovered
+  ? { project: recovered.project, fileName: recovered.fileName, dirty: recovered.dirty, savedAt: recovered.savedAt, changedAt: recovered.changedAt, resumed: true }
+  : { project: BLANK_PROJECT, fileName: null });

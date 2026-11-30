@@ -137,6 +137,59 @@
           "rules"
         ]
       }
+    },
+    "knownVersions": {
+      "description": "Epic 7: per COA, the versions this copy shares with others (the bases of sync packages); kept so sync carries on after the file is opened again. See docs/SYNC.md.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "coaId",
+          "snapshots"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "coaId": {
+            "type": "string",
+            "description": "a COA in this file"
+          },
+          "snapshots": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "required": [
+                "root",
+                "at",
+                "origin",
+                "content"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{16}$"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "shared",
+                    "sent",
+                    "received",
+                    "merged"
+                  ]
+                },
+                "content": {
+                  "type": "object",
+                  "description": "the COA's content then: { name, description, frame?, symbols, graphics }"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

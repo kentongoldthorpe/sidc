@@ -42,8 +42,8 @@ describe('app shell (layout v2)', () => {
     const root = await mount();
     assert.equal(root.querySelector('h1').textContent, 'COA Builder');
     assert.equal(panel(root).getAttribute('aria-label'), 'Tools');
-    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['project', 'coas', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'weather-forecasts', 'weather-criteria', 'unit-templates']);
-    for (const name of ['project', 'coas', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'weather-forecasts', 'weather-criteria', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
+    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'coas', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'weather-forecasts', 'weather-criteria', 'unit-templates']);
+    for (const name of ['workbook', 'coas', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'weather-forecasts', 'weather-criteria', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
     const panelBox = panel(root).getBoundingClientRect();
     const mapBox = root.querySelector('#map').getBoundingClientRect();
     assert.ok(panelBox.right <= mapBox.left + 1, 'panel is left of the map');
@@ -198,16 +198,16 @@ describe('app shell (layout v2)', () => {
     const prefs = createMemoryPrefs();
     const root = await mount({ prefs });
     const shownSections = () => [...root.querySelectorAll('[data-section]')].filter(isShown).map((s) => s.dataset.section);
-    assert.deepEqual(shownSections(), ['project', 'coas', 'units', 'graphics', 'map', 'export', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'coas', 'units', 'graphics', 'map', 'export', 'unit-templates']);
     assert.ok(isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     const threat = root.querySelector('[data-workspace-switch] input[value="threat"]');
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['project', 'threat-models', 'threat-coas', 'template', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'threat-models', 'threat-coas', 'template', 'unit-templates']);
     const weather = root.querySelector('[data-workspace-switch] input[value="weather"]');
     weather.checked = true;
     weather.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['project', 'weather-forecasts', 'weather-criteria', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'weather-forecasts', 'weather-criteria', 'unit-templates']);
     assert.ok(isShown(root.querySelector('#weather-board')) && !isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
@@ -225,11 +225,10 @@ describe('app shell (layout v2)', () => {
     assert.deepEqual([...header.querySelectorAll('.history-actions button')].map((b) => [b.textContent, b.disabled]), [['Undo', true], ['Redo', true]]);
   });
 
-  it('says where data is stored, as plain text', async () => {
-    const root = await mount({ storageLabel: '<b>Memory</b> only' });
-    const status = root.querySelector('[data-storage-status]');
-    assert.equal(status.textContent, '<b>Memory</b> only');
-    assert.equal(status.querySelector('b'), null);
+  it('has a place in the header for the workbook and whether it is saved (filled by the Workbook section)', async () => {
+    const root = await mount();
+    const bar = root.querySelector('.app-header [data-region="workbook-bar"]');
+    assert.equal(bar.getAttribute('role'), 'status');
   });
 
   it('mounts a Leaflet map in the map region', async () => {

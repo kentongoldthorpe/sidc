@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The workbook holds the work** (D51): open, save and carry one `.xlsx`; the app keeps nothing but a recovery copy. Its tabs (COAs, Units, Lines, Forecast, Light) can be edited in Excel; the edits are shown before they are applied. Work saved in the browser before is offered for bringing in. The command-line tool reads and writes workbooks.
 - **Opens from a file:** double-click `coa-builder.html`; no server needed (D50).
 - Sync between copies of a COA: small packages merged with every clash shown; `tools/coa-cli.mjs` (Epic 7, D49).
 

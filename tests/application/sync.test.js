@@ -155,4 +155,21 @@ describe('sync: packages', () => {
     e = errorOf(await s.b.query('sync.preview', { package: { ...badChange, changes: badChange.changes.slice(0, 1) } }), 'IMPORT_INVALID');
     assert.match(e.details.problems[0].field, /^package\.changes\[0\]\.position/);
   });
+
+  it('a project file carries the known versions, so sync carries on after it is opened again', async () => {
+    const s = await twoCopies();
+    const two = await s.unit(s.a, '2 MRC');
+    okValue(await s.a.dispatch('symbol.move', { coaId: s.coaId, symbolId: two.id, expectedRevision: (await s.get(s.a)).revision, position: { lat: 34.3, lng: -77.3 } }));
+    const file = okValue(await s.a.query('project.export'));
+    assert.deepEqual(file.knownVersions.map((k) => [k.coaId, k.snapshots.map((v) => v.origin)]), [[s.coaId, ['shared']]]);
+    // A's work, opened again elsewhere (a workbook, another browser): the package is still only the move.
+    const reopened = createHarness();
+    const p = okValue(await reopened.dispatch('project.import', { document: file }));
+    const again = createHarness({ documentRepository: reopened.ports.documentRepository, projectId: p.id });
+    const pkg = okValue(await again.dispatch('sync.pack', { coaId: s.coaId }));
+    assert.deepEqual([pkg.changes.length, Object.keys(pkg.changes[0].fields)], [1, ['position']]);
+    assert.deepEqual(okValue(await s.b.query('sync.preview', { package: pkg })).applied.map((x) => x.name), ['2 MRC']);
+    const bad = { ...file, knownVersions: [{ coaId: 'nope', snapshots: [] }, { coaId: s.coaId, snapshots: [{ root: 'x', at: 'now', origin: 'shared', content: {} }] }] };
+    assert.deepEqual(errorOf(await createHarness().dispatch('project.import', { document: bad }), 'IMPORT_INVALID').details.problems.map((q) => q.field), ['knownVersions[0]', 'knownVersions[1].snapshots[0]']);
+  });
 });

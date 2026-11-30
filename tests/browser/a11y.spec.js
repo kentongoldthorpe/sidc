@@ -70,7 +70,7 @@ describe('accessibility checks on the whole app', () => {
 
   it('status and error messages are announced (live regions)', async () => {
     const root = await mountWithContent();
-    for (const selector of ['[data-storage-status]', '.history-status', '[data-import-status]', '[data-storage-banner]']) {
+    for (const selector of ['[data-region="workbook-bar"]', '.history-status', '[data-import-status]', '[data-storage-banner]']) {
       const el = root.querySelector(selector);
       assert.ok(el, selector);
       assert.ok(['status', 'alert'].includes(el.getAttribute('role')) || el.getAttribute('aria-live'), `${selector} is a live region`);

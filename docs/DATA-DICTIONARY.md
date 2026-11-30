@@ -85,7 +85,7 @@ v4), the project file.
 | `revision` | integer | |
 | `frame` | object | Optional: this COA's own slide frame |
 | `source` | object | Only on a placed COA: `{ threatModelId, play, anchor: { lat, lng }, bearing, positions: start \| end \| endWithMoves, modelRevision, excluded: [link keys] }` (D30) |
-| `transfers` | list | Optional: up to 50 records of updates from files (E6-3): `{ at, file?, basedOn?, from, to, added, changed, removed, enteredBy?, checkedBy? }`, `from` and `to` being version fingerprints; a sync (Epic 7) adds `kind: sync`, `base`, `head` (tree roots) and `conflicts` |
+| `transfers` | list | Optional: up to 50 records of updates from files (E6-3): `{ at, file?, basedOn?, from, to, added, changed, removed, enteredBy?, checkedBy? }`, `from` and `to` being version fingerprints; a sync (Epic 7) adds `kind: sync`, `base`, `head` (tree roots) and `conflicts`; edits from a workbook's tabs (D51) are `kind: edit` with the workbook's file name |
 | `symbols` | list | Units (below) |
 | `graphics` | list | Lines, areas, rings and sectors (below) |
 

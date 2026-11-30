@@ -1,0 +1,144 @@
+// D51: the app is the engine, the workbook file is the state. The Workbook section and the header:
+// new, save, open (with the workbook's own edits shown first), unsaved changes guarded, and the
+// recovery copy kept in the browser.
+import { describe, it, afterEach, assert, waitFor } from './runner.js';
+import { sandbox, texts } from './app-fixture.js';
+import { createApplication } from '../../src/application/create-application.js';
+import { InMemoryDocumentRepository } from '../../src/adapters/persistence/in-memory-document-repository.js';
+import { MilsymbolRenderer } from '../../src/adapters/rendering/milsymbol-renderer.js';
+import { SystemClock } from '../../src/adapters/system/system-clock.js';
+import { CryptoIdGenerator } from '../../src/adapters/system/crypto-id-generator.js';
+import { createAppClient } from '../../src/adapters/ui/app-client.js';
+import { createWorkbookSession, BLANK_PROJECT } from '../../src/adapters/ui/workbook-session.js';
+import { createRecoveryStore } from '../../src/adapters/ui/recovery-store.js';
+import { mountWorkbookView } from '../../src/adapters/ui/views/workbook-view.js';
+import { readXlsx, writeXlsx } from '../../src/adapters/files/xlsx.js';
+import { UNIT_COLUMNS } from '../../src/adapters/files/workbook.js';
+import { FakeStorage } from '../support/fake-storage.js';
+
+const INF = '10031000001211000000';
+let cleanups = [];
+afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
+const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+const dialog = (label) => document.querySelector(`dialog[aria-label="${label}"][open]`);
+
+/** The app as main.js builds it, with a browser storage and downloads the test can see. */
+async function start({ storage = new FakeStorage() } = {}) {
+  const clock = new SystemClock();
+  const ids = new CryptoIdGenerator(window.crypto);
+  const symbolRenderer = new MilsymbolRenderer(window.ms);
+  const appOver = (repo, projectId) => createApplication({ clock, ids, symbolRenderer, documentRepository: repo, ...(projectId ? { projectId } : {}) });
+  const startEngine = async (project) => {
+    const repo = new InMemoryDocumentRepository();
+    const loader = createAppClient(appOver(repo), { clock, ids });
+    const r = await loader.send('project.import', { document: project });
+    if (!r.ok) return r;
+    const app = appOver(repo, r.value.id);
+    return { ok: true, app, client: createAppClient(app, { clock, ids }) };
+  };
+  const host = sandbox('<div class="bar"></div><div class="section"></div><span class="name"></span>');
+  const downloads = [];
+  const t = { host, downloads, client: null, view: null, storage };
+  const recovery = createRecoveryStore(() => storage);
+  const show = async (spec) => {
+    const r = await t.session.begin(spec);
+    if (!r.ok) return;
+    t.view?.destroy();
+    t.client = r.client;
+    t.view = mountWorkbookView({ client: r.client, session: t.session, root: host.querySelector('.section'), bar: host.querySelector('.bar'), headerName: host.querySelector('.name'), saveFile: async () => {} });
+    await t.view.ready;
+  };
+  t.session = createWorkbookSession({
+    startEngine, recovery, restart: show, newId: (p) => ids.next(p), now: () => clock.now(),
+    files: { inPlace: false, pickOpen: async () => null, save: async (bytes, { fileName }) => { downloads.push({ bytes, name: fileName }); return { fileName, handle: null, how: 'downloaded' }; } },
+  });
+  t.recovery = recovery;
+  t.show = show;
+  cleanups.push(() => { t.view?.destroy(); t.session.destroy(); host.remove(); });
+  await show({ project: BLANK_PROJECT, fileName: null });
+  return t;
+}
+const bar = (t) => t.host.querySelector('.bar').textContent;
+
+describe('the workbook (the app as engine, the file as state)', () => {
+  it('a new workbook: not saved; a change marks it, the recovery copy follows; Save writes the workbook', async () => {
+    const t = await start();
+    assert.match(bar(t), /^Not saved yet/);
+    const coa = (await t.client.send('coa.create', { name: 'COA 1' })).value;
+    await t.client.send('symbol.add', { coaId: coa.id, expectedRevision: 1, sidc: INF, position: { mgrs: '18S UJ 2348 0648' }, label: '1 MRC' });
+    await waitFor(() => /● Changes not saved/.test(bar(t)));
+    await waitFor(() => t.recovery.read()?.project.coas.length === 1, { timeout: 3000 });
+    assert.equal(t.recovery.read().dirty, true);
+
+    button(t.host.querySelector('.bar'), 'Save').click();
+    await waitFor(() => t.downloads.length === 1 && /Saved \d{6}Z/.test(bar(t)));
+    assert.equal(t.downloads[0].name, 'Untitled workbook.xlsx');
+    const { sheets } = await readXlsx(t.downloads[0].bytes);
+    assert.deepEqual(sheets.find((s) => s.name === 'Units').rows[1].slice(0, 2), ['COA 1', INF]);
+    await waitFor(() => t.recovery.read()?.dirty === false, { timeout: 3000 });
+    assert.equal(t.recovery.read().project.coas.length, 1, 'the recovery copy is kept after saving too (in case the file is lost)');
+  });
+
+  it('opening a workbook edited in Excel: its edits are shown first, then applied with a record', async () => {
+    const t = await start();
+    const coa = (await t.client.send('coa.create', { name: 'COA 1' })).value;
+    await t.client.send('symbol.add', { coaId: coa.id, expectedRevision: 1, sidc: INF, position: { mgrs: '18S UJ 2348 0648' }, label: '1 MRC' });
+    button(t.host, 'Save').click();
+    await waitFor(() => t.downloads.length === 1);
+    // In Excel: move 1 MRC, add a unit.
+    const { sheets } = await readXlsx(t.downloads[0].bytes);
+    const units = sheets.find((s) => s.name === 'Units').rows;
+    units[1][UNIT_COLUMNS.indexOf('mgrs')] = '18S UJ 2420 0710';
+    units.push(['COA 1', INF, '', '', '18S UJ 2500 0700', 'Recon']);
+    const edited = await writeXlsx(sheets);
+
+    const input = t.host.querySelector('input[type="file"][accept^=".xlsx"]');
+    const files = new DataTransfer();
+    files.items.add(new File([edited], 'IRON.xlsx'));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => dialog('Open workbook')?.querySelectorAll('[data-change]').length === 2);
+    assert.deepEqual(texts(dialog('Open workbook'), '[data-change] td:nth-child(3)'), ['grid 18S UJ 2348 0648 → 18S UJ 2420 0710', 'at 18S UJ 2500 0700']);
+    button(dialog('Open workbook'), 'Open and apply').click();
+    await waitFor(async () => (await t.client.ask('coa.list')).value?.[0]?.symbolCount === 2 || (await t.client.ask('coa.get', { coaId: coa.id })).value?.symbols.length === 2);
+    const got = (await t.client.ask('coa.get', { coaId: coa.id })).value;
+    assert.deepEqual(got.transfers.map((x) => [x.kind, x.file]), [['edit', 'IRON.xlsx']]);
+    assert.match(bar(t), /^IRON\.xlsx● Changes not saved/, 'applied edits are changes to save');
+  });
+
+  it('asks before leaving unsaved changes; a workbook with problems opens nothing', async () => {
+    const t = await start();
+    await t.client.send('coa.create', { name: 'COA 1' });
+    await waitFor(() => t.session.get().dirty);
+    button(t.host, 'New workbook').click();
+    await waitFor(() => dialog('Unsaved changes'));
+    button(dialog('Unsaved changes'), 'Cancel').click();
+    assert.equal((await t.client.ask('coa.list')).value.length, 1, 'still there');
+    button(t.host, 'New workbook').click();
+    await waitFor(() => dialog('Unsaved changes'));
+    button(dialog('Unsaved changes'), 'Discard them').click();
+    await waitFor(async () => (await t.client.ask('coa.list')).value.length === 0);
+
+    const input = t.host.querySelector('input[type="file"][accept^=".xlsx"]');
+    const files = new DataTransfer();
+    files.items.add(new File(['not a workbook'], 'notes.xlsx'));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => /notes\.xlsx cannot be opened/.test(dialog('Open workbook')?.textContent ?? ''));
+    assert.match(dialog('Open workbook').querySelector('[data-open-problems]').textContent, /not a workbook/);
+    button(dialog('Open workbook'), 'Cancel').click();
+  });
+
+  it('resumes from the recovery copy, saying so', async () => {
+    const storage = new FakeStorage();
+    const first = await start({ storage });
+    await first.client.send('coa.create', { name: 'Kept' });
+    await waitFor(() => first.recovery.read()?.project.coas.length === 1, { timeout: 3000 });
+    const entry = first.recovery.read();
+    const t = await start({ storage });
+    await t.show({ project: entry.project, fileName: entry.fileName, dirty: entry.dirty, savedAt: entry.savedAt, changedAt: entry.changedAt, resumed: true });
+    assert.deepEqual((await t.client.ask('coa.list')).value.map((c) => c.name), ['Kept']);
+    assert.match(t.host.querySelector('[data-workbook-recovery]').textContent, /Resumed from this browser's recovery copy/);
+    assert.match(bar(t), /● Changes not saved/);
+  });
+});

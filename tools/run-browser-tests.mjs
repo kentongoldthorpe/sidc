@@ -58,18 +58,32 @@ try {
   if (errors.length) console.log('page errors:', errors);
   failed = count;
 
-  // The app opened from a file (coa-builder.html, no server): it starts, saves and keeps a COA.
-  const filePage = await browser.newPage();
+  // The app opened from a file (coa-builder.html, no server): it starts; a change is kept by the
+  // recovery copy across a reload (the page asks first, as there are unsaved changes); Save writes a workbook.
+  const fileContext = await browser.newContext({ acceptDownloads: true });
+  const filePage = await fileContext.newPage();
   const fileErrors = [];
   filePage.on('pageerror', (e) => fileErrors.push(e.message));
+  let asked = false;
+  filePage.on('dialog', (d) => { asked = d.type() === 'beforeunload'; d.accept(); });
   await filePage.goto(pathToFileURL(join(ROOT, 'coa-builder.html')).href);
   await filePage.waitForFunction(() => globalThis.coaBuilder?.client, null, { timeout: 20_000 });
   const made = await filePage.evaluate(async () => (await coaBuilder.client.send('coa.create', { name: 'Opened from a file' })).ok);
+  await filePage.waitForTimeout(1500); // the recovery copy follows a change within a second
+  await filePage.click('body'); // a page must have been used before it may ask on leaving
   await filePage.reload();
   await filePage.waitForFunction(() => globalThis.coaBuilder?.client, null, { timeout: 20_000 });
   const kept = await filePage.evaluate(async () => (await coaBuilder.client.ask('coa.list')).value.some((c) => c.name === 'Opened from a file'));
-  const fileOk = made && kept && fileErrors.length === 0;
-  console.log(`${fileOk ? 'ok    ' : 'FAIL  '} coa-builder.html opens from a file, saves a COA and keeps it after a reload${fileErrors.length ? `\n        ${fileErrors[0]}` : ''}`);
+  const resumed = /recovery copy/.test(await filePage.textContent('[data-workbook-recovery]'));
+  // Chromium lets the page write the file chosen in its save dialog; headless, that dialog is stood in for.
+  await filePage.evaluate(() => {
+    globalThis.showSaveFilePicker = async ({ suggestedName }) => ({ name: suggestedName, createWritable: async () => ({ write: async (blob) => { globalThis.__savedWorkbook = { name: suggestedName, size: blob.size }; }, close: async () => {} }) });
+  });
+  await filePage.click('[data-save-workbook]');
+  const saved = await filePage.waitForFunction(() => globalThis.__savedWorkbook?.size > 1000 && /\.xlsx$/.test(globalThis.__savedWorkbook.name), null, { timeout: 10_000 }).then(() => true, () => false);
+  const fileOk = made && kept && resumed && saved && fileErrors.length === 0;
+  console.log(`${fileOk ? 'ok    ' : 'FAIL  '} coa-builder.html opens from a file; a change survives a reload (recovery copy${asked ? ', asked first' : ''}); Save writes a workbook${fileOk ? '' : `\n        made ${made}, kept ${kept}, resumed ${resumed}, saved ${saved} ${fileErrors[0] ?? ''}`}`);
+  await fileContext.close();
   if (!fileOk) failed += 1;
 } finally {
   await browser.close();

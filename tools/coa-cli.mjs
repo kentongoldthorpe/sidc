@@ -3,12 +3,15 @@
 // the browser, driven from a terminal over project files and sync packages, for a laptop with no
 // browser session, a script at a relay point, or checking a package before it is sent.
 //
-//   node tools/coa-cli.mjs list    <project.json>
-//   node tools/coa-cli.mjs pack    <project.json> <COA name or id> [--base <older project.json>] [--form compact|text|json] [--out <file>]
-//   node tools/coa-cli.mjs apply   <project.json> <package> [--theirs] [--out <new project.json>]
+//   node tools/coa-cli.mjs list    <project>
+//   node tools/coa-cli.mjs pack    <project> <COA name or id> [--base <older project>] [--form compact|text|json] [--out <file>]
+//   node tools/coa-cli.mjs apply   <project> <package> [--theirs] [--out <new project>]
+//   node tools/coa-cli.mjs convert <project> <new project>
 //   node tools/coa-cli.mjs inspect <package>
 //   node tools/coa-cli.mjs decode  <package>
 //
+// A project is a workbook (.xlsx, D51: with any edits made in its tabs applied) or a project file
+// (.json); an output ending .xlsx is written as a workbook. convert: one to the other.
 // pack: the changes in the COA since the version in --base (the project file the other copy was
 // given); without --base, the whole COA. apply: previews the merge, lists every conflict, and writes
 // the merged project to --out (without --out nothing is written). Conflicts keep this copy's value
@@ -24,6 +27,7 @@ import { CryptoIdGenerator } from '../src/adapters/system/crypto-id-generator.js
 import { createEnvelope } from '../src/shared/envelope.js';
 import { readSyncFile, writeSyncFile } from '../src/adapters/files/sync-file.js';
 import { encodeCompact } from '../src/adapters/exchange/compact.js';
+import { readWorkbookFile, applyPlan, previewPlan, workbookBytes } from '../src/adapters/files/workbook-apply.js';
 import { coaFingerprint } from '../src/domain/coa-changes.js';
 import { treeHashes } from '../src/domain/coa-tree.js';
 import { contentOf } from '../src/application/commands/sync-commands.js';
@@ -49,16 +53,45 @@ function openCore({ documentRepository = new InMemoryDocumentRepository(), proje
     }
     return r.value;
   };
-  return { send: (type, payload) => call('command', type, payload), ask: (type, payload = {}) => call('query', type, payload), documentRepository };
+  const raw = async (kind, type, payload) => (await (kind === 'command' ? app.dispatch : app.query)(createEnvelope({ kind, type, v: 1, payload, meta: { source: 'cli' } }, { id: `cli-${++n}`, now: clock.now() }))).payload;
+  return {
+    send: (type, payload) => call('command', type, payload), ask: (type, payload = {}) => call('query', type, payload), documentRepository,
+    /** The app client shape ({ ok, value | error } replies), for the workbook adapter. */
+    client: { send: (type, payload) => raw('command', type, payload), ask: (type, payload = {}) => raw('query', type, payload) },
+    newId: (prefix) => ids.next(prefix),
+  };
 }
 
-/** A project file opened in its own core: returns that project's core. */
+/** A project, from a workbook (.xlsx: with the edits made in its tabs) or a project file (.json). */
+async function readProjectFrom(path) {
+  if (/\.xlsx$/i.test(path)) {
+    let bytes;
+    try { bytes = new Uint8Array(readFileSync(path)); } catch { throw new Refused(`${path}: no such file`); }
+    const r = await readWorkbookFile(bytes, { fileName: path.split(/[\\/]/).pop(), newId: openCore().newId });
+    if (r.problems) throw new Refused(`${path} has problems:\n${r.problems.slice(0, 30).map((p) => `  ${p.tab}${p.row ? ` row ${p.row}` : ''}${p.column ? ` (${p.column})` : ''}: ${p.reason}`).join('\n')}`);
+    return { project: r.plan.project, plan: r.plan };
+  }
+  try { return { project: JSON.parse(readFileSync(path, 'utf8')), plan: null }; } catch (e) { throw new Refused(`${path}: ${e.code === 'ENOENT' ? 'no such file' : 'not a JSON project file or a workbook (.xlsx)'}`); }
+}
+
+/** A project (file or workbook) opened in its own core: returns that project's core. */
 async function openProject(path) {
-  let doc;
-  try { doc = JSON.parse(readFileSync(path, 'utf8')); } catch (e) { throw new Refused(`${path}: ${e.code === 'ENOENT' ? 'no such file' : 'not a JSON project file'}`); }
+  const { project: doc, plan } = await readProjectFrom(path);
   const loader = openCore();
   const project = await loader.send('project.import', { document: doc });
-  return { core: openCore({ documentRepository: loader.documentRepository, projectId: project.id }), doc };
+  const core = openCore({ documentRepository: loader.documentRepository, projectId: project.id });
+  if (plan && (plan.coas.length || plan.forecasts.length)) {
+    const applied = await applyPlan(core.client, plan, { fileName: path.split(/[\\/]/).pop() });
+    if (!applied.ok) throw new Refused(`${path}: edits in its tabs could not be applied:\n${applied.problems.map((p) => `  ${p.tab}${p.row ? ` row ${p.row}` : ''}: ${p.reason}`).join('\n')}`);
+    console.error(`${path}: applied the edits made in its tabs (${previewPlan(plan).edited.join(', ')}).`);
+  }
+  return { core, doc: plan ? (await core.ask('project.export')) : doc };
+}
+
+/** Write the project: a workbook when the name ends .xlsx, else a project file (JSON). */
+async function writeProject(core, out) {
+  if (/\.xlsx$/i.test(out)) writeFileSync(out, await workbookBytes(core.client, { savedAt: new Date().toISOString() }));
+  else writeFileSync(out, `${JSON.stringify(await core.ask('project.export'), null, 2)}\n`);
 }
 
 const findCoa = (coas, which) => {
@@ -91,7 +124,7 @@ async function list([path]) {
 
 async function pack([path, which], { base, form = 'compact', out }) {
   if (!['compact', 'text', 'json'].includes(form)) throw new Usage(`--form must be compact, text or json`);
-  const current = JSON.parse(readFileSync(path, 'utf8'));
+  const { doc: current } = await openProject(path);
   const coa = findCoa(current.coas ?? [], which);
   // The core opened on the base project knows its versions as shared; the COA is then put to its
   // current content, and the package holds the difference.
@@ -125,8 +158,14 @@ async function apply([path, packagePath], { theirs = false, out }) {
   if (!out) { console.log('Preview only: give --out <file> to write the merged project.'); return; }
   const coa = preview.exists ? await core.ask('coa.get', { coaId: preview.coaId }) : null;
   await core.send('sync.apply', { package: pkg, resolutions, ...(coa ? { expectedRevision: coa.revision } : {}), transfer: { file: packagePath.split(/[\\/]/).pop().slice(0, 120), enteredBy: 'coa-cli' } });
-  writeFileSync(out, `${JSON.stringify(await core.ask('project.export'), null, 2)}\n`);
+  await writeProject(core, out);
   console.log(`Wrote ${out}.`);
+}
+
+async function convert([from, to]) {
+  const { core } = await openProject(from);
+  await writeProject(core, to);
+  console.log(`Wrote ${to}.`);
 }
 
 async function inspect([packagePath]) {
@@ -151,7 +190,7 @@ async function decode([packagePath]) {
 // ---- arguments ----
 
 class Usage extends Error {}
-const COMMANDS = { list: [list, 1], pack: [pack, 2], apply: [apply, 2], inspect: [inspect, 1], decode: [decode, 1] };
+const COMMANDS = { list: [list, 1], pack: [pack, 2], apply: [apply, 2], convert: [convert, 2], inspect: [inspect, 1], decode: [decode, 1] };
 const FLAGS = { '--base': 'base', '--form': 'form', '--out': 'out', '-o': 'out' };
 
 export async function main(argv) {
