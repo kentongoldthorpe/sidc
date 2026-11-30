@@ -401,6 +401,11 @@ COAs with `coa.get` and writes the file itself, for PNG slides (`src/adapters/ex
 | `project.get` | query | 1 | ✅ | `{ projectId? }` (the open project when left out) | `Project` | `VALIDATION_FAILED`, `NOT_FOUND { projectId }` |
 | `project.export` | query | 1 | ✅ | `{}` | The open project as one plain-JSON document: `{ format: "coa-builder/project", version: 1, header, name, exportedAt, settings: { frame, marking }, coas: Coa[], systems: System[], threatModels: ThreatModel[], unitTemplates: UnitTemplate[], weatherForecasts: Forecast[], weatherCriteria: Criterion[] }` | `STORAGE_*` |
 | `unit-template.list` | query | 1 | ✅ | `{}` | `UnitTemplate[]` by name (natural order); stored documents that are not valid templates are skipped | `STORAGE_*` |
+| `orbat.create` | command | 1 | ✅ | `{ name (≤ 60), units?: [{ id?, sidc, label?, modifiers?, hvt?, weapons?, details?, template? }] }` (Epic 8, D52): an order of battle, units with no position; names unique within it (placed units are matched by name) | `Orbat` `{ id, revision, name, createdAt, updatedAt, units }` (units given ids) | `VALIDATION_FAILED` (`units[i].sidc`, `units[i].label` twice…), `STORAGE_*` | `orbat.created` |
+| `orbat.update` | command | 1 | ✅ | `{ orbatId, expectedRevision, name?, units? }`: `units` replaces the list (units without an id are new) | `Orbat` (unchanged, no event, for a no-op) | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `STORAGE_*` | `orbat.updated` |
+| `orbat.delete` | command | 1 | ✅ | `{ orbatId, expectedRevision }` | `{ orbatId }` | `NOT_FOUND`, `CONFLICT`, `STORAGE_*` | `orbat.deleted` |
+| `orbat.list` | query | 1 | ✅ | `{}` | `Orbat[]` by name | `STORAGE_*` | — |
+| `orbat.get` | query | 1 | ✅ | `{ orbatId }` | `Orbat` | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
 | `unit-template.export` | query | 1 | ✅ | `{}` | `{ format: "coa-builder/unit-templates", version: 1, templates: [...] }` without ids, ready for `unit-template.import` | `STORAGE_*` |
 | `weather.list` | query | 1 | ✅ | `{}` | `[{ id, name, area, revision, periodCount, firstDate, lastDate }]` by name | `STORAGE_*` |
 | `weather.get` | query | 1 | ✅ | `{ forecastId }` | `Forecast` | `NOT_FOUND { forecastId }` |
@@ -440,6 +445,9 @@ when it had one. `correlationId` and `causationId` point at the command that cau
 | `unit-template.created` | 1 | ✅ | `{ template }` | Unit templates section, unit editors |
 | `unit-template.updated` | 1 | ✅ | `{ template, changed }` | Unit templates section, unit editors |
 | `unit-template.deleted` | 1 | ✅ | `{ templateId }` | Unit templates section, unit editors |
+| `orbat.created` | 1 | ✅ | `{ orbat }` | ORBAT section |
+| `orbat.updated` | 1 | ✅ | `{ orbat }` | ORBAT section |
+| `orbat.deleted` | 1 | ✅ | `{ orbatId }` | ORBAT section |
 | `weather.created` | 1 | ✅ | `{ forecast }` | Weather workspace |
 | `weather.updated` | 1 | ✅ | `{ forecast, changed }` | Weather workspace |
 | `weather.deleted` | 1 | ✅ | `{ forecastId }` | Weather workspace |

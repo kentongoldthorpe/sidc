@@ -53,6 +53,9 @@ describe('docs/DATA-DICTIONARY.md', () => {
     same('Critical values', Object.keys(okValue(await h.dispatch('weather-criterion.create', { name: 'W' }))));
     const pkg = okValue(await h.dispatch('sync.pack', { coaId: coa.id }));
     same('Sync package', Object.keys(pkg));
+    const orbat = okValue(await h.dispatch('orbat.create', { name: 'O', units: [{ sidc: '10031000001211000000', label: 'A', hvt: true, weapons: [{ name: 'W', role: 'direct', maxRange: 100 }], details: { notes: 'n' }, template: 'T' }] }));
+    same('Order of battle', Object.keys(orbat));
+    same('ORBAT unit', Object.keys(orbat.units[0]));
     const known = (await h.ports.documentRepository.get('coa-snapshots', coa.id)).value;
     same('Known versions', Object.keys(known));
     same('Snapshot', Object.keys(known.snapshots[0]));

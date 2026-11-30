@@ -522,3 +522,7 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .register-points { width: 100%; border-collapse: collapse; font-size: .875rem; }
 .register-points th, .register-points td { text-align: left; padding: 3px 6px; border-bottom: 1px solid var(--color-border); }
 .register-points tr.is-worst td { background: rgb(242 182 0 / .2); }
+
+/* Orders of battle (Epic 8): a unit's name never wraps; placed units are marked. */
+.orbat-unit .unit-label { white-space: nowrap; font-weight: 600; }
+.orbat-unit.is-placed .unit-label { color: var(--color-text-muted); }

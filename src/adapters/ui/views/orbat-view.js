@@ -1,0 +1,223 @@
+// Orders of battle (Epic 8, D52): a force's units with no position, built here (the symbol builder
+// makes the SIDC), placed on the selected COA by a click on the map, and checked against it: each
+// unit is "placed" when the COA has a unit of that name. In the workbook each ORBAT is a sheet
+// (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
+import { el, describeError } from './dom.js';
+import { AFFILIATIONS, UNIT_TYPES, ECHELONS, composeSidc, readSidc } from '../sidc-builder.js';
+import { unitFromOrbat } from '../../../domain/orbat.js';
+
+const DEFAULT_SIDC = '10061000001211000000';
+const THUMB = 28;
+
+/**
+ * @param {{ client: object, root: HTMLElement, activeCoa: object, picker: object, summary?: HTMLElement|null, prefs?: object }} options
+ */
+export function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs = null }) {
+  let destroyed = false;
+  let orbats = [];
+  let templates = [];
+  let currentId = prefs?.get('orbat', null) ?? null;
+  let editing = null; // { index | null }
+  const thumbs = new Map();
+
+  const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
+  const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { orbatStatus: '' } });
+  const pick = el('select', { attrs: { name: 'orbat', 'aria-label': 'Order of battle' } });
+  const newName = el('input', { attrs: { name: 'orbat-name', autocomplete: 'off', maxlength: 60, placeholder: 'e.g. 21 APC', 'aria-label': 'New order of battle name' } });
+  const placedLine = el('p', { class: 'hint', dataset: { orbatPlaced: '' } });
+  const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
+  const editor = el('div', {});
+  const current = () => orbats.find((o) => o.id === currentId) ?? null;
+  pick.addEventListener('change', () => { currentId = pick.value || null; prefs?.set('orbat', currentId); editing = null; render(); });
+
+  root.replaceChildren(el('div', { class: 'stack' },
+    el('p', { class: 'hint', text: 'A force\'s units with no position, to place on COAs. Units are matched by name: a COA unit called like one of these is that unit. In the workbook each is a sheet you can copy rows from into a COA\'s units sheet.' }),
+    alert,
+    el('div', { class: 'row new-coa-row' }, pick,
+      el('button', { class: 'link', attrs: { type: 'button' }, text: 'Rename', on: { click: onRename } }),
+      el('button', { class: 'link danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onDelete } })),
+    el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, newName, el('button', { attrs: { type: 'submit' }, text: 'New ORBAT' })),
+    placedLine, table,
+    el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
+    editor, status));
+
+  const thumb = (sidc) => {
+    if (!thumbs.has(sidc)) thumbs.set(sidc, client.ask('symbol.preview', { sidc, size: THUMB }).then((r) => (r.ok ? r.value.svg : '')));
+    const span = el('span', { class: 'unit-thumb', attrs: { 'aria-hidden': 'true' } });
+    thumbs.get(sidc).then((svg) => { span.innerHTML = svg; }); // the app's own renderer's SVG
+    return span;
+  };
+
+  function render() {
+    pick.replaceChildren(el('option', { attrs: { value: '' }, text: orbats.length ? 'Choose an order of battle' : 'No orders of battle yet' }),
+      ...orbats.map((o) => el('option', { attrs: { value: o.id }, text: `${o.name} (${o.units.length})` })));
+    pick.value = current() ? currentId : '';
+    if (summary) summary.textContent = current()?.name ?? '';
+    const o = current();
+    if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
+    const coa = activeCoa.get();
+    const placedNames = new Set((coa?.symbols ?? []).map((s) => s.label.trim().toLowerCase()).filter(Boolean));
+    const isPlaced = (u) => u.label && placedNames.has(u.label.trim().toLowerCase());
+    const placed = o.units.filter(isPlaced).length;
+    placedLine.textContent = coa && !coa.layer
+      ? `${placed} of ${o.units.length} placed in ${coa.name}${placed < o.units.length ? `; not yet: ${o.units.filter((u) => !isPlaced(u)).map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${o.units.length - placed > 8 ? ', …' : ''}` : '.'}`
+      : 'Select a COA to place these units in it.';
+    table.replaceChildren(...o.units.map((u, i) => el('li', { class: `orbat-unit${isPlaced(u) ? ' is-placed' : ''}`, dataset: { orbatUnit: u.label } },
+      el('div', { class: 'list-row' },
+        thumb(u.sidc),
+        el('span', { class: 'unit-label', text: `${u.label || '(no name)'}${u.hvt ? ' · HVT' : ''}` }),
+        el('span', { class: 'system-meta', text: [u.modifiers.higherFormation, u.modifiers.quantity ? `×${u.modifiers.quantity}` : '', isPlaced(u) ? '✓ placed' : ''].filter(Boolean).join(' · ') }),
+        el('span', { class: 'actions' },
+          el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Place ${u.label} on the map` }, dataset: { placeUnit: '' }, text: 'Place', on: { click: () => place(u) } }),
+          el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
+          el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))))));
+  }
+
+  async function load() {
+    const [listed, tpl] = await Promise.all([client.ask('orbat.list'), client.ask('unit-template.list')]);
+    if (destroyed) return;
+    if (!listed.ok) { alert.textContent = describeError(listed.error); return; }
+    orbats = listed.value;
+    templates = tpl.ok ? tpl.value : [];
+    if (!current() && orbats.length) currentId = orbats[0].id;
+    render();
+  }
+
+  /** Save the units: `change` gets the latest list (read now, not when the editor opened). */
+  async function saveUnits(change, done) {
+    const shown = current();
+    if (!shown) return false;
+    const latest = await client.ask('orbat.get', { orbatId: shown.id });
+    if (destroyed) return false;
+    if (!latest.ok) { alert.textContent = describeError(latest.error); return false; }
+    const o = latest.value;
+    const units = typeof change === 'function' ? change(o.units) : change;
+    const r = await client.send('orbat.update', { orbatId: o.id, expectedRevision: o.revision, units });
+    if (destroyed) return false;
+    if (!r.ok) {
+      const problems = r.error.details?.problems ?? [];
+      alert.textContent = problems.length ? problems.map((p) => `${p.field.replace(/^units\[(\d+)\]/, (_, i) => `Unit ${Number(i) + 1}`)}: ${p.reason}`).join('; ') : describeError(r.error);
+      return false;
+    }
+    alert.textContent = '';
+    status.textContent = done ?? '';
+    return true;
+  }
+
+  function openEditor(index) {
+    const o = current();
+    if (!o) { alert.textContent = 'Make or choose an order of battle first.'; return; }
+    const u = index === null ? null : o.units[index];
+    const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+    const select = (name, options) => el('select', { attrs: { name } }, ...options.map(([v, text]) => el('option', { attrs: { value: v }, text })));
+    const fromTemplate = select('orbat-template', [['', 'None'], ...templates.map((t) => [t.name, t.name])]);
+    const affiliation = select('orbat-affiliation', AFFILIATIONS);
+    const unitType = select('orbat-unit-type', [['', 'Custom (typed SIDC)'], ...UNIT_TYPES]);
+    const echelon = select('orbat-echelon', ECHELONS);
+    const sidc = el('input', { attrs: { name: 'orbat-sidc', autocomplete: 'off', spellcheck: 'false' } });
+    const label = el('input', { attrs: { name: 'orbat-label', autocomplete: 'off', maxlength: 30, placeholder: 'e.g. 1/21' } });
+    const higher = el('input', { attrs: { name: 'orbat-higher', autocomplete: 'off', maxlength: 21 } });
+    const quantity = el('input', { attrs: { name: 'orbat-quantity', autocomplete: 'off', maxlength: 9 } });
+    const comments = el('input', { attrs: { name: 'orbat-comments', autocomplete: 'off', maxlength: 20 } });
+    const hvt = el('input', { attrs: { type: 'checkbox', name: 'orbat-hvt' } });
+    const preview = el('span', { class: 'unit-thumb' });
+    const showSidc = (value) => {
+      sidc.value = value;
+      const parts = readSidc(value);
+      affiliation.value = parts?.affiliation ?? '6';
+      unitType.value = parts?.unitType ?? '';
+      echelon.value = parts?.echelon ?? '00';
+      preview.replaceChildren(thumb(value));
+    };
+    [affiliation, unitType, echelon].forEach((c) => c.addEventListener('change', () => {
+      if (unitType.value) showSidc(composeSidc({ affiliation: affiliation.value, unitType: unitType.value, echelon: echelon.value, hq: false }));
+    }));
+    sidc.addEventListener('change', () => showSidc(sidc.value.trim()));
+    let weapons = u?.weapons ?? [];
+    let details = u?.details ?? {};
+    fromTemplate.addEventListener('change', () => {
+      const t = templates.find((x) => x.name === fromTemplate.value);
+      if (!t) return;
+      showSidc(t.sidc);
+      if (!label.value) label.value = t.label ?? '';
+      hvt.checked = t.hvt === true;
+      weapons = t.weapons ?? [];
+      details = t.details ?? {};
+    });
+    showSidc(u?.sidc ?? DEFAULT_SIDC);
+    label.value = u?.label ?? '';
+    higher.value = u?.modifiers.higherFormation ?? (o.units[0]?.modifiers.higherFormation ?? '');
+    quantity.value = u?.modifiers.quantity ?? '';
+    comments.value = u?.modifiers.staffComments ?? '';
+    hvt.checked = u?.hvt === true;
+    fromTemplate.value = u?.template ?? '';
+
+    async function onSave() {
+      const modifiers = { ...(u?.modifiers ?? {}), higherFormation: higher.value.trim(), quantity: quantity.value.trim(), staffComments: comments.value.trim() };
+      for (const k of Object.keys(modifiers)) if (!modifiers[k]) delete modifiers[k];
+      const next = { ...(u?.id ? { id: u.id } : {}), sidc: sidc.value.trim(), label: label.value.trim(), modifiers, ...(hvt.checked ? { hvt: true } : {}),
+        ...(weapons.length ? { weapons } : {}), ...(Object.keys(details).length ? { details } : {}), ...(fromTemplate.value ? { template: fromTemplate.value } : {}) };
+      const change = (list) => (u ? list.map((x) => (x.id === u.id ? next : x)) : [...list, next]);
+      if (await saveUnits(change, `${u ? 'Saved' : 'Added'} ${next.label || 'the unit'}.`)) { editing = null; editor.replaceChildren(); if (!u) openEditor(null); }
+    }
+    editing = { index };
+    editor.replaceChildren(el('fieldset', { class: 'group', dataset: { orbatEditor: '' } }, el('legend', { text: u ? `Edit ${u.label || 'unit'}` : `Add a unit to ${o.name}` }),
+      field('From unit template (optional)', fromTemplate),
+      el('div', { class: 'position' }, field('Affiliation', affiliation), field('Echelon', echelon)),
+      field('Unit type', unitType),
+      el('div', { class: 'preview-row' }, field('SIDC', sidc), preview),
+      el('div', { class: 'position' }, field('Name', label), field('Higher formation', higher)),
+      el('div', { class: 'position' }, field('Quantity', quantity), field('Staff comments', comments)),
+      el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })),
+      el('div', { class: 'actions' },
+        el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Save', on: { click: onSave } }),
+        el('button', { attrs: { type: 'button' }, text: 'Close', on: { click: () => { editing = null; editor.replaceChildren(); } } }))));
+    label.focus();
+  }
+
+  /** Place a unit on the selected COA at the next map click (a copy, matched by its name). */
+  function place(u) {
+    const coa = activeCoa.get();
+    if (!coa || coa.layer) { status.textContent = 'Select a COA to place the unit in.'; return; }
+    status.textContent = `Click the map where ${u.label || 'the unit'} goes (Esc cancels).`;
+    picker.request(async ({ lat, lng }) => {
+      const target = activeCoa.get();
+      if (!target || target.layer) return;
+      const r = await client.send('symbol.add', { coaId: target.id, expectedRevision: target.revision, ...unitFromOrbat(u), position: { lat, lng } });
+      if (destroyed) return;
+      status.textContent = r.ok ? `Placed ${u.label} in ${target.name}.` : describeError(r.error);
+    });
+  }
+
+  async function onCreate(e) {
+    e.preventDefault();
+    const r = await client.send('orbat.create', { name: newName.value });
+    if (destroyed) return;
+    if (!r.ok) { alert.textContent = describeError(r.error); return; }
+    newName.value = '';
+    currentId = r.value.id;
+    prefs?.set('orbat', currentId);
+    alert.textContent = '';
+  }
+  async function onRename() {
+    const o = current();
+    if (!o) return;
+    const name = root.ownerDocument.defaultView.prompt('New name of the order of battle', o.name);
+    if (name === null) return;
+    const r = await client.send('orbat.update', { orbatId: o.id, expectedRevision: o.revision, name });
+    if (!destroyed) alert.textContent = r.ok ? '' : describeError(r.error);
+  }
+  async function onDelete() {
+    const o = current();
+    if (!o || !root.ownerDocument.defaultView.confirm(`Delete the order of battle ${o.name} and its ${o.units.length} units? Units already placed on COAs stay.`)) return;
+    const r = await client.send('orbat.delete', { orbatId: o.id, expectedRevision: o.revision });
+    if (!destroyed) alert.textContent = r.ok ? '' : describeError(r.error);
+  }
+
+  const offs = [
+    client.subscribe('orbat.*', () => { load(); }),
+    client.subscribe('unit-template.*', () => { load(); }),
+    activeCoa.subscribe(() => render()),
+  ];
+  return { ready: load(), refresh: load, destroy() { destroyed = true; offs.forEach((off) => off()); } };
+}

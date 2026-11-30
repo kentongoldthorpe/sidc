@@ -190,6 +190,83 @@
           }
         }
       }
+    },
+    "orbats": {
+      "description": "Epic 8: orders of battle, units with no position, placed on COAs (docs/WORKBOOK.md, docs/DATA-DICTIONARY.md).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "name",
+          "units"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "createdAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "units": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "sidc"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "sidc": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "modifiers": {
+                  "type": "object"
+                },
+                "hvt": {
+                  "type": "boolean"
+                },
+                "weapons": {
+                  "type": "array"
+                },
+                "details": {
+                  "type": "object"
+                },
+                "template": {
+                  "type": "string",
+                  "description": "the unit template it came from (its name)"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {

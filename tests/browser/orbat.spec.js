@@ -1,0 +1,43 @@
+// Epic 8: the Orders of battle section: units added one after another are all kept, and a unit
+// placed on the selected COA is counted as placed (matched by name).
+import { describe, it, afterEach, assert, waitFor } from './runner.js';
+import { createTestApp, sandbox, type } from './app-fixture.js';
+import { mountOrbatView } from '../../src/adapters/ui/views/orbat-view.js';
+import { createActiveCoa } from '../../src/adapters/ui/active-coa.js';
+import { createSelection } from '../../src/adapters/ui/selection.js';
+import { createPicker } from '../../src/adapters/ui/map-picker.js';
+
+let cleanups = [];
+afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
+const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+
+describe('orders of battle', () => {
+  it('adds units one after another, places one with a map click, and counts it placed', async () => {
+    const { client } = createTestApp();
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    const selection = createSelection(coa.id);
+    const activeCoa = createActiveCoa({ client, selection });
+    const picker = createPicker();
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    type(host.querySelector('[name="orbat-name"]'), '21 APC');
+    button(host, 'New ORBAT').click();
+    await waitFor(() => host.querySelector('[name="orbat"]').selectedOptions[0]?.textContent === '21 APC (0)');
+    for (const name of ['1/21', '2/21', '3/21']) {
+      if (!host.querySelector('[data-orbat-editor]')) button(host, 'Add unit').click();
+      await waitFor(() => host.querySelector('[data-orbat-editor]'));
+      type(host.querySelector('[name="orbat-label"]'), name);
+      button(host.querySelector('[data-orbat-editor]'), 'Save').click();
+      await waitFor(() => host.querySelector(`[data-orbat-unit="${name}"]`));
+    }
+    assert.equal(host.querySelectorAll('[data-orbat-unit]').length, 3, 'every unit kept');
+    host.querySelector('[data-orbat-unit="2/21"] [data-place-unit]').click();
+    assert.ok(picker.isActive());
+    picker.resolve({ lat: 38.9, lng: -77 });
+    await waitFor(() => /^1 of 3 placed in COA 1; not yet: 1\/21, 3\/21/.test(host.querySelector('[data-orbat-placed]').textContent));
+    const placed = (await client.ask('coa.get', { coaId: coa.id })).value.symbols;
+    assert.deepEqual(placed.map((s) => [s.label, s.position]), [['2/21', { lat: 38.9, lng: -77 }]]);
+  });
+});

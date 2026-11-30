@@ -42,6 +42,7 @@ import { mountCoaVersionView } from './views/coa-version-view.js';
 import { mountCoaSyncView } from './views/coa-sync-view.js';
 import { createLayersStore } from './layers-store.js';
 import { mountLayersView, mountLayersOnMap } from './views/layers-view.js';
+import { mountOrbatView } from './views/orbat-view.js';
 import { mountWorksheetsView } from './views/worksheets-view.js';
 import { mountOverlayView } from './views/overlay-view.js';
 import { mountAoView } from './views/ao-view.js';
@@ -186,6 +187,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
     mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
+    mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
     mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper }),

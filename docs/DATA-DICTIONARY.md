@@ -333,3 +333,32 @@ know (Epic 7, D49; docs/SYNC.md). JSON, or the compact encoding.
 | `head` | text | the tree root of the sender's version |
 | `meta` | object or null | the heading (`name`, `description`, `frame`) `{ base, theirs }`, when it changed |
 | `changes` | list | each item added `{ kind: unit \| line, id, theirs }` (whole), changed `{ kind, id, was, fields: { field: { base?, theirs? } } }` (only the fields that changed: before and after, a missing one meaning no such field) or removed `{ kind, id, was }`; `was` is the item's hash in the base version |
+
+## Order of battle
+
+A project's force, friendly or threat, as units with no position (Epic 8, D52): built once, placed
+on COAs. Placing copies a unit; a COA unit with the same name is that unit (names are unique within
+an order of battle). Carried in: the project file (`orbats`); the workbook (an `ORBAT_<name>` sheet).
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | text | |
+| `revision` | integer | |
+| `name` | text | ≤ 60, e.g. 21 APC |
+| `createdAt` | ISO time | |
+| `updatedAt` | ISO time | |
+| `units` | list | up to 500 (below) |
+
+### ORBAT unit
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | text | |
+| `sidc` | text | the symbol code |
+| `label` | text | its name (unique in the order of battle) |
+| `modifiers` | object | higher formation, quantity, staff comments… as on a unit |
+| `hvt` | boolean | a high-value target |
+| `weapons` | list | as on a unit |
+| `details` | object | as on a unit |
+| `template` | text | the unit template it came from (its name), if any |
+
