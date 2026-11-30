@@ -53,7 +53,7 @@ describe('npm run package', () => {
 
   it('holds everything needed to run offline, in one folder', () => {
     const dir = `coa-builder-${pkg.version}/`;
-    for (const file of ['index.html', 'css/app.css', 'src/main.js', 'src/shared/version.js', 'vendor/leaflet/leaflet.js', 'vendor/milsymbol/milsymbol.js',
+    for (const file of ['index.html', 'coa-builder.html', 'coa-builder.js', 'css/app.css', 'src/main.js', 'src/shared/version.js', 'vendor/leaflet/leaflet.js', 'vendor/milsymbol/milsymbol.js',
       'serve.ps1', 'serve.cmd', 'serve.py', 'README.md', 'CHANGELOG.md', 'docs/IMPORT-FORMAT.md', 'docs/RELEASE-CHECKLIST.md',
       'docs/import/coa-import.schema.json', 'docs/import/examples/two-coas-full.json']) {
       assert.ok(entries.has(dir + file), `missing ${file}`);
@@ -77,5 +77,8 @@ describe('npm run package', () => {
     const version = entries.get(`${dir}src/shared/version.js`).toString('utf8');
     assert.match(version, /export const BUILD = '2026-11-23T10:00:00Z';/);
     assert.match(version, new RegExp(`export const VERSION = '${pkg.version.replaceAll('.', '\\.')}';`));
+    const bundle = entries.get(`${dir}coa-builder.js`).toString('utf8');
+    assert.match(bundle, /\nconst BUILD = '2026-11-23T10:00:00Z';/, 'the bundled copy is stamped too');
+    assert.equal(bundle.replace("const BUILD = '2026-11-23T10:00:00Z';", "const BUILD = 'dev';"), readFileSync(join(root, 'coa-builder.js'), 'utf8'));
   });
 });

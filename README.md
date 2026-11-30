@@ -28,7 +28,7 @@ The header shows which is in use:
 | Started with | COAs are saved |
 |---|---|
 | `serve.ps1` / `serve.cmd` | as GeoJSON files, one per COA, in `data/` next to the app (or `-DataDir <folder>`). They open in QGIS or ArcGIS. |
-| `serve.py` or any other server | in this browser's storage only: not shared between browsers or machines. |
+| `coa-builder.html` (opened from the file), `serve.py` or any other server | in this browser's storage only: not shared between browsers or machines. |
 | storage blocked (some private modes) | **not saved**: memory only. |
 
 With a non-PowerShell server, the browser console shows a harmless `404` for `/api/health`. That's the
@@ -36,14 +36,30 @@ app checking for `serve.ps1`.
 
 ## Run it
 
-The app must be served over HTTP, because browsers don't load ES modules from `file://`. Use whichever
-you have:
+**No server: open `coa-builder.html`.** Double-click it in the app's folder (it needs the `vendor`
+and `css` folders beside it). COAs are saved in this browser's storage, as with `serve.py`. Nothing
+to install, and no PowerShell or Python.
+
+A server is needed only for `serve.ps1`'s GeoJSON files in `data/` (shared between browsers, open in
+QGIS or ArcGIS). Start one of these, then open the address:
 
 | You have | Run | Then open |
 |---|---|---|
 | **Windows (PowerShell only)** | double-click `serve.cmd`, or `powershell -NoProfile -ExecutionPolicy Bypass -File .\serve.ps1` | http://localhost:8080/ |
 | PowerShell 7 (`pwsh`), any OS | `pwsh -File ./serve.ps1` | http://localhost:8080/ |
 | Python 3 (macOS, Linux) | `python3 serve.py` | http://localhost:8080/ |
+
+Opened from the file:
+
+- Browser storage belongs to the browser *and* to how the app was opened. COAs saved with
+  `coa-builder.html` are not the ones saved at http://localhost:8080/, and some browsers (Firefox)
+  also tie them to the file's folder: moving the folder can look like losing them. To move work
+  between them, use **Project → Export** and **Import**, or **Back up all COAs**.
+- `coa-builder.html` and `coa-builder.js` are generated from `index.html` and `src/` (browsers do not
+  load ES modules from `file://`, so `coa-builder.js` is all of `src/` as one classic script). After
+  changing `src/`, run `npm run build:file`; the tests fail until it is done. A `git pull` brings them
+  up to date.
+- Checked in Chromium (Chrome, Edge). The map tiles need the internet, as always.
 
 Prefer `serve.ps1` or `serve.py` over `python3 -m http.server`: they tell the browser not to cache, so
 after a `git pull` a normal reload always runs the new code. (`http.server` lets the browser keep old files,

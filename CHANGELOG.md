@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Opens from a file:** double-click `coa-builder.html`; no server needed (D50).
+- Sync between copies of a COA: small packages merged with every clash shown; `tools/coa-cli.mjs` (Epic 7, D49).
+
 ## 0.2.0 — 2026-11-23
 
 First packaged release (`npm run package`).

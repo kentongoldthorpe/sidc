@@ -15,8 +15,10 @@ const clock = new SystemClock();
 const ids = new CryptoIdGenerator(crypto);
 
 // GeoJSON files when served by serve.ps1; otherwise this browser's storage; otherwise memory only.
+// Opened from a file (coa-builder.html), there is no server to ask.
+const served = /^https?:$/.test(globalThis.location?.protocol ?? '');
 const storage = await pickStorage({
-  fetch: globalThis.fetch,
+  fetch: served ? globalThis.fetch : undefined,
   getStorage: () => globalThis.localStorage, // a function: reading localStorage itself can throw
 });
 

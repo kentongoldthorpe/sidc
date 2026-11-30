@@ -1,5 +1,6 @@
 // Builds the release zip for an offline machine:  npm run package  [-- --out <dir>] [--build <iso time>]
-//   dist/coa-builder-<version>.zip  →  coa-builder-<version>/ { index.html, css, src, vendor, docs,
+//   dist/coa-builder-<version>.zip  →  coa-builder-<version>/ { index.html, coa-builder.html (opens from
+//                                      the file, no server), coa-builder.js, css, src, vendor, docs,
 //                                      serve.ps1, serve.cmd, serve.py, README.md, CHANGELOG.md }
 // Tests, tools, data and repository files are left out. src/shared/version.js gets the build time.
 // No dependencies: the zip format is written here (deflate from node:zlib, CRC-32 below).
@@ -9,7 +10,7 @@ import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const INCLUDE = ['index.html', 'css', 'src', 'vendor', 'docs', 'serve.ps1', 'serve.cmd', 'serve.py', 'README.md', 'CHANGELOG.md'];
+const INCLUDE = ['index.html', 'coa-builder.html', 'coa-builder.js', 'css', 'src', 'vendor', 'docs', 'serve.ps1', 'serve.cmd', 'serve.py', 'README.md', 'CHANGELOG.md'];
 const VERSION_FILE = 'src/shared/version.js';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };
@@ -67,6 +68,7 @@ const folder = `coa-builder-${version}`;
 const entries = INCLUDE.flatMap(files).map((path) => {
   let data = readFileSync(join(ROOT, path));
   if (path === VERSION_FILE) data = Buffer.from(data.toString('utf8').replace("export const BUILD = 'dev';", `export const BUILD = '${build}';`), 'utf8');
+  if (path === 'coa-builder.js') data = Buffer.from(data.toString('utf8').replace("\nconst BUILD = 'dev';", `\nconst BUILD = '${build}';`), 'utf8'); // the same module, bundled
   return { name: `${folder}/${relative(ROOT, join(ROOT, path)).split(sep).join('/')}`, data };
 });
 mkdirSync(outDir, { recursive: true });

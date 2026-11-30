@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { extname, join, normalize, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
@@ -57,6 +57,20 @@ try {
   console.log(`# browser pass ${passed}\n# browser fail ${count}`);
   if (errors.length) console.log('page errors:', errors);
   failed = count;
+
+  // The app opened from a file (coa-builder.html, no server): it starts, saves and keeps a COA.
+  const filePage = await browser.newPage();
+  const fileErrors = [];
+  filePage.on('pageerror', (e) => fileErrors.push(e.message));
+  await filePage.goto(pathToFileURL(join(ROOT, 'coa-builder.html')).href);
+  await filePage.waitForFunction(() => globalThis.coaBuilder?.client, null, { timeout: 20_000 });
+  const made = await filePage.evaluate(async () => (await coaBuilder.client.send('coa.create', { name: 'Opened from a file' })).ok);
+  await filePage.reload();
+  await filePage.waitForFunction(() => globalThis.coaBuilder?.client, null, { timeout: 20_000 });
+  const kept = await filePage.evaluate(async () => (await coaBuilder.client.ask('coa.list')).value.some((c) => c.name === 'Opened from a file'));
+  const fileOk = made && kept && fileErrors.length === 0;
+  console.log(`${fileOk ? 'ok    ' : 'FAIL  '} coa-builder.html opens from a file, saves a COA and keeps it after a reload${fileErrors.length ? `\n        ${fileErrors[0]}` : ''}`);
+  if (!fileOk) failed += 1;
 } finally {
   await browser.close();
   server.close();

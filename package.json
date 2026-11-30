@@ -14,6 +14,7 @@
     "serve": "python3 serve.py",
     "serve:ps": "pwsh -NoProfile -File ./serve.ps1",
     "test:browser": "node tools/run-browser-tests.mjs",
-    "package": "node tools/package.mjs"
+    "package": "node tools/package.mjs",
+    "build:file": "node tools/build-file.mjs"
   }
 }
