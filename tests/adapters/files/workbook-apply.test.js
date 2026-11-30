@@ -47,10 +47,10 @@ describe('opening and saving a workbook', () => {
   it('edits in the tabs: previewed by name, applied as one revision per COA with a record, weather replaced', async () => {
     const s = await start();
     const { sheets } = await readXlsx(s.bytes);
-    const units = sheets.find((x) => x.name === TABS.units).rows;
+    const units = sheets.find((x) => x.name === 'COA_1_units').rows;
     units[1][UNIT_COLUMNS.indexOf('mgrs')] = '18S UJ 2420 0710';
-    units.push(['COA 1', INF, '', '', '18S UJ 2500 0700', 'Recon']);
-    units.push(['COA 2', INF, '', '', '18S UJ 2500 0800', 'Scout']);
+    units.push(['Recon', INF, '', '', '', '', '', '', '18S UJ 2500 0700']);
+    sheets.push({ name: 'COA_2_units', rows: [UNIT_COLUMNS, ['Scout', INF, '', '', '', '', '', '', '18S UJ 2500 0800']] }); // a new sheet: a new COA
     sheets.find((x) => x.name === TABS.light).rows[1][3] = '0650';
     const o = await open(await writeXlsx(sheets.map((x) => ({ ...x }))));
     assert.deepEqual(o.preview.coas.map((c) => [c.name, c.isNew, c.changes.map((x) => `${x.action} ${x.name}: ${x.detail}`)]), [
@@ -81,8 +81,8 @@ describe('opening and saving a workbook', () => {
     assert.match(bad.problems[0].reason, /^x\.xlsx is not a workbook/);
     const s = await start();
     const { sheets } = await readXlsx(s.bytes);
-    sheets.find((x) => x.name === TABS.units).rows[1][UNIT_COLUMNS.indexOf('sidc')] = 'nope';
+    sheets.find((x) => x.name === 'COA_1_units').rows[1][UNIT_COLUMNS.indexOf('sidc')] = 'nope';
     const o = await open(await writeXlsx(sheets));
-    assert.deepEqual(o.read.problems.map((p) => [p.tab, p.row, p.column]), [['Units', 2, 'sidc']]);
+    assert.deepEqual(o.read.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'sidc']]);
   });
 });

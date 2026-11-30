@@ -74,7 +74,7 @@ describe('the workbook (the app as engine, the file as state)', () => {
     await waitFor(() => t.downloads.length === 1 && /Saved \d{6}Z/.test(bar(t)));
     assert.equal(t.downloads[0].name, 'Untitled workbook.xlsx');
     const { sheets } = await readXlsx(t.downloads[0].bytes);
-    assert.deepEqual(sheets.find((s) => s.name === 'Units').rows[1].slice(0, 2), ['COA 1', INF]);
+    assert.deepEqual(sheets.find((s) => s.name === 'COA_1_units').rows[1].slice(0, 2), ['1 MRC', INF]);
     await waitFor(() => t.recovery.read()?.dirty === false, { timeout: 3000 });
     assert.equal(t.recovery.read().project.coas.length, 1, 'the recovery copy is kept after saving too (in case the file is lost)');
   });
@@ -87,9 +87,9 @@ describe('the workbook (the app as engine, the file as state)', () => {
     await waitFor(() => t.downloads.length === 1);
     // In Excel: move 1 MRC, add a unit.
     const { sheets } = await readXlsx(t.downloads[0].bytes);
-    const units = sheets.find((s) => s.name === 'Units').rows;
+    const units = sheets.find((s) => s.name === 'COA_1_units').rows;
     units[1][UNIT_COLUMNS.indexOf('mgrs')] = '18S UJ 2420 0710';
-    units.push(['COA 1', INF, '', '', '18S UJ 2500 0700', 'Recon']);
+    units.push(['Recon', INF, '', '', '', '', '', '', '18S UJ 2500 0700']);
     const edited = await writeXlsx(sheets);
 
     const input = t.host.querySelector('input[type="file"][accept^=".xlsx"]');

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Layers, orders of battle, points** (Epic 8, D52): layers of the project's own graphics (an event template, obstacles) drawn under every COA; checkpoints, decision points, key terrain, NAIs and TAIs; orders of battle placed on COAs with a "placed" check. The workbook's sheets are named by convention (`ORBAT_21_APC`, `COA_1_units`, `EVENT_TEMP_polygon`…): copy ORBAT rows into a COA's sheet and fill in the grids; add a sheet to add a COA, layer or ORBAT.
 - The area of operations takes points pasted as people copy them (one line with `;`, N/S/E/W, degrees-minutes-seconds, GeoJSON or WKT from a GIS), as typed lines and areas do; the workbook has an `AO` tab.
 - **The workbook holds the work** (D51): open, save and carry one `.xlsx`; the app keeps nothing but a recovery copy. Its tabs (COAs, Units, Lines, Forecast, Light) can be edited in Excel; the edits are shown before they are applied. Work saved in the browser before is offered for bringing in. The command-line tool reads and writes workbooks.
 - **Opens from a file:** double-click `coa-builder.html`; no server needed (D50).

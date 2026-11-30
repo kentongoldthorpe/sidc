@@ -47,51 +47,82 @@ work is not lost: the Workbook section lists it under **Saved before workbooks**
 **Bring in** opens one as a workbook to save. The earlier copy is left as it was. It is listed only
 where it was saved: open the app the same way as before (the same address, or `serve.ps1`).
 
-## The tabs
+## The sheets
 
-| Tab | Holds | Edit in Excel? |
+Sheets are named by a convention (D52), so the name says what a sheet holds, and a sheet added in
+Excel by that name adds what it names when the workbook is opened.
+
+| Sheet | Holds | Edit in Excel? |
 |---|---|---|
-| `README` | What the file is, the marking, when it was saved, how to use it | No |
-| `COAs` | One row per COA: `coa` (name), `description`, `version` (the fingerprint, as on paper), counts, `id` | Name and description; a row without an id is a new COA |
-| `Units` | One row per unit: `coa`, `sidc`, `lat`, `lng`, `mgrs`, `label`, the text modifiers, `facing`, `hvt` (X), `id` | Yes |
-| `Lines` | One row per line, area, ring or sector: `coa`, `label`, `kind` (PL BDY AXIS RTE LN OBJ AA EA AREA RING SECT), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`; a ring or sector: its centre), `radius`, `minRadius`, `bearing`, `arc`, `id` | Yes |
+| `README` | What the file is, the marking, when it was saved, the convention | No |
+| `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, `id` | Name, description, type, slides; a new row adds a COA or layer |
+| `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
+| `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `template`, `id` | Yes |
+| `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
+| `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
+| `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
+| `<NAME>_point` | Points: kind CP (checkpoint) DP (decision point) KT (key terrain) CTP (contact point) PT; `mgrs` or `lat` and `lng` | Yes |
+| `<NAME>_ring` | Range rings and sectors: `center` (a grid), `radius` in metres; sectors `bearing`, `arc`, `minRadius` | Yes |
 | `Weapons` | The weapons of each unit | No: edit them in the app |
-| `Forecast` | Weather periods, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |
-| `Light` | Light data, by `forecast` | Yes |
-| `AO` | The area of operations: one row per corner, in order: `name`, `point`, `mgrs`, `lat`, `lng` | Yes: a corner's grid (or lat and lng), add or delete corners; no rows: no AO |
-| `_data` (hidden) | The project file itself, in chunks, and a hash of each tab as written | **No** |
+| `Forecast`, `Light` | Weather, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |
+| `_data` (hidden) | The project file itself, in chunks, and a hash of each sheet as written | **No** |
+
+`<NAME>` is the COA's or layer's name in capitals with `_` for spaces (the `COAs` sheet shows each
+one's): a COA's starts `COA_` (`COA_1_units`, `COA_1_ENVELOPMENT_line`), anything else is a **layer**,
+the project's own graphics drawn under every COA (`EVENT_TEMP_polygon`, `EVENT_TEMP_point`,
+`OBSTACLES_line`). Excel allows 31 characters in a sheet name, so a long name is shortened. A COA
+always has a `_units` sheet (to paste into); the other sheets are written when there is something on
+them, and you can add them.
 
 Threat models, unit templates, critical values and slide settings travel in `_data`: edit them in the
-app. Every tab is printed with the marking at the top and bottom of each page.
+app. Every sheet is printed with the marking at the top and bottom of each page.
 
-### Editing the tabs
+### Orders of battle into COAs
+
+The first eight columns of an `ORBAT_…` sheet are the first eight of every `…_units` sheet. So: build
+the order of battle in the app (its symbol builder makes the codes), save, then in Excel select the
+ORBAT's rows (columns A to H), paste them into a COA's units sheet, and type the grids in the `mgrs`
+column. Open the workbook: the new units are shown, then added. A unit's `template` names a unit
+template in the project; it fills in the symbol (when `sidc` is blank) and copies the weapons and
+details.
+
+In the app, **Orders of battle** shows the selected COA's progress: "9 of 12 placed in COA 1; not yet:
+…". A COA unit with an ORBAT unit's name counts as that unit; names are unique within an order of
+battle. **Place** puts an ORBAT unit on the selected COA with one click on the map.
+
+### Editing the sheets
 
 - **Change a cell**: only the cells you change are applied. A unit whose name you change keeps its
   exact position, weapons and details. A grid you type is placed at the centre of its square, as
   anywhere in the app.
-- **Add a row**: leave its `id` empty. A unit needs `sidc` and a grid (`mgrs`) or `lat` and `lng`. A
-  row naming a COA that is not there yet adds that COA.
-- **Delete a row**: the item is removed.
-- Move a unit to another COA by changing its `coa`.
+- **Add a row**: leave its `id` empty. A unit needs `sidc` (or a `template`) and a grid (`mgrs`) or
+  `lat` and `lng`.
+- **Delete a row**: the item is removed. A sheet you delete is left alone (its items are kept).
+- **Add a sheet** named by the convention: `COA_3_units` adds COA 3, `MCOO_polygon` a layer MCOO,
+  `ORBAT_3_MRB` an order of battle 3 MRB.
+- Move an item to another COA or layer by moving its row, id and all, to that one's sheet.
 - A grid or position cell takes what the app's typed points take: `18S UJ 2348 0648`, `38.89, -77.04`,
   `38.89N 77.04W`, degrees-minutes-seconds.
-- Do not change `id`s, rename the tabs or their columns, or edit `_data`.
+- Do not change `id`s, or edit `_data`.
 
-On opening, every edited tab is compared with what the app wrote, and the changes are listed COA by
-COA (grids before and after, items added and removed) and forecast by forecast. **Open and apply**
-applies them: each COA as one revision with a record of it (`kind: edit`, the file name, the version
-before and after, counts), which undo puts back; each edited forecast replaced by its rows. **Open
-without these edits** opens the workbook as the app last saved it. Every problem is named by tab, row
-and column (`Units, row 7, column mgrs: …`), and a workbook with problems opens nothing.
+On opening, every edited sheet is compared with what the app wrote, and the changes are listed COA by
+COA and layer by layer (grids before and after, items added and removed), order of battle by order of
+battle, and forecast by forecast. **Open and apply** applies them: each COA and layer as one revision
+with a record of it (`kind: edit`, the file name, the version before and after, counts), which undo
+puts back; each order of battle and edited forecast replaced by its rows. **Open without these edits**
+opens the workbook as the app last saved it. Every problem is named by sheet, row and column
+(`COA_1_units, row 7, column mgrs: …`), and a workbook with problems opens nothing. Sheets whose names
+do not follow the convention are listed and left alone.
 
 A workbook saved again by Excel or LibreOffice without changes opens with no edits: numbers are
-compared at the 15 significant digits spreadsheets keep.
+compared at the 15 significant digits spreadsheets keep. A workbook saved before the convention
+(version 1, with `Units` and `Lines` tabs) opens with all its data; edits in its old tabs are not read.
 
 ### A workbook made by hand
 
-A workbook with no `_data` tab (made in Excel, or from another system) is read as all new: its
-`Units`, `Lines`, `COAs`, `Forecast`, `Light` and `AO` tabs, with the columns above, become a project in
-one go. Save it from the app to get the full workbook.
+A workbook with no `_data` sheet (made in Excel, or by another system) is read as all new: its sheets
+named by the convention become COAs, layers and orders of battle in one go, with `Forecast`, `Light`
+and `AO`. Save it from the app to get the full workbook.
 
 ## On the command line
 
@@ -109,8 +140,8 @@ node tools/coa-cli.mjs apply IRON.xlsx coa1.coasync --out IRON.xlsx
 - `src/adapters/files/xlsx.js` reads and writes `.xlsx` with no dependencies (the zip and XML here;
   deflate by the platform's CompressionStream). Checked against files written by openpyxl and saved
   by LibreOffice.
-- `src/adapters/files/workbook.js` maps a project file to the tabs and back (`workbookSheets`,
-  `planWorkbook`); `workbook-apply.js` applies a plan through the app's messages (`coa.restore` with
+- `src/adapters/files/workbook.js` maps a project file to the sheets and back (`workbookSheets`,
+  `planWorkbook`, `sheetCodes`, `readSheetName`); `workbook-apply.js` applies a plan through the app's messages (`coa.restore` with
   a transfer, `weather.import`).
 - `src/adapters/ui/workbook-session.js` holds the open workbook (file, unsaved changes, the recovery
   copy) and starts each workbook in a fresh engine: the application over memory (`main.js`).

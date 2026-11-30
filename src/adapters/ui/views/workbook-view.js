@@ -145,7 +145,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -154,10 +154,13 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       el('thead', {}, el('tr', {}, ...['', 'Item', 'Change'].map((t) => el('th', { attrs: { scope: 'col' }, text: t })))),
       el('tbody', {},
         ...p.coas.flatMap((c) => [
-          el('tr', { class: 'change-group' }, el('td', { attrs: { colspan: 3 }, text: c.isNew ? `New COA ${c.name}` : c.name })),
+          el('tr', { class: 'change-group' }, el('td', { attrs: { colspan: 3 }, text: c.isNew ? `New ${c.isLayer ? 'layer' : 'COA'} ${c.name}` : c.name })),
           ...c.changes.map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: x.action } },
-            el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: x.kind === 'coa' ? `${x.name} (heading)` : `${KIND[x.kind]} ${x.name || '(no name)'}` }), el('td', { text: x.detail }))),
+            el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: x.kind === 'coa' ? `${x.name} (heading)` : `${x.what ?? KIND[x.kind]} ${x.name || '(no name)'}` }), el('td', { text: x.detail }))),
         ]),
+        ...p.orbats.map((o) => el('tr', { class: 'change-change', dataset: { change: 'orbat' } },
+          el('td', { class: 'change-action', text: o.isNew ? 'Add' : 'Change' }), el('td', { text: `Order of battle ${o.name}` }),
+          el('td', { text: [o.added.length ? `${o.added.length} added (${o.added.slice(0, 4).join(', ')}${o.added.length > 4 ? ', …' : ''})` : '', o.changed.length ? `${o.changed.length} changed` : '', o.removed.length ? `${o.removed.length} removed (${o.removed.slice(0, 4).join(', ')})` : ''].filter(Boolean).join('; ') || 'no unit changes' }))),
         ...p.forecasts.map((f) => el('tr', { class: 'change-change', dataset: { change: 'weather' } },
           el('td', { class: 'change-action', text: f.isNew ? 'Add' : 'Replace' }), el('td', { text: `Forecast ${f.name}` }),
           el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') }))),

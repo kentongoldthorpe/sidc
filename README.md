@@ -26,7 +26,8 @@ milsymbol are vendored in `vendor/`.
 **In a workbook (`.xlsx`) that you save** (D51, [`docs/WORKBOOK.md`](docs/WORKBOOK.md)). The app itself
 keeps nothing: open a workbook (**Workbook → Open workbook…**), work, and save it (**Save**, Ctrl+S). The
 header shows the file and **● Changes not saved** until it is saved. The workbook opens in Excel too, and
-edits made there are shown before they are applied.
+edits made there are shown before they are applied. Its sheets are named by a convention (`ORBAT_21_APC`, `COA_1_units`,
+`EVENT_TEMP_polygon`…): build an order of battle in the app, copy its rows into a COA's sheet in Excel, fill in the grids.
 
 The browser keeps a **recovery copy** of the last workbook (in case the tab closes or the file is lost),
 and the app carries on from it when it starts. It is a safety net, not the record.

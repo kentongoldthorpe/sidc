@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Epic ID | COA-1 |
-| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). **Epic 7, Sync between copies** done 2026-11-29: S-1 to S-5 (`docs/SYNC.md`). **The workbook** (D51, 2026-11-30): the app is the engine, an `.xlsx` workbook holds the work (`docs/WORKBOOK.md`). History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
+| Status | Epics 1–3 and Milestone 10 done; Epic 3 backlog done 2026-11-25: B-1 text above lines ✅, B-2 snapping and the template grid ✅. **Epic 5, Data exchange** done (X-1 to X-5). **Epic 4, Weather (IPB/IPOE)**: W-1 to W-5 done (forecasts, light data, critical values and the effects matrix, CSV import and form entry, the Weather workspace, the weather slide). **G-1 MGRS grid** done. **Epic 6, Analog ⇄ digital** done: E6-1 MGRS everywhere, E6-2 worksheets, E6-3 versions and updates from files, E6-4 overlays at map scale, E6-5 photo underlay, E6-6 the area of operations (`docs/ANALOG-DIGITAL-WORKFLOW.md`, `docs/CHANGE-SHEETS.md`). **Epic 7, Sync between copies** done 2026-11-29: S-1 to S-5 (`docs/SYNC.md`). **The workbook** (D51, 2026-11-30): the app is the engine, an `.xlsx` workbook holds the work (`docs/WORKBOOK.md`). **Epic 8, Layers and orders of battle** (D52, 2026-11-30): point graphics, layers, orders of battle, sheets named by convention. History: Milestones 0–9 (GUI, storage, slides, import/export, lines and areas, hardening 0.2.0), Epic 3 threat models T-1 to T-7, Milestone 10 data model v2. |
 | Architecture | Ports & Adapters (Hexagonal), message envelopes, in-process message bus |
 | Delivery method | Test-Driven Development (red → green → refactor), testing messages at the boundaries only |
 | Reference | `docs/ARCHITECTURE.md`: UML diagrams and the message catalogue for every boundary |
@@ -1002,6 +1002,37 @@ section is now the Workbook section (projects are workbooks).
 in, left as it was. The CLI reads and writes workbooks (`convert`). Checked in the real app: an earlier
 version's COA brought in, saved, edited in another program, and opened with its edits shown and applied.
 
+### Epic 8: Layers, orders of battle, and sheets by convention (D52, done 2026-11-30)
+
+Asked for 2026-11-30: graphics that belong to the project rather than one COA (an event template,
+obstacles), checkpoints, decision points and key terrain, orders of battle as sheets of their own, and
+a sheet naming convention, so that much of the work can be done in Excel: build the ORBAT in the app
+(the symbol codes), copy its rows into a COA's sheet, fill in the grids.
+
+**E8-1 Points and NAI/TAI ✅.** Point kinds checkpoint (CP), decisionPoint (DP), keyTerrain (KT),
+contactPoint (CTP) and point (PT), a `point` shape with one position; nai and tai areas. Drawn with
+one click, labelled with their code (CP 1, NAI 3) on the map, slides, template slides and printed
+overlays; GeoJSON Points (KML, NVG, TAK checkpoint or spot point); CSV and worksheet codes. Fixed:
+`graphic.update` checked points as a line before knowing the graphic's shape.
+
+**E8-2 Layers ✅.** A COA document with `layer: { slides }` (storage schema v6): drawn and edited with
+the same tools (select it in the Layers section), shown under the selected COA on the map, and under
+every COA on slides and printed overlays unless kept off them; hidden per browser on the map.
+
+**E8-3 Orders of battle ✅.** `orbat.*` messages and the project file's `orbats`: named lists of units
+with no position (names unique), built in the Orders of battle section with the symbol builder or from
+a unit template.
+
+**E8-4 Sheets by convention ✅.** Workbook version 2: `COAs` (the index), `AO`, `ORBAT_<NAME>`,
+`<NAME>_units` / `_line` / `_polygon` / `_point` / `_ring` (a COA's start `COA_`, a layer's anything
+else), `Weapons`, `Forecast`, `Light`, `_data`. A units sheet starts with an ORBAT sheet's columns, so
+rows copy across. A sheet added by the convention adds a COA, layer or order of battle; the index adds
+and renames them, and sets type and slides. Version 1 workbooks open with their data (their old tabs'
+edits are not read). Checked with a workbook edited in openpyxl and saved again by LibreOffice.
+
+**E8-5 Placing ✅.** Place an ORBAT unit on the selected COA with a map click (a copy); the section
+shows how many are placed in that COA and which are not yet (by name).
+
 ### Later epics (out of scope here)
 
 - **B-2 Snapping and the template grid ✅** (asked for 2026-11-23, done 2026-11-25, D42): a **Snap** control on the map and on the template canvas turns on snapping to points (units, line and area vertices, ring and sector centres), to the grid (the map's lat/long grid shown; the canvas grid) and to angles from the last point (15°, 45°, 90°); points win over angles, angles over the grid; **Alt** places freely; a small ring shows where a point snapped. It applies to drawing, dragging line handles and units, and click-to-place, on both. The canvas's **grid spacing** (auto, or 50 m to 10 km) sets the grid drawn (thinned to round multiples when lines would crowd), the grid snapped to, and the template slide's grid. Off by default; remembered per browser. The rule is `src/domain/snap.js` (`snapPoint`, `gridSpacing`); `src/adapters/ui/snapper.js` and `views/snap-control.js` apply it. Not yet: arrow-key nudges do not snap.
@@ -1107,3 +1138,4 @@ mountUi({ client: createAppClient(app), L: globalThis.L, root: document.getEleme
 | D49 | **Copies sync by id, as a tree of typed leaves, by three-way merge, with a bespoke compact encoding.** A COA is a heading and two lists of leaves with fixed fields; each leaf and the whole have hashes (FNV-1a 64 over the canonical form, ids included), so equal roots mean equal content on every machine. Copies keep the versions they share (from project files and packages); a package holds only what changed since one of them: added items whole, changed items as their changed fields before and after (so a stale base still merges), removed items as a hash. The receiver merges field by field and a person decides every clash, previewed before anything is saved, applied as one revision with a transfer record. Matching is by id (copies come from one file); paper keeps matching by name (D44). The compact encoding is CBOR with an append-only key and value dictionary and lossless shortcuts the structure allows (positions as integers at 10⁻⁷°, the precision hashes compare at; hashes and ids as bytes; repeated texts by number), deflated on top when smaller: it decodes to the same package with the same hashes, and makes everyday deltas a few hundred bytes. Not signed or encrypted: a package carries the COA's marking and is handled like it. | 2026-11-29 |
 | D50 | **The app also opens from a file, as a generated classic script.** Browsers refuse ES modules from `file://`, and many machines have no Node, Python or a PowerShell allowed to run scripts. `tools/build-file.mjs` (no dependencies) turns every module reached from `src/main.js` into a function in a small registry, imports into lookups of the names they use, exports into getters, and writes `coa-builder.js` and `coa-builder.html` (index.html with that script, its policy also allowing `file:` for browsers that give each local file its own origin). Both are committed, so a checkout or the release zip opens with a double-click; a test rebuilds them and fails when they are behind `src/`. The source keeps to the forms the builder handles and has no import cycles (it stops otherwise). `src/` stays the source of truth and is served as modules as before. | 2026-11-30 |
 | D51 | **The app is an engine; a workbook file is the state.** Each workbook (`.xlsx`) runs in a fresh engine over memory; the app keeps nothing of its own except a recovery copy of the last workbook in the browser (a safety net for a closed tab or a lost file, never the record). The workbook is another encoding of the project file: the file itself in a hidden tab, so nothing is lost, and readable tabs in the CSV layouts people already use, so it can be read, printed and edited in Excel. Edits made in the tabs are found by comparing with what was written, applied cell by cell by id (an untouched value keeps every digit), shown before they are applied, and recorded like any transfer. This replaces browser and `serve.ps1` storage as where work lives (D27 projects become workbooks; D20's windows in step no longer share storage); work stored before is offered for bringing in. Why: work must survive environments that keep nothing, move as one file, and be opened offline anywhere, with the same rules for every change whichever way it is made. | 2026-11-30 |
+| D52 | **The workbook is a set of named sheets; graphics and forces can belong to the project.** Sheet names carry meaning (`ORBAT_<NAME>`, `<NAME>_units/_line/_polygon/_point/_ring`, a COA's starting `COA_`), so the file explains itself, a person can add a COA, a layer or an order of battle by adding a sheet, and rows copy between sheets whose columns line up (an ORBAT's columns are the first of every units sheet). Layers are COA documents marked `layer`, so every tool, undo, storage, sync and the workbook work for them unchanged; they are drawn under every COA. Orders of battle are units without positions, matched to placed units by name (copies, not live links: links would break silently when rows are copied in Excel). Points (checkpoints, decision points, key terrain) are a shape of their own with one position, as people draw them. | 2026-11-30 |

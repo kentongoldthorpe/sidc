@@ -88,14 +88,14 @@ describe('tools/coa-cli.mjs with workbooks (D51)', () => {
     run('convert', 'v2.json', 'e.xlsx');
     const { readXlsx, writeXlsx } = await import('../src/adapters/files/xlsx.js');
     const { sheets } = await readXlsx(new Uint8Array(readFileSync(join(dir, 'e.xlsx'))));
-    const units = sheets.find((s) => s.name === 'Units').rows;
+    const units = sheets.find((s) => s.name === 'COA_1_units').rows;
     units[1][units[0].indexOf('label')] = '1 MRC (-)';
     writeFileSync(join(dir, 'e.xlsx'), await writeXlsx(sheets));
     let r = run('list', 'e.xlsx');
-    assert.match(r.stderr, /applied the edits made in its tabs \(Units\)/);
+    assert.match(r.stderr, /applied the edits made in its tabs \(COA_1_units\)/);
     units[1][units[0].indexOf('sidc')] = 'nope';
     writeFileSync(join(dir, 'bad.xlsx'), await writeXlsx(sheets));
     r = run('list', 'bad.xlsx');
-    assert.deepEqual([r.status, /Units row 2 \(sidc\)/.test(r.stderr)], [1, true]);
+    assert.deepEqual([r.status, /COA_1_units row 2 \(sidc\)/.test(r.stderr)], [1, true]);
   });
 });

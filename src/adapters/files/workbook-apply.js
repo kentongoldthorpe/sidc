@@ -10,6 +10,9 @@ import { readXlsx, writeXlsx, XlsxError } from './xlsx.js';
 import { planWorkbook, workbookSheets } from './workbook.js';
 import { changesSince } from '../../domain/coa-tree.js';
 import { mgrsOf } from '../../domain/mgrs.js';
+import { shapeOf, graphicText } from '../../domain/graphic.js';
+
+const SHAPE_WORDS = Object.freeze({ line: 'Line', area: 'Area', point: 'Point', circle: 'Ring', sector: 'Sector' });
 
 /** @returns {Promise<{ plan: object } | { problems: object[] }>} */
 export async function readWorkbookFile(bytes, { fileName = 'workbook.xlsx', newId }) {
@@ -37,18 +40,33 @@ export function previewPlan(plan) {
     coas: plan.coas.map((c) => {
       const d = changesSince(c.before, c.after);
       const before = (kind, id) => (c.before?.[kind === 'unit' ? 'symbols' : 'graphics'] ?? []).find((x) => x.id === id);
+      const l = c.layer ?? { before: null, after: null };
+      const layerNote = c.before && JSON.stringify(l.before) !== JSON.stringify(l.after)
+        ? [{ action: 'change', kind: 'coa', name: c.name, detail: !l.after ? 'now a COA (was a layer)' : !l.before ? 'now a layer' : l.after.slides === false ? 'kept off slides' : 'put on slides' }] : [];
       return {
-        name: c.name, isNew: !c.before,
+        name: c.name, isNew: !c.before, isLayer: Boolean(l.after),
         changes: [
+          ...layerNote,
           ...(c.before && d.meta ? [{ action: 'change', kind: 'coa', name: c.name, detail: Object.keys(d.meta.theirs).filter((k) => JSON.stringify(d.meta.theirs[k]) !== JSON.stringify(d.meta.base?.[k])).map((k) => FIELD_WORDS[k] ?? k).join(', ') }] : []),
           ...d.changes.map((x) => {
             const was = before(x.kind, x.id);
-            if (x.theirs) return { action: 'add', kind: x.kind, name: nameOf(x.theirs), detail: x.kind === 'unit' ? `at ${mgrsOf(x.theirs.position)}` : 'new' };
-            if (!x.fields) return { action: 'remove', kind: x.kind, name: nameOf(was), detail: 'row deleted' };
-            return { action: 'change', kind: x.kind, name: x.fields.label?.theirs ?? nameOf(was), detail: Object.keys(x.fields).map((f) => (f === 'position' ? `grid ${mgrsOf(x.fields.position.base)} → ${mgrsOf(x.fields.position.theirs)}` : f === 'label' ? `renamed from ${x.fields.label.base ?? '(none)'}` : FIELD_WORDS[f] ?? f)).join('; ') };
+            const g = x.kind === 'line' ? (x.theirs ?? (was && x.fields ? { ...was, ...Object.fromEntries(Object.entries(x.fields).map(([k, v]) => [k, v.theirs])) } : was)) : null;
+            const what = g ? SHAPE_WORDS[shapeOf(g.kind)] ?? 'Line' : 'Unit';
+            const label = g ? graphicText(g) : null;
+            if (x.theirs) return { action: 'add', kind: x.kind, what, name: label ?? nameOf(x.theirs), detail: x.kind === 'unit' ? `at ${mgrsOf(x.theirs.position)}` : g.points?.length === 1 ? `at ${mgrsOf(g.points[0])}` : 'new' };
+            if (!x.fields) return { action: 'remove', kind: x.kind, what, name: label ?? nameOf(was), detail: 'row deleted' };
+            return { action: 'change', kind: x.kind, what, name: label ?? x.fields.label?.theirs ?? nameOf(was), detail: Object.keys(x.fields).map((f) => (f === 'position' ? `grid ${mgrsOf(x.fields.position.base)} → ${mgrsOf(x.fields.position.theirs)}` : f === 'label' ? `renamed from ${x.fields.label.base ?? '(none)'}` : FIELD_WORDS[f] ?? f)).join('; ') };
           }),
         ],
       };
+    }),
+    orbats: (plan.orbats ?? []).map((o) => {
+      const was = new Map((o.before?.units ?? []).map((u) => [u.id, u]));
+      const now = new Set(o.after.units.filter((u) => u.id).map((u) => u.id));
+      return { name: o.name, isNew: !o.before,
+        added: o.after.units.filter((u) => !u.id || !was.has(u.id)).map((u) => u.label),
+        changed: o.after.units.filter((u) => u.id && was.has(u.id) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
+        removed: [...was.values()].filter((u) => !now.has(u.id)).map((u) => u.label) };
     }),
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
@@ -66,8 +84,28 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
   for (const c of plan.coas) {
     const got = c.before ? await client.ask('coa.get', { coaId: c.id }) : null;
     if (got && !got.ok) { problems.push({ tab: 'COAs', row: 0, column: '', reason: `${c.name}: ${got.error.message}` }); continue; }
-    const r = await client.send('coa.restore', { coaId: c.id, expectedRevision: got ? got.value.revision : 0, content: c.after, transfer });
-    if (r.ok) applied.push(c.name); else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: 'COAs', row: 0, column: '', reason: `${c.name}: ${p.field.replace(/^content\./, '')} ${p.reason}`.trim() })));
+    let revision = got ? got.value.revision : 0;
+    if (c.contentChanged !== false || !c.before) {
+      const r = await client.send('coa.restore', { coaId: c.id, expectedRevision: revision, content: c.after, transfer });
+      if (!r.ok) { problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: 'COAs', row: 0, column: '', reason: `${c.name}: ${p.field.replace(/^content\./, '')} ${p.reason}`.trim() }))); continue; }
+      revision = r.value.revision;
+    }
+    const layer = c.layer ?? { before: null, after: null };
+    if (JSON.stringify(layer.before) !== JSON.stringify(layer.after)) { // a layer, or no longer one (Epic 8)
+      const r = await client.send('coa.update', { coaId: c.id, expectedRevision: revision, layer: layer.after });
+      if (!r.ok) { problems.push({ tab: 'COAs', row: 0, column: 'type', reason: `${c.name}: ${r.error.message}` }); continue; }
+    }
+    applied.push(c.name);
+  }
+  for (const o of plan.orbats ?? []) { // orders of battle (Epic 8)
+    const units = o.after.units;
+    let r;
+    if (o.id) {
+      const got = await client.ask('orbat.get', { orbatId: o.id });
+      r = got.ok ? await client.send('orbat.update', { orbatId: o.id, expectedRevision: got.value.revision, units }) : got;
+    } else r = await client.send('orbat.create', { name: o.name, units });
+    if (r.ok) applied.push(o.name);
+    else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: `ORBAT ${o.name}`, row: (Number(/^units\[(\d+)\]/.exec(p.field)?.[1] ?? -1) + 2) || 0, column: p.field.replace(/^units\[\d+\]\.?/, ''), reason: p.reason })));
   }
   for (const f of plan.forecasts) {
     let forecast;
