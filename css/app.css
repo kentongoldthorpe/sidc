@@ -596,3 +596,6 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .book-row.is-guess .system-meta { color: var(--color-danger); }
 .unit-thumb.is-invalid { opacity: 0.4; }
 [data-event-rows] .unit-label { white-space: nowrap; }
+.terrain-legend { background: #fff; padding: 6px 8px; font-size: 0.8125rem; line-height: 1.5; }
+.terrain-legend-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.terrain-swatch { width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.4); display: inline-block; opacity: 0.8; }

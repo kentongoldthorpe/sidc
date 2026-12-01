@@ -52,7 +52,9 @@ describe('terrain', () => {
     await waitFor(() => /Drafted 2 areas into the layer MCOO/.test(panel.querySelector('[data-terrain-status]').textContent), { timeout: 4000 });
     const layer = (await client.ask('coa.list')).value.find((c) => c.name === MCOO_LAYER);
     let coa = (await client.ask('coa.get', { coaId: layer.id })).value;
-    assert.deepEqual(coa.graphics.map((g) => g.label), ['R', 'SR']);
+    assert.deepEqual(coa.graphics.map((g) => [g.label, g.color]), [['', '#2e7d32'], ['', '#8a4b08']], 'no labels: the colours and the legend say what they are');
+    await waitFor(() => mapEl.querySelector('.terrain-legend'));
+    assert.match(mapEl.querySelector('.terrain-legend').textContent, /Restricted \(slope 30 to 45 %\)Severely restricted \(slope over 45 %\)/);
     assert.ok(coa.layer && coa.graphics[0].points.length >= 8);
     // Your own area in the layer stays when the draft is made again with other slopes.
     await client.send('graphic.add', { coaId: coa.id, expectedRevision: coa.revision, kind: 'area', label: 'WADI', points: coa.graphics[1].points.slice(0, 3) });
@@ -62,6 +64,6 @@ describe('terrain', () => {
     panel.querySelector('[data-draft-mcoo]').click();
     await waitFor(() => /1 of your own kept/.test(panel.querySelector('[data-terrain-status]').textContent), { timeout: 4000 });
     coa = (await client.ask('coa.get', { coaId: layer.id })).value;
-    assert.deepEqual(coa.graphics.map((g) => g.label).sort(), ['R', 'WADI']);
+    assert.deepEqual(coa.graphics.map((g) => g.label).sort(), ['', 'WADI']);
   });
 });

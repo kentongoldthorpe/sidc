@@ -15427,7 +15427,8 @@ function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE
 __define("src/adapters/ui/views/terrain-view.js", function (__exports) {
 Object.defineProperties(__exports, {
   "MCOO_LAYER": { get: () => MCOO_LAYER, enumerable: true },
-  "MCOO_LABELS": { get: () => MCOO_LABELS, enumerable: true },
+  "MCOO_COLORS": { get: () => MCOO_COLORS, enumerable: true },
+  "isDrafted": { get: () => isDrafted, enumerable: true },
   "mountTerrainView": { get: () => mountTerrainView, enumerable: true },
 });
 // Terrain (D71): an elevation file (a USGS 1 arc-second DEM GeoTIFF) read for an area, its slope
@@ -15440,8 +15441,12 @@ const { readGeoTiff, GeoTiffError } = __require("src/adapters/files/geotiff.js")
 const { slopePercent, classify, mcooAreas, SLOPE_CLASSES } = __require("src/domain/terrain.js");
 
 const MCOO_LAYER = 'MCOO';
-const MCOO_LABELS = Object.freeze({ 1: 'R', 2: 'SR' }); // short: there are many of them
-const COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+/** Drafted areas carry no label: their colour says what they are, with the legend on the map. */
+const MCOO_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+const CLASS_WORDS = Object.freeze({ 1: 'Restricted', 2: 'Severely restricted' });
+const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
+/** An area this section drafted (so drafting again replaces it): one of its colours, and no label of your own. */
+const isDrafted = (g) => g.kind === 'area' && Object.values(MCOO_COLORS).includes((g.color ?? '').toLowerCase()) && (!g.label || EARLIER_LABELS.has(g.label));
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
 function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
@@ -15450,6 +15455,7 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
   let grid = null;
   let draft = null; // mcooAreas(grid, options)
   let overlay = null;
+  let hasDraft = false; // the MCOO layer holds drafted areas
 
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
   const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { terrainStatus: '' } });
@@ -15536,10 +15542,40 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
     drawOverlay();
   }
 
+  // The legend, on the map while the slope classes or drafted areas are shown.
+  const legend = L.control({ position: 'bottomleft' });
+  legend.onAdd = () => {
+    const box = L.DomUtil.create('div', 'terrain-legend leaflet-bar');
+    box.setAttribute('aria-label', 'Terrain legend');
+    for (const level of [1, 2]) {
+      const row = L.DomUtil.create('div', 'terrain-legend-row', box);
+      const swatch = L.DomUtil.create('span', 'terrain-swatch', row);
+      swatch.style.background = MCOO_COLORS[level];
+      L.DomUtil.create('span', '', row).textContent = `${CLASS_WORDS[level]} (slope ${level === 1 ? `${value(opts.restricted)} to ${value(opts.severe)}` : `over ${value(opts.severe)}`} %)`;
+    }
+    return box;
+  };
+  let legendShown = false;
+  function showLegend() {
+    const want = hasDraft || Boolean(overlay);
+    if (legendShown) legend.remove();
+    if (want) legend.addTo(map);
+    legendShown = want;
+  }
+  /** Whether the MCOO layer holds drafted areas (after opening a workbook, too). */
+  async function findDraft() {
+    const listed = await client.ask('coa.list');
+    const layer = listed.ok && Array.isArray(listed.value) ? listed.value.find((c) => c.layer && c.name.toLowerCase() === MCOO_LAYER.toLowerCase()) : null;
+    const got = layer ? await client.ask('coa.get', { coaId: layer.id }) : null;
+    if (destroyed) return;
+    hasDraft = Boolean(got?.ok && got.value.graphics.some(isDrafted));
+    showLegend();
+  }
+
   /** The slope classes as a picture over the map (not kept: it is drawn again from the file). */
   function drawOverlay() {
     if (overlay) { overlay.remove(); overlay = null; }
-    if (!grid || !draft || !show.checked) return;
+    if (!grid || !draft || !show.checked) { showLegend(); return; }
     const classes = classify(slopePercent(grid), { restricted: value(opts.restricted), severe: value(opts.severe) });
     const step = Math.max(1, Math.ceil(Math.max(grid.cols, grid.rows) / 2000)); // at most 2000 pixels a side
     const w = Math.floor(grid.cols / step); const h = Math.floor(grid.rows / step);
@@ -15555,6 +15591,7 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
     }
     ctx.putImageData(image, 0, 0);
     overlay = L.imageOverlay(canvas.toDataURL('image/png'), [[grid.north - grid.rows * grid.dy, grid.west], [grid.north, grid.west + grid.cols * grid.dx]], { interactive: false, className: 'terrain-overlay' }).addTo(map);
+    showLegend();
   }
 
   /** The draft into the MCOO layer: its earlier drafted areas are replaced; anything else in it stays. */
@@ -15574,19 +15611,19 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
     if (destroyed) return;
     if (!got.ok) { alert.textContent = describeError(got.error); draftButton.disabled = false; return; }
     const coa = got.value;
-    const drafted = new Set(Object.values(MCOO_LABELS));
-    const kept = coa.graphics.filter((g) => !(g.kind === 'area' && drafted.has(g.label)));
-    const areas = draft.areas.map((a) => ({ id: newId(), kind: 'area', side: 'neutral', label: MCOO_LABELS[a.level], color: COLORS[a.level], points: a.points }));
+    const kept = coa.graphics.filter((g) => !isDrafted(g));
+    const areas = draft.areas.map((a) => ({ id: newId(), kind: 'area', side: 'neutral', label: '', color: MCOO_COLORS[a.level], points: a.points }));
     const r = await client.send('coa.restore', { coaId: coa.id, expectedRevision: coa.revision,
       content: { name: coa.name, description: coa.description || `Drafted from ${file.name} by slope (restricted from ${value(opts.restricted)} %, severely restricted from ${value(opts.severe)} %). Slope only: water, vegetation and built-up areas are not in it.`, ...(coa.frame ? { frame: coa.frame } : {}), symbols: coa.symbols, graphics: [...kept, ...areas] } });
     if (destroyed) return;
     draftButton.disabled = false;
     if (!r.ok) { alert.textContent = (r.error.details?.problems ?? []).slice(0, 3).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(r.error); return; }
     show.checked = false; drawOverlay();
-    status.textContent = `Drafted ${areas.length} areas into the layer ${MCOO_LAYER}${kept.length ? ` (${kept.length} of your own kept)` : ''}. Correct them like any area; draft again to replace them.`;
+    status.textContent = `Drafted ${areas.length} areas into the layer ${MCOO_LAYER}${kept.length ? ` (${kept.length} of your own kept)` : ''}. Correct them like any area (give one a label and it is yours: drafting again leaves it); draft again to replace the rest.`;
   }
 
-  return { ready: Promise.resolve(), state: () => ({ grid, draft }), destroy() { destroyed = true; if (overlay) overlay.remove(); } };
+  const offs = ['coa.*', 'graphic.*', 'project.*'].map((t) => client.subscribe(t, () => findDraft()));
+  return { ready: findDraft(), state: () => ({ grid, draft }), destroy() { destroyed = true; offs.forEach((off) => off()); if (overlay) overlay.remove(); if (legendShown) legend.remove(); } };
 }
 });
 
