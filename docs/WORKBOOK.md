@@ -86,6 +86,14 @@ the unit's own, at most twice), `+T:` and up to 4 letters (text in the icon). Fo
 `10061000151100000000+T:SS` a frame with SS in it. The symbol picker writes these; you can type
 them. Other systems (TAK, NVG, GeoJSON) get the code without the extension.
 
+### From a battle book (D64)
+
+**Orders of battle › Import from battle book (PDF)…** reads the book (about a second for 160 pages),
+lists its organisation charts, and builds the order of battle of the one you pick: battalions
+numbered left to right (`2-21 CA BN`), their units after them (`4/2-21`), the HQ under the brigade,
+each unit's echelon from the chart. Check each kind of unit's symbol and equipment page (filled in
+from before; a kind it has not seen needs a symbol once), give it a name and number, and import.
+
 ### Importing orders of battle (D56)
 
 **Orders of battle › Import ORBAT…** adds orders of battle to the open workbook without opening

@@ -586,3 +586,10 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 [data-cell-units] .list-row .actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 [data-cell-units] .list-row { align-items: center; }
 .grid-band.is-part .band-line input[name$="-name"] { font-size: 0.875rem; }
+
+/* Battle book import (D64): a row per kind of unit. */
+.book-rows { max-height: 28rem; overflow-y: auto; }
+.book-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.book-row.is-unknown .unit-label { color: var(--color-danger); }
+.book-row.is-guess .system-meta { color: var(--color-danger); }
+.unit-thumb.is-invalid { opacity: 0.4; }

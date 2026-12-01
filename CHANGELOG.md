@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Import from a battle book (PDF)** (D64) in Orders of battle: pick the PDF, pick one of its organisation charts (all 58 in the Olvana book), name it; each kind of unit gets its symbol and its equipment page (filled in for the medium CA brigade, set once for others and remembered), and the whole order of battle is imported in a second.
 - **Systems (equipment catalogue)** (D63): each system's role and range gives range rings to every unit whose equipment names it, on the map, the threat canvas, slides and overlays, with no weapons typed in; a battalion standing for its companies shows their systems' rings. Import the battle book's catalogue from `docs/orbats/olvana-systems.csv`; the panel names equipment it does not cover yet.
 - A unit placed from an order of battle remembers which unit it is (D62): rename it on the COA and it still counts as placed, with its roll-up and (-)/(+). Units pasted in Excel are matched by name as before; a name used in two orders of battle is flagged.
 - **Task organisation** (D60): a unit with some of its units placed on their own is drawn (-), with all of them its headquarters; a unit given another higher formation on a COA is attached there, (+). Orders of battle tracks every unit as placed, inside a placed unit, or missing; the unit editor and the zone grid panel say the same. Drawn on the map, slides, overlays and the threat canvas, and sent to other systems.

@@ -8,6 +8,7 @@ files and update this table (the test suite checks the versions here match the b
 |---|---|---|---|---|
 | Leaflet | 1.9.4 | `leaflet/leaflet.js`, `leaflet/leaflet.css`, `leaflet/images/*` | https://www.npmjs.com/package/leaflet (https://github.com/Leaflet/Leaflet) | BSD-2-Clause (`leaflet/LICENSE`) |
 | milsymbol | 3.0.5 | `milsymbol/milsymbol.js` | https://www.npmjs.com/package/milsymbol (https://github.com/spatialillusions/milsymbol) | MIT (`milsymbol/LICENSE`) |
+| PDF.js | 3.11.174 | `pdfjs/pdf.min.js`, `pdfjs/pdf.worker.min.js` (loaded only when a battle book PDF is imported, D64; the last version shipped as classic scripts, which the app opened from a file needs) | https://www.npmjs.com/package/pdfjs-dist (https://github.com/mozilla/pdf.js) | Apache-2.0 (`pdfjs/LICENSE`) |
 | mil-std-2525 | 0.2.8 | `mil-std-2525/2525d/*.tsv` (the MIL-STD-2525D Change 1 tables) | https://www.npmjs.com/package/mil-std-2525 (https://github.com/spatialillusions/mil-std-2525) | MIT (`mil-std-2525/LICENSE`) |
 
 SHA-256 checksums:

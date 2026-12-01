@@ -7,6 +7,7 @@ import { mountSymbolPicker } from './symbol-picker.js';
 import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } from '../../../domain/equipment.js';
 import { taskOrganisation } from '../../../domain/task-org.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
+import { mountBattleBookImport } from './battle-book-view.js';
 import { readOrbatFile, importPlan, importOrbats } from '../../files/orbat-import.js';
 
 const DEFAULT_SIDC = '10061000001211000000';
@@ -15,7 +16,7 @@ const THUMB = 28;
 /**
  * @param {{ client: object, root: HTMLElement, activeCoa: object, picker: object, summary?: HTMLElement|null, prefs?: object }} options
  */
-export function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs = null }) {
+export function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs = null, bookPages = null }) {
   let destroyed = false;
   let orbats = [];
   let templates = [];
@@ -33,6 +34,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
   // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
   const importInput = el('input', { attrs: { type: 'file', hidden: true, accept: '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', 'aria-label': 'Import orders of battle from a file', tabindex: '-1' }, on: { change: onImportFile } });
   const importPanel = el('div', { dataset: { orbatImport: '' } });
+  const bookSlot = el('div', { dataset: { bookSlot: '' } }); // import from a battle book (D64)
   let importId = 0;
   const current = () => orbats.find((o) => o.id === currentId) ?? null;
   pick.addEventListener('change', () => { currentId = pick.value || null; prefs?.set('orbat', currentId); editing = null; render(); });
@@ -47,6 +49,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { importOrbat: '' }, text: 'Import ORBAT…', on: { click: () => importInput.click() } }), importInput),
     el('p', { class: 'hint', text: 'From a workbook (its ORBAT_ sheets: one saved by this app, the master ORBAT, or one made by hand) or a CSV in the ORBAT columns. Only orders of battle are taken; an order of battle with the same name is replaced.' }),
     importPanel,
+    bookSlot,
     placedLine, table,
     el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
     editor, status));
@@ -285,5 +288,6 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     client.subscribe('unit-template.*', () => { load(); }),
     activeCoa.subscribe(() => render()),
   ];
-  return { ready: load(), refresh: load, destroy() { destroyed = true; offs.forEach((off) => off()); } };
+  const book = mountBattleBookImport({ client, root: bookSlot, prefs, readPages: bookPages });
+  return { ready: load(), refresh: load, destroy() { destroyed = true; book.destroy(); offs.forEach((off) => off()); } };
 }
