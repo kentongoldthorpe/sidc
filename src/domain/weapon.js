@@ -127,7 +127,13 @@ export function parseHvt(raw, at = 'hvt') {
 }
 
 /** The extras a unit may carry, in canonical order, with their parsers. Empty values mean "not set". */
-export const UNIT_EXTRAS = Object.freeze({ facing: parseFacing, hvt: parseHvt, weapons: parseWeapons, details: parseDetails });
+/** The order-of-battle unit a COA unit is (D62): its id there, kept through renames; null: none. */
+export function parseOrbatRef(raw, at = 'orbatRef') {
+  if (raw === null) return { problems: [], value: null };
+  return typeof raw === 'string' && raw.trim() !== '' && raw.length <= 128 ? { problems: [], value: raw.trim() } : { problems: [{ field: at, reason: 'must be an order-of-battle unit id (or null for none)' }] };
+}
+
+export const UNIT_EXTRAS = Object.freeze({ facing: parseFacing, hvt: parseHvt, weapons: parseWeapons, details: parseDetails, orbatRef: parseOrbatRef });
 export const isEmptyExtra = (v) => v === null || v === false || (Array.isArray(v) && v.length === 0) || (isObject(v) && Object.keys(v).length === 0);
 
 /** A unit with `extras` applied: set values are kept, empty ones remove the field. */

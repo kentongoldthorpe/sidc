@@ -109,7 +109,7 @@ anything not in a company; each company's is its own. The app adds them up:
 - Exports for other systems (GeoJSON, KML, KMZ, NVG, CoT/TAK) carry those totals; the app's own files
   keep each unit's own equipment.
 
-A COA unit counts as an order-of-battle unit when it has the same name (as for **placed**).
+A COA unit counts as an order-of-battle unit when it was placed from it (**Place** remembers which, D62: renaming it keeps the link) or, for rows pasted in Excel, when it has the same name (as for **placed**).
 
 ### Task organisation: (-), (+) and headquarters (D60)
 

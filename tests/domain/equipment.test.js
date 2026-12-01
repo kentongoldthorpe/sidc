@@ -73,3 +73,23 @@ describe('a COA for other systems', async () => {
     assert.deepEqual(coa.symbols[0].details.equipment, eq('ZBL-08C ACV x2'), 'the COA itself is not changed');
   });
 });
+
+describe('matching COA units to their order of battle (D62)', async () => {
+  const { matchOrbatUnits, coaStrength } = await import('../../src/domain/equipment.js');
+  const orbat = { name: '21 BDE', units: BDE.map((x, i) => ({ ...x, id: `ob${i}` })) };
+  it('by orbatRef, so a renamed unit is still that unit, and its totals follow', () => {
+    const coa = { symbols: [{ id: 's1', label: 'Task Force Iron', orbatRef: 'ob1', details: { equipment: eq('ZBL-08C ACV x2') } }] };
+    const m = matchOrbatUnits(coa.symbols, [orbat]);
+    assert.equal(m.matched.get('s1').unit.label, '2-21');
+    assert.equal(m.units[0].label, '2-21');
+    assert.equal(coaStrength(coa, [orbat]).get('s1').includes.length, 4, 'still counts its four units');
+  });
+  it('by label without one; a label in two orders of battle is ambiguous (the first is used)', () => {
+    const other = { name: '22 BDE', units: [{ id: 'x1', label: '2-21', modifiers: {} }] };
+    const m = matchOrbatUnits([{ id: 's1', label: '2-21' }, { id: 's2', label: 'nobody' }], [orbat, other]);
+    assert.deepEqual(m.ambiguous, ['2-21']);
+    assert.equal(m.matched.get('s1').orbat.name, '21 BDE');
+    assert.equal(m.matched.has('s2'), false);
+    assert.equal(matchOrbatUnits([{ id: 's1', label: '2-21', orbatRef: 'x1' }], [orbat, other]).ambiguous.length, 0, 'a ref settles it');
+  });
+});

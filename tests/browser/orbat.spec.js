@@ -40,6 +40,11 @@ describe('orders of battle', () => {
     assert.deepEqual([...host.querySelectorAll('[data-orbat-track]')].map((x) => x.dataset.orbatTrack), ['missing', 'placed', 'missing']);
     const placed = (await client.ask('coa.get', { coaId: coa.id })).value.symbols;
     assert.deepEqual(placed.map((s) => [s.label, s.position]), [['2/21', { lat: 38.9, lng: -77 }]]);
+    // Place records which ORBAT unit it is (D62): renamed on the COA, it is still that unit.
+    const o = (await client.ask('orbat.list')).value[0];
+    assert.equal(placed[0].orbatRef, o.units.find((u) => u.label === '2/21').id);
+    await client.send('symbol.update', { coaId: coa.id, expectedRevision: (await client.ask('coa.get', { coaId: coa.id })).value.revision, symbolId: placed[0].id, label: 'TF 2' });
+    await waitFor(() => /^In COA 1: 1 placed/.test(host.querySelector('[data-orbat-placed]').textContent), { message: 'still placed after a rename' });
   });
 
   it('lists each unit’s own equipment and its total with the units under it, edited as text (D55)', async () => {

@@ -231,6 +231,11 @@
         },
         "details": {
           "$ref": "#/$defs/details"
+        },
+        "orbatRef": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "The id of the order-of-battle unit this unit is (D62); without it, a unit is matched to its order of battle by its label."
         }
       },
       "description": "A position as lat and lng, or mgrs, or both (they must then agree).",

@@ -1366,6 +1366,7 @@ Object.defineProperties(__exports, {
   "parseDetails": { get: () => parseDetails, enumerable: true },
   "parseFacing": { get: () => parseFacing, enumerable: true },
   "parseHvt": { get: () => parseHvt, enumerable: true },
+  "parseOrbatRef": { get: () => parseOrbatRef, enumerable: true },
   "UNIT_EXTRAS": { get: () => UNIT_EXTRAS, enumerable: true },
   "isEmptyExtra": { get: () => isEmptyExtra, enumerable: true },
   "withExtras": { get: () => withExtras, enumerable: true },
@@ -1502,7 +1503,13 @@ function parseHvt(raw, at = 'hvt') {
 }
 
 /** The extras a unit may carry, in canonical order, with their parsers. Empty values mean "not set". */
-const UNIT_EXTRAS = Object.freeze({ facing: parseFacing, hvt: parseHvt, weapons: parseWeapons, details: parseDetails });
+/** The order-of-battle unit a COA unit is (D62): its id there, kept through renames; null: none. */
+function parseOrbatRef(raw, at = 'orbatRef') {
+  if (raw === null) return { problems: [], value: null };
+  return typeof raw === 'string' && raw.trim() !== '' && raw.length <= 128 ? { problems: [], value: raw.trim() } : { problems: [{ field: at, reason: 'must be an order-of-battle unit id (or null for none)' }] };
+}
+
+const UNIT_EXTRAS = Object.freeze({ facing: parseFacing, hvt: parseHvt, weapons: parseWeapons, details: parseDetails, orbatRef: parseOrbatRef });
 const isEmptyExtra = (v) => v === null || v === false || (Array.isArray(v) && v.length === 0) || (isObject(v) && Object.keys(v).length === 0);
 
 /** A unit with `extras` applied: set values are kept, empty ones remove the field. */
@@ -3029,7 +3036,8 @@ function readOrbat(doc) {
 }
 
 /** A COA unit's fields from an ORBAT unit (placing copies; the template name stays with the ORBAT). */
-const unitFromOrbat = ({ id, template, ...u }) => u;
+/** A COA unit from an order-of-battle unit: a copy, remembering which unit it is (orbatRef, D62). */
+const unitFromOrbat = ({ id, template, ...u }) => ({ ...u, ...(id ? { orbatRef: id } : {}) });
 });
 
 __define("src/domain/export-header.js", function (__exports) {
@@ -4372,7 +4380,7 @@ const UNIT_TEMPLATE_FORMAT = 'coa-builder/unit-templates';
 const UNIT_TEMPLATE_FORMAT_VERSION = 1;
 const MAX_IMPORT_TEMPLATES = 500;
 /** The fields a template has besides id and revision, in canonical order. */
-const TEMPLATE_FIELDS = Object.freeze(['name', 'sidc', 'label', ...Object.keys(UNIT_EXTRAS)]);
+const TEMPLATE_FIELDS = Object.freeze(['name', 'sidc', 'label', ...Object.keys(UNIT_EXTRAS).filter((k) => k !== 'orbatRef')]); // a template is no one unit (D62)
 
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The unit template is not valid', { problems });
 
@@ -6108,6 +6116,7 @@ Object.defineProperties(__exports, {
   "mergeEquipment": { get: () => mergeEquipment, enumerable: true },
   "orbatTree": { get: () => orbatTree, enumerable: true },
   "rollUp": { get: () => rollUp, enumerable: true },
+  "matchOrbatUnits": { get: () => matchOrbatUnits, enumerable: true },
   "coaStrength": { get: () => coaStrength, enumerable: true },
   "coaWithTotals": { get: () => coaWithTotals, enumerable: true },
 });
@@ -6194,17 +6203,47 @@ function rollUp(units = [], { placed = new Set(), own = (u) => u.details?.equipm
 }
 
 /**
+ * Which order-of-battle unit each COA unit is (D62): by its `orbatRef` (the unit's id there, so a
+ * renamed unit stays that unit), else by its label when exactly one order of battle has it.
+ * @returns {{ units: object[], matched: Map<string, { orbat: object, unit: object }>, ambiguous: string[] }}
+ *   units: the COA units with `label` set to the order-of-battle unit's (what the roll-up and task
+ *   organisation compare); ambiguous: labels found in more than one order of battle (the first is used).
+ */
+function matchOrbatUnits(symbols = [], orbats = []) {
+  const byId = new Map();
+  const byLabel = new Map();
+  for (const o of orbats) for (const u of o.units) {
+    if (u.id) byId.set(u.id, { orbat: o, unit: u });
+    const k = key(u.label);
+    if (k) byLabel.set(k, [...(byLabel.get(k) ?? []), { orbat: o, unit: u }]);
+  }
+  const matched = new Map();
+  const ambiguous = new Set();
+  const units = symbols.map((s) => {
+    const byRef = s.orbatRef ? byId.get(s.orbatRef) : null;
+    const named = byLabel.get(key(s.label)) ?? [];
+    if (!byRef && named.length > 1) ambiguous.add(s.label);
+    const m = byRef ?? named[0] ?? null;
+    if (!m) return s;
+    matched.set(s.id, m);
+    return m.unit.label === s.label ? s : { ...s, label: m.unit.label };
+  });
+  return { units, matched, ambiguous: [...ambiguous] };
+}
+
+/**
  * Each COA unit's equipment with the units under it that are not on the COA (from the order of battle
  * that has a unit of its name; the first such). A unit no order of battle names has its own only.
  * @returns {Map<string, { own: object[], total: object[], includes: string[], orbat: string|null }>} by symbol id
  */
 function coaStrength(coa, orbats = []) {
-  const placed = new Set((coa?.symbols ?? []).map((s) => key(s.label)).filter(Boolean));
-  const ownOnCoa = new Map((coa?.symbols ?? []).filter((s) => key(s.label)).map((s) => [key(s.label), s.details?.equipment ?? []]));
+  const symbols = matchOrbatUnits(coa?.symbols ?? [], orbats).units; // by orbatRef, else label (D62)
+  const placed = new Set(symbols.map((s) => key(s.label)).filter(Boolean));
+  const ownOnCoa = new Map(symbols.filter((s) => key(s.label)).map((s) => [key(s.label), s.details?.equipment ?? []]));
   // A unit on the COA counts its own equipment as the COA has it (edits there count).
   const tables = orbats.map((o) => ({ orbat: o, totals: rollUp(o.units, { placed, own: (u) => ownOnCoa.get(key(u.label)) ?? u.details?.equipment ?? [] }), labels: new Set(o.units.map((u) => key(u.label))) }));
   const out = new Map();
-  for (const s of coa?.symbols ?? []) {
+  for (const s of symbols) {
     const own = s.details?.equipment ?? [];
     const found = tables.find((t) => t.labels.has(key(s.label)));
     if (!found) { out.set(s.id, { own, total: own, includes: [], orbat: null }); continue; }
@@ -6247,7 +6286,7 @@ Object.defineProperties(__exports, {
 // A placed unit's parent is its order of battle's (by higherFormation there), unless the unit on the
 // COA names another unit in its own higherFormation: then it is attached to that one for this COA.
 // Every order-of-battle unit is accounted for: placed, inside a placed unit above it, or missing.
-const { orbatTree, coaStrength } = __require("src/domain/equipment.js");
+const { orbatTree, coaStrength, matchOrbatUnits } = __require("src/domain/equipment.js");
 const { standardSidc, sidcExtras, joinSidcExtras } = __require("src/domain/sidc.js");
 
 const key = (text) => String(text ?? '').trim().toLowerCase();
@@ -6259,7 +6298,8 @@ const AMPLIFIERS = Object.freeze({ reduced: '(-)', reinforced: '(+)', both: '(±
  * @returns {{ units: Map<string, { orbat: string, state: 'whole'|'reduced'|'hq', amplifier: string, detached: string[], attached: string[], parent: string|null }>,
  *             accounting: { orbat: string, rows: { label: string, status: 'placed'|'inside'|'missing', inside: string|null }[] }[] }}
  */
-function taskOrganisation(placed = [], orbats = []) {
+function taskOrganisation(given = [], orbats = []) {
+  const placed = matchOrbatUnits(given, orbats).units; // by orbatRef, else label (D62)
   const byLabel = new Map(placed.filter((u) => key(u.label)).map((u) => [key(u.label), u]));
   const isPlaced = (label) => byLabel.has(key(label));
   const units = new Map();
@@ -7357,7 +7397,7 @@ const { ok } = __require("src/shared/result.js");
  */
 const addSymbol = defineMessage({
   kind: 'command', type: 'symbol.add', v: 1,
-  required: ['coaId', 'expectedRevision', 'sidc', 'position'], optional: ['label', 'modifiers', 'facing', 'hvt', 'weapons', 'details'],
+  required: ['coaId', 'expectedRevision', 'sidc', 'position'], optional: ['label', 'modifiers', 'facing', 'hvt', 'weapons', 'details', 'orbatRef'],
   async handle({ payload: { coaId, expectedRevision, ...fields }, ctx, ports: { coaStore, clock, ids, symbolRenderer } }) {
     const parsed = parseSymbolFields(fields);
     const problems = [
@@ -7403,7 +7443,7 @@ const { ok } = __require("src/shared/result.js");
  */
 const updateSymbol = defineMessage({
   kind: 'command', type: 'symbol.update', v: 1,
-  required: ['coaId', 'expectedRevision', 'symbolId'], optional: ['sidc', 'label', 'modifiers', 'facing', 'hvt', 'weapons', 'details'],
+  required: ['coaId', 'expectedRevision', 'symbolId'], optional: ['sidc', 'label', 'modifiers', 'facing', 'hvt', 'weapons', 'details', 'orbatRef'],
   async handle({ payload: { coaId, expectedRevision, symbolId, ...changes }, ctx, ports: { coaStore, clock, symbolRenderer } }) {
     const parsed = parseSymbolFields(changes);
     const problems = [
@@ -18018,6 +18058,8 @@ const KEYS = Object.freeze([
   'side', 'color', 'annotation', 'points', 'radius', 'minRadius', 'bearing', 'from', 'to', 'key',
   // D60
   'reinforcedReduced',
+  // D62
+  'orbatRef',
 ]);
 const INDEX = new Map(KEYS.map((k, i) => [k, i]));
 
@@ -19687,7 +19729,7 @@ Object.defineProperties(__exports, {
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { mountSymbolPicker } = __require("src/adapters/ui/views/symbol-picker.js");
-const { equipmentText, readEquipmentText, rollUp, orbatTree } = __require("src/domain/equipment.js");
+const { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } = __require("src/domain/equipment.js");
 const { taskOrganisation } = __require("src/domain/task-org.js");
 const { unitFromOrbat } = __require("src/domain/orbat.js");
 const { readOrbatFile, importPlan, importOrbats } = __require("src/adapters/files/orbat-import.js");
@@ -19749,17 +19791,20 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
     const o = current();
     if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
     const coa = activeCoa.get();
-    const placedNames = new Set((coa?.symbols ?? []).map((s) => s.label.trim().toLowerCase()).filter(Boolean));
+    // A COA unit is an ORBAT unit by its orbatRef (kept through renames), else by its label (D62).
+    const match = matchOrbatUnits(coa?.symbols ?? [], orbats);
+    const placedNames = new Set([...match.matched.values()].filter((m) => m.orbat.id === o.id).map((m) => m.unit.label.trim().toLowerCase()));
     const isPlaced = (u) => u.label && placedNames.has(u.label.trim().toLowerCase());
     const placed = o.units.filter(isPlaced).length;
     // The tracker (D60): each unit placed, inside a placed unit above it, or missing; placed units' state.
     const onCoa = coa && !coa.layer ? taskOrganisation(coa.symbols, [o]) : null;
     const rowOf = new Map((onCoa?.accounting[0]?.rows ?? []).map((r) => [r.label, r]));
-    const stateOf = new Map(coa && onCoa ? coa.symbols.filter((s) => onCoa.units.has(s.id)).map((s) => [s.label.trim().toLowerCase(), onCoa.units.get(s.id)]) : []);
+    const stateOf = new Map(coa && onCoa ? coa.symbols.filter((s) => onCoa.units.has(s.id)).map((s) => [(match.matched.get(s.id)?.unit.label ?? s.label).trim().toLowerCase(), onCoa.units.get(s.id)]) : []);
     const missing = o.units.filter((u) => rowOf.get(u.label)?.status === 'missing' || (!onCoa?.accounting.length && !isPlaced(u)));
     const inside = o.units.filter((u) => rowOf.get(u.label)?.status === 'inside').length;
+    const twice = match.ambiguous.length ? ` Named in more than one order of battle (place it from the one you mean, or rename): ${match.ambiguous.slice(0, 5).join(', ')}.` : '';
     placedLine.textContent = coa && !coa.layer
-      ? `In ${coa.name}: ${placed} placed, ${inside} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.`
+      ? `In ${coa.name}: ${placed} placed, ${inside} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.${twice}`
       : 'Select a COA to place these units in it.';
     const statusText = (u) => {
       if (!onCoa) return '';

@@ -14,7 +14,7 @@ export const UNIT_TEMPLATE_FORMAT = 'coa-builder/unit-templates';
 export const UNIT_TEMPLATE_FORMAT_VERSION = 1;
 export const MAX_IMPORT_TEMPLATES = 500;
 /** The fields a template has besides id and revision, in canonical order. */
-export const TEMPLATE_FIELDS = Object.freeze(['name', 'sidc', 'label', ...Object.keys(UNIT_EXTRAS)]);
+export const TEMPLATE_FIELDS = Object.freeze(['name', 'sidc', 'label', ...Object.keys(UNIT_EXTRAS).filter((k) => k !== 'orbatRef')]); // a template is no one unit (D62)
 
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The unit template is not valid', { problems });
 

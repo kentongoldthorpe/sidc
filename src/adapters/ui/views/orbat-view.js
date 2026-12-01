@@ -4,7 +4,7 @@
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
-import { equipmentText, readEquipmentText, rollUp, orbatTree } from '../../../domain/equipment.js';
+import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } from '../../../domain/equipment.js';
 import { taskOrganisation } from '../../../domain/task-org.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
 import { readOrbatFile, importPlan, importOrbats } from '../../files/orbat-import.js';
@@ -66,17 +66,20 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     const o = current();
     if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
     const coa = activeCoa.get();
-    const placedNames = new Set((coa?.symbols ?? []).map((s) => s.label.trim().toLowerCase()).filter(Boolean));
+    // A COA unit is an ORBAT unit by its orbatRef (kept through renames), else by its label (D62).
+    const match = matchOrbatUnits(coa?.symbols ?? [], orbats);
+    const placedNames = new Set([...match.matched.values()].filter((m) => m.orbat.id === o.id).map((m) => m.unit.label.trim().toLowerCase()));
     const isPlaced = (u) => u.label && placedNames.has(u.label.trim().toLowerCase());
     const placed = o.units.filter(isPlaced).length;
     // The tracker (D60): each unit placed, inside a placed unit above it, or missing; placed units' state.
     const onCoa = coa && !coa.layer ? taskOrganisation(coa.symbols, [o]) : null;
     const rowOf = new Map((onCoa?.accounting[0]?.rows ?? []).map((r) => [r.label, r]));
-    const stateOf = new Map(coa && onCoa ? coa.symbols.filter((s) => onCoa.units.has(s.id)).map((s) => [s.label.trim().toLowerCase(), onCoa.units.get(s.id)]) : []);
+    const stateOf = new Map(coa && onCoa ? coa.symbols.filter((s) => onCoa.units.has(s.id)).map((s) => [(match.matched.get(s.id)?.unit.label ?? s.label).trim().toLowerCase(), onCoa.units.get(s.id)]) : []);
     const missing = o.units.filter((u) => rowOf.get(u.label)?.status === 'missing' || (!onCoa?.accounting.length && !isPlaced(u)));
     const inside = o.units.filter((u) => rowOf.get(u.label)?.status === 'inside').length;
+    const twice = match.ambiguous.length ? ` Named in more than one order of battle (place it from the one you mean, or rename): ${match.ambiguous.slice(0, 5).join(', ')}.` : '';
     placedLine.textContent = coa && !coa.layer
-      ? `In ${coa.name}: ${placed} placed, ${inside} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.`
+      ? `In ${coa.name}: ${placed} placed, ${inside} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.${twice}`
       : 'Select a COA to place these units in it.';
     const statusText = (u) => {
       if (!onCoa) return '';

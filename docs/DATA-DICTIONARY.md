@@ -109,6 +109,7 @@ fields: `weapon1_name` …), KML/KMZ, a CoT marker in a TAK package, an NVG poin
 | `hvt` | boolean | Optional: high-value target (D23) |
 | `weapons` | list | Optional: up to 20 weapons (below), drawn as range rings or sectors (D28) |
 | `details` | object | Optional: reference details (below) |
+| `orbatRef` | text | Optional: the id of the order-of-battle unit it is (set by **Place**, D62): it stays that unit when renamed; a unit without one is matched by its label |
 | `link` | object | Only on a placed unit: `{ key: "unit:<template unit id>", moved?: true }` (D30) |
 
 ### Modifiers

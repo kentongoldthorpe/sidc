@@ -9,7 +9,7 @@
 // A placed unit's parent is its order of battle's (by higherFormation there), unless the unit on the
 // COA names another unit in its own higherFormation: then it is attached to that one for this COA.
 // Every order-of-battle unit is accounted for: placed, inside a placed unit above it, or missing.
-import { orbatTree, coaStrength } from './equipment.js';
+import { orbatTree, coaStrength, matchOrbatUnits } from './equipment.js';
 import { standardSidc, sidcExtras, joinSidcExtras } from './sidc.js';
 
 const key = (text) => String(text ?? '').trim().toLowerCase();
@@ -21,7 +21,8 @@ export const AMPLIFIERS = Object.freeze({ reduced: '(-)', reinforced: '(+)', bot
  * @returns {{ units: Map<string, { orbat: string, state: 'whole'|'reduced'|'hq', amplifier: string, detached: string[], attached: string[], parent: string|null }>,
  *             accounting: { orbat: string, rows: { label: string, status: 'placed'|'inside'|'missing', inside: string|null }[] }[] }}
  */
-export function taskOrganisation(placed = [], orbats = []) {
+export function taskOrganisation(given = [], orbats = []) {
+  const placed = matchOrbatUnits(given, orbats).units; // by orbatRef, else label (D62)
   const byLabel = new Map(placed.filter((u) => key(u.label)).map((u) => [key(u.label), u]));
   const isPlaced = (label) => byLabel.has(key(label));
   const units = new Map();

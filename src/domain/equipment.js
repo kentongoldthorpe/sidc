@@ -81,17 +81,47 @@ export function rollUp(units = [], { placed = new Set(), own = (u) => u.details?
 }
 
 /**
+ * Which order-of-battle unit each COA unit is (D62): by its `orbatRef` (the unit's id there, so a
+ * renamed unit stays that unit), else by its label when exactly one order of battle has it.
+ * @returns {{ units: object[], matched: Map<string, { orbat: object, unit: object }>, ambiguous: string[] }}
+ *   units: the COA units with `label` set to the order-of-battle unit's (what the roll-up and task
+ *   organisation compare); ambiguous: labels found in more than one order of battle (the first is used).
+ */
+export function matchOrbatUnits(symbols = [], orbats = []) {
+  const byId = new Map();
+  const byLabel = new Map();
+  for (const o of orbats) for (const u of o.units) {
+    if (u.id) byId.set(u.id, { orbat: o, unit: u });
+    const k = key(u.label);
+    if (k) byLabel.set(k, [...(byLabel.get(k) ?? []), { orbat: o, unit: u }]);
+  }
+  const matched = new Map();
+  const ambiguous = new Set();
+  const units = symbols.map((s) => {
+    const byRef = s.orbatRef ? byId.get(s.orbatRef) : null;
+    const named = byLabel.get(key(s.label)) ?? [];
+    if (!byRef && named.length > 1) ambiguous.add(s.label);
+    const m = byRef ?? named[0] ?? null;
+    if (!m) return s;
+    matched.set(s.id, m);
+    return m.unit.label === s.label ? s : { ...s, label: m.unit.label };
+  });
+  return { units, matched, ambiguous: [...ambiguous] };
+}
+
+/**
  * Each COA unit's equipment with the units under it that are not on the COA (from the order of battle
  * that has a unit of its name; the first such). A unit no order of battle names has its own only.
  * @returns {Map<string, { own: object[], total: object[], includes: string[], orbat: string|null }>} by symbol id
  */
 export function coaStrength(coa, orbats = []) {
-  const placed = new Set((coa?.symbols ?? []).map((s) => key(s.label)).filter(Boolean));
-  const ownOnCoa = new Map((coa?.symbols ?? []).filter((s) => key(s.label)).map((s) => [key(s.label), s.details?.equipment ?? []]));
+  const symbols = matchOrbatUnits(coa?.symbols ?? [], orbats).units; // by orbatRef, else label (D62)
+  const placed = new Set(symbols.map((s) => key(s.label)).filter(Boolean));
+  const ownOnCoa = new Map(symbols.filter((s) => key(s.label)).map((s) => [key(s.label), s.details?.equipment ?? []]));
   // A unit on the COA counts its own equipment as the COA has it (edits there count).
   const tables = orbats.map((o) => ({ orbat: o, totals: rollUp(o.units, { placed, own: (u) => ownOnCoa.get(key(u.label)) ?? u.details?.equipment ?? [] }), labels: new Set(o.units.map((u) => key(u.label))) }));
   const out = new Map();
-  for (const s of coa?.symbols ?? []) {
+  for (const s of symbols) {
     const own = s.details?.equipment ?? [];
     const found = tables.find((t) => t.labels.has(key(s.label)));
     if (!found) { out.set(s.id, { own, total: own, includes: [], orbat: null }); continue; }

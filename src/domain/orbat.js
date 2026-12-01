@@ -97,4 +97,5 @@ export function readOrbat(doc) {
 }
 
 /** A COA unit's fields from an ORBAT unit (placing copies; the template name stays with the ORBAT). */
-export const unitFromOrbat = ({ id, template, ...u }) => u;
+/** A COA unit from an order-of-battle unit: a copy, remembering which unit it is (orbatRef, D62). */
+export const unitFromOrbat = ({ id, template, ...u }) => ({ ...u, ...(id ? { orbatRef: id } : {}) });
