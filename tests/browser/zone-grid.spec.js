@@ -65,7 +65,7 @@ describe('zone grid', () => {
     setValue(panel.querySelector(`[data-band-row="${lane1.id}"] [name="lanes-size"]`), '2000');
     await waitFor(async () => (await formation()).grid.lanes[0].size === 2000, { message: 'step 3' });
     const frontier = t.grid.zones[2];
-    button(panel.querySelector(`[data-band-row="${frontier.id}"]`), 'Split in 2').click();
+    choose(panel.querySelector(`[data-band-actions="${frontier.id}"]`), 'split');
     await waitFor(async () => (await formation()).grid.zones[2].parts?.length === 2, { message: 'step 4' });
     await waitFor(() => canvasEl.querySelectorAll('.zone-cell').length === 18, { message: 'step 5' });
 
@@ -103,7 +103,7 @@ describe('zone grid', () => {
     // Order in the cell, and taking a unit out.
     button(panel.querySelector('[data-cell-unit]'), '↓').click();
     await waitFor(async () => (await formation()).units.find((u) => u.label === '2-21').cell.slot === 1, { message: 'step 11' });
-    button([...panel.querySelectorAll('[data-cell-unit]')].find((li) => li.textContent.startsWith('2/2-21')), 'Take out').click();
+    choose([...panel.querySelectorAll('[data-cell-unit]')].find((li) => li.textContent.startsWith('2/2-21')).querySelector('[data-unit-actions]'), 'out');
     await waitFor(async () => !(await formation()).units.find((u) => u.label === '2/2-21').cell, { message: 'step 12' });
   });
 });

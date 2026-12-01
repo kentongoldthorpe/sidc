@@ -36,7 +36,8 @@ describe('orders of battle', () => {
     host.querySelector('[data-orbat-unit="2/21"] [data-place-unit]').click();
     assert.ok(picker.isActive());
     picker.resolve({ lat: 38.9, lng: -77 });
-    await waitFor(() => /^1 of 3 placed in COA 1; not yet: 1\/21, 3\/21/.test(host.querySelector('[data-orbat-placed]').textContent));
+    await waitFor(() => /^In COA 1: 1 placed, 0 inside a placed unit, 2 missing \(1\/21, 3\/21\)/.test(host.querySelector('[data-orbat-placed]').textContent));
+    assert.deepEqual([...host.querySelectorAll('[data-orbat-track]')].map((x) => x.dataset.orbatTrack), ['missing', 'placed', 'missing']);
     const placed = (await client.ask('coa.get', { coaId: coa.id })).value.symbols;
     assert.deepEqual(placed.map((s) => [s.label, s.position]), [['2/21', { lat: 38.9, lng: -77 }]]);
   });
@@ -95,5 +96,34 @@ describe('importing orders of battle (D56)', () => {
     const [o] = (await client.ask('orbat.list')).value;
     assert.deepEqual(o.units.map((u) => [u.label, u.modifiers.higherFormation ?? '', u.details?.equipment?.[0]?.count ?? 0]), [['9 TK BN', '', 0], ['1/9', '9 TK BN', 10]]);
     assert.match(host.querySelector('[data-orbat-status]').textContent, /Imported 9 TK BN from ORBAT_9_TK_BN\.csv/);
+  });
+});
+
+describe('the tracker (D60)', () => {
+  it('says which units are placed, inside a placed unit, or missing; a battalion with a company placed is (-)', async () => {
+    const { client } = createTestApp();
+    const APC = '10061000001211020000';
+    await client.send('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '2-21' },
+      { sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' } },
+      { sidc: APC, label: '2/2-21', modifiers: { higherFormation: '2-21' } },
+      { sidc: APC, label: '3-21' },
+    ] });
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    await client.send('symbol.add', { coaId: coa.id, expectedRevision: 1, sidc: APC, label: '2-21', position: { lat: 1, lng: 1 } });
+    await client.send('symbol.add', { coaId: coa.id, expectedRevision: 2, sidc: APC, label: '1/2-21', position: { lat: 1, lng: 2 }, modifiers: { higherFormation: '2-21' } });
+    const selection = createSelection(coa.id);
+    const activeCoa = createActiveCoa({ client, selection });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    await waitFor(() => /^In COA 1: 2 placed, 1 inside a placed unit, 1 missing \(3-21\)/.test(host.querySelector('[data-orbat-placed]').textContent));
+    const meta = (label) => host.querySelector(`[data-orbat-unit="${label}"] [data-orbat-track]`).textContent;
+    assert.match(meta('2-21'), /✓ placed \(-\)/);
+    assert.match(meta('2/2-21'), /in 2-21/);
+    assert.match(meta('3-21'), /✗ missing/);
+    const s = (await client.ask('orbat.strength', { coaId: coa.id })).value;
+    assert.deepEqual(s.units.map((u) => [u.label, u.state, u.amplifier]), [['2-21', 'reduced', '(-)'], ['1/2-21', 'whole', '']]);
   });
 });

@@ -111,6 +111,22 @@ anything not in a company; each company's is its own. The app adds them up:
 
 A COA unit counts as an order-of-battle unit when it has the same name (as for **placed**).
 
+### Task organisation: (-), (+) and headquarters (D60)
+
+What a placed unit stands for is worked out from what is placed on that COA, so it is never out of
+date:
+
+- a battalion with **one of its companies placed on its own** is shown **(-)** (reduced): the companies
+  not placed are still inside it, in its totals; you need not place them;
+- a battalion with **every unit directly under it placed** is shown as its **headquarters** (the flag
+  staff);
+- a unit placed with a **different higher formation** (`higherFormation` on the COA, or in its units
+  sheet) is **attached** to that unit for this COA: it is (+) there, and its own parent is (-).
+
+**Orders of battle** lists each unit for the selected COA as ✓ placed, *in* the placed unit it is
+inside, or ✗ missing (neither it nor any unit above it is placed). The same accounting shows in a
+threat template's zone grid panel.
+
 ### Orders of battle into COAs
 
 The first nine columns of an `ORBAT_…` sheet are the first nine of every `…_units` sheet. So: build

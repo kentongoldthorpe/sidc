@@ -7,6 +7,7 @@
 // grid spacing (auto, or 50 m to 10 km); drawing, dragging units and click-to-place all snap.
 // The zone grid (D59): its cells outlined, zones and lanes named; a click on a cell selects it
 // (cellSelection, shared with the Zone grid panel); units in cells are placed by the grid, not dragged.
+import { templateAsShown } from '../../../domain/task-org.js';
 import { createPicker } from '../map-picker.js';
 import { createDrawer } from '../map-drawer.js';
 import { mountDrawTool } from './draw-tool.js';
@@ -33,7 +34,7 @@ export const distanceText = (m) => (m < 1000 ? `${Math.round(m)} m` : `${Number(
  *   snapSettings: what snaps, and the grid spacing (shared with the map; snapper.js)
  * @returns {{ map: object, picker: object, drawer: object, ready: Promise<void>, invalidate(): void, destroy(): void }}
  */
-export function mountTemplateCanvas({ client, L, container, store, unitSelection, snapSettings = createSnapSettings(createMemoryPrefs()), cellSelection = createSelection() }) {
+export function mountTemplateCanvas({ client, L, container, store, unitSelection, snapSettings = createSnapSettings(createMemoryPrefs()), cellSelection = createSelection(), orbatList = null }) {
   let destroyed = false;
   const map = L.map(container, {
     crs: L.CRS.Simple, center: [0, 0], zoom: -3, minZoom: -7, maxZoom: 3, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false,
@@ -162,7 +163,9 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
   async function render(model) {
     const seq = ++renderSeq;
     const formation = (model ? store.template() : null) ?? { units: [], graphics: [] }; // the formation or a COA's play
-    const icons = await Promise.all(formation.units.map(iconFor));
+    // Units as task-organised within the template (D60): (-), (+), or the headquarters.
+    const shownUnits = orbatList ? templateAsShown(formation, orbatList.get()).units : formation.units;
+    const icons = await Promise.all(shownUnits.map(iconFor));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();
     coverage.clearLayers();
@@ -258,6 +261,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     }),
     unitSelection.subscribe(markSelected),
     cellSelection.subscribe(() => drawZones(store.get() ? store.template() : null)),
+    ...(orbatList ? [orbatList.subscribe(() => render(store.get()))] : []),
     picker.subscribe((active) => container.classList.toggle('is-picking', active)),
     drawer.subscribe((request) => { if (request) picker.cancel(); }),
     snapSettings.subscribe(drawGrid),

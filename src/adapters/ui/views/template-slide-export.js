@@ -1,5 +1,6 @@
 // Template slide export (T-7): the play shown (formation or a threat COA) → a PNG, with the
 // project's classification marking and slide shape, and today's DTG.
+import { templateAsShown } from '../../../domain/task-org.js';
 import { layoutTemplateSlide, playOf } from '../../export/template-slide.js';
 import { paintSlide, canvasToPng } from '../../export/paint-slide.js';
 import { formatDtg, slideFileName } from '../../export/slide-layout.js';
@@ -15,7 +16,9 @@ export async function exportTemplateSlide({ client, model, play, saveFile, doc, 
   if (!settings.ok) return { ok: false, message: describeError(settings.error) };
   const aspect = settings.value.frame?.aspect ?? '16:9';
   const size = Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080));
-  const previews = await Promise.all(shown.template.units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: u.label, modifiers: {}, size })));
+  const orbats = await client.ask('orbat.list'); // units as task-organised (D60)
+  const units = orbats.ok ? templateAsShown(shown.template, orbats.value).units : shown.template.units;
+  const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: u.label, modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size })));
   const failed = previews.find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());

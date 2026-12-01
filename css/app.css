@@ -85,6 +85,15 @@ body {
   border-right: 1px solid var(--color-border);
 }
 .panel[data-open="false"] { display: none; }
+/* The panel's width handle (D61): on its right edge; drag it, or arrow keys when focused. */
+.panel-resizer {
+  position: absolute; top: 0; bottom: 0; left: var(--panel-width); z-index: 1100;
+  width: 10px; transform: translateX(-50%); cursor: col-resize; touch-action: none;
+}
+.panel-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background 0.15s; }
+.panel-resizer:hover::after, .panel-resizer:focus-visible::after, .panel-resizer.is-dragging::after { background: var(--color-accent); }
+.panel-resizer:focus-visible { outline: none; }
+.panel[data-open="false"] ~ .panel-resizer { display: none; }
 /* The map keeps its column, so it fills the width when the panel is hidden (an empty `auto` column is 0 wide). */
 .map { grid-column: 2; grid-row: 1; min-width: 0; }
 
@@ -122,6 +131,7 @@ body {
 @media (max-width: 720px) {
   .app-header { padding: 0 var(--space-3); gap: var(--space-2); }
   .app-main { grid-template-columns: 1fr; }
+  .panel-resizer { display: none; }
   .map { grid-column: 1; grid-row: 1; }
   .panel {
     position: absolute;
@@ -563,5 +573,16 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .zone-label.is-front { letter-spacing: 0.08em; }
 .grid-bands, .grid-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .grid-parts { margin-left: 16px; border-left: 2px solid var(--color-border); padding-left: 8px; }
-.grid-band .row input[type="number"] { width: 7.5em; }
-.grid-band .row input:not([type]) , .grid-band .row input[name$="-name"] { flex: 1; min-width: 0; }
+
+/* The zone grid panel, compact (D61): a line per zone or lane, collapsible groups. */
+.grid-group > summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; padding: 2px 0; }
+.grid-group[open] > summary { margin-bottom: var(--space-2); }
+.band-line { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em auto 3.2em; gap: 6px; align-items: center; }
+.band-line input { min-width: 0; }
+.band-actions { padding-inline: 4px; text-align: center; width: 3.2em; flex: none; }
+.cell-arrange { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.inline-field { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }
+.inline-field input { width: 4.5em; }
+[data-cell-units] .list-row .actions { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+[data-cell-units] .list-row { align-items: center; }
+.grid-band.is-part .band-line input[name$="-name"] { font-size: 0.875rem; }

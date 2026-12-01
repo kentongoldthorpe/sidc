@@ -5,6 +5,7 @@
 import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
 import { equipmentText, readEquipmentText, rollUp, orbatTree } from '../../../domain/equipment.js';
+import { taskOrganisation } from '../../../domain/task-org.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
 import { readOrbatFile, importPlan, importOrbats } from '../../files/orbat-import.js';
 
@@ -68,9 +69,23 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     const placedNames = new Set((coa?.symbols ?? []).map((s) => s.label.trim().toLowerCase()).filter(Boolean));
     const isPlaced = (u) => u.label && placedNames.has(u.label.trim().toLowerCase());
     const placed = o.units.filter(isPlaced).length;
+    // The tracker (D60): each unit placed, inside a placed unit above it, or missing; placed units' state.
+    const onCoa = coa && !coa.layer ? taskOrganisation(coa.symbols, [o]) : null;
+    const rowOf = new Map((onCoa?.accounting[0]?.rows ?? []).map((r) => [r.label, r]));
+    const stateOf = new Map(coa && onCoa ? coa.symbols.filter((s) => onCoa.units.has(s.id)).map((s) => [s.label.trim().toLowerCase(), onCoa.units.get(s.id)]) : []);
+    const missing = o.units.filter((u) => rowOf.get(u.label)?.status === 'missing' || (!onCoa?.accounting.length && !isPlaced(u)));
+    const inside = o.units.filter((u) => rowOf.get(u.label)?.status === 'inside').length;
     placedLine.textContent = coa && !coa.layer
-      ? `${placed} of ${o.units.length} placed in ${coa.name}${placed < o.units.length ? `; not yet: ${o.units.filter((u) => !isPlaced(u)).map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${o.units.length - placed > 8 ? ', …' : ''}` : '.'}`
+      ? `In ${coa.name}: ${placed} placed, ${inside} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.`
       : 'Select a COA to place these units in it.';
+    const statusText = (u) => {
+      if (!onCoa) return '';
+      const r = rowOf.get(u.label);
+      if (r?.status === 'inside') return `in ${r.inside}`;
+      if (r?.status === 'missing' || !r) return '✗ missing';
+      const t = stateOf.get(u.label.trim().toLowerCase());
+      return `✓ placed${t?.state === 'hq' ? ' (HQ only)' : ''}${t?.amplifier ? ` ${t.amplifier}` : ''}`;
+    };
     // Each unit's equipment: its own, and with every unit under it (D55; the master view: nothing placed).
     const totals = rollUp(o.units);
     const under = orbatTree(o.units).children;
@@ -84,7 +99,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       el('div', { class: 'list-row' },
         thumb(u.sidc),
         el('span', { class: 'unit-label', text: `${u.label || '(no name)'}${u.hvt ? ' · HVT' : ''}` }),
-        el('span', { class: 'system-meta', text: [u.modifiers.higherFormation, u.modifiers.quantity ? `×${u.modifiers.quantity}` : '', isPlaced(u) ? '✓ placed' : ''].filter(Boolean).join(' · ') }),
+        el('span', { class: 'system-meta', dataset: { orbatTrack: rowOf.get(u.label)?.status ?? '' }, text: [u.modifiers.higherFormation, u.modifiers.quantity ? `×${u.modifiers.quantity}` : '', statusText(u)].filter(Boolean).join(' · ') }),
         el('span', { class: 'actions' },
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Place ${u.label} on the map` }, dataset: { placeUnit: '' }, text: 'Place', on: { click: () => place(u) } }),
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),

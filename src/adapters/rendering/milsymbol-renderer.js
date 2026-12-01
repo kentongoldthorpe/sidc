@@ -14,6 +14,7 @@ const OPTION_NAMES = Object.freeze({
   dtg: 'dtg',
   quantity: 'quantity',
   direction: 'direction',
+  reinforcedReduced: 'reinforcedReduced',
 });
 
 /** Turns milsymbol's isValid(true) report into readable warnings. */

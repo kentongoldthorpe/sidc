@@ -167,6 +167,10 @@
               "description": "its order in the cell"
             }
           }
+        },
+        "modifiers": {
+          "type": "object",
+          "description": "As a unit's modifiers (higherFormation, additionalInformation, \u2026): the higher formation says which unit it is attached to (D60)."
         }
       }
     },

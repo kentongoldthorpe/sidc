@@ -11,7 +11,7 @@ import { unitFromTemplate } from '../../../domain/unit-template.js';
 import { equipmentText, readEquipmentText } from '../../../domain/equipment.js';
 
 const TEXT_MODIFIERS = Object.freeze([
-  ['higherFormation', 'Higher formation'], ['additionalInformation', 'Additional information'],
+  ['higherFormation', 'Higher formation (another unit here: attached to it, D60)'], ['additionalInformation', 'Additional information'],
   ['staffComments', 'Staff comments'], ['dtg', 'Date-time group'], ['quantity', 'Quantity'],
 ]);
 const PREVIEW_DELAY_MS = 150;
@@ -463,9 +463,14 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     if (form !== shown) return;
     const u = r.ok ? r.value.units.find((x) => x.symbolId === shown.symbolId) : null;
     const under = u?.includes ?? [];
-    shown.strengthNote.textContent = under.length
-      ? `With the ${under.length} unit${under.length === 1 ? '' : 's'} under it not on this COA (${under.slice(0, 6).join(', ')}${under.length > 6 ? ', …' : ''}): ${equipmentText(u.total) || 'no equipment listed'}.`
-      : u?.orbat ? `Every unit under it in ${u.orbat} is on this COA (or it has none): its own equipment only.` : '';
+    const list = (xs) => `${xs.slice(0, 6).join(', ')}${xs.length > 6 ? ', …' : ''}`;
+    // Its task organisation (D60): what it stands for on this COA.
+    const org = !u ? '' : u.state === 'hq' ? `Shown as its headquarters: every unit under it is on this COA (${list(u.detached)}). `
+      : u.state === 'reduced' ? `Shown ${u.amplifier}: ${list(u.detached)} ${u.detached.length === 1 ? 'is' : 'are'} on this COA on ${u.detached.length === 1 ? 'its' : 'their'} own. ` : '';
+    const gained = u?.attached?.length ? `${list(u.attached)} ${u.attached.length === 1 ? 'is' : 'are'} attached to it (${u.amplifier}). ` : '';
+    shown.strengthNote.textContent = org + gained + (under.length
+      ? `With the ${under.length} unit${under.length === 1 ? '' : 's'} under it not on this COA (${list(under)}): ${equipmentText(u.total) || 'no equipment listed'}.`
+      : u?.orbat ? `Every unit under it in ${u.orbat} is on this COA (or it has none): its own equipment only.` : '');
   }
 
   function readForm() {

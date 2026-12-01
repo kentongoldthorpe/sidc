@@ -3,6 +3,7 @@
 import { defineMessage, checkId, checkRevision, validationFailed } from '../message-definition.js';
 import { createOrbat, updateOrbat, readOrbat } from '../../domain/orbat.js';
 import { coaStrength } from '../../domain/equipment.js';
+import { taskOrganisation } from '../../domain/task-org.js';
 import { ok, err } from '../../shared/result.js';
 import { ErrorCode } from '../../shared/errors.js';
 
@@ -91,7 +92,7 @@ export const getOrbatMessage = defineMessage({
 });
 
 /**
- * orbat.strength { coaId } → ok({ coaId, units: [{ symbolId, label, own, total, includes, orbat }] }) (D55):
+ * orbat.strength { coaId } → ok({ coaId, units: [{ symbolId, label, own, total, includes, orbat, state, amplifier, detached, attached }], accounting }) (D55, D60):
  * each unit on the COA with its own equipment and its total with the units under it (in its order
  * of battle, by higherFormation) that are not on the COA themselves.
  */
@@ -105,7 +106,13 @@ export const orbatStrengthMessage = defineMessage({
     const orbats = await listOrbats(documentRepository);
     if (!orbats.ok) return orbats;
     const strength = coaStrength(coa.value, orbats.value);
-    return ok({ coaId, units: coa.value.symbols.map((s) => ({ symbolId: s.id, label: s.label, ...strength.get(s.id) })) });
+    const org = taskOrganisation(coa.value.symbols, orbats.value); // D60
+    const none = { state: 'whole', amplifier: '', detached: [], attached: [], parent: null };
+    return ok({
+      coaId,
+      units: coa.value.symbols.map((s) => { const t = org.units.get(s.id) ?? none; return { symbolId: s.id, label: s.label, ...strength.get(s.id), state: t.state, amplifier: t.amplifier, detached: t.detached, attached: t.attached }; }),
+      accounting: org.accounting,
+    });
   },
 });
 

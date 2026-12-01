@@ -191,6 +191,19 @@
           "pattern": "^\\s*[0-9]{0,9}\\s*$",
           "description": "Up to 9 digits, as text."
         },
+        "reinforcedReduced": {
+          "type": "string",
+          "enum": [
+            "",
+            "(+)",
+            "(-)",
+            "(\u00b1)",
+            "+",
+            "-",
+            "\u00b1"
+          ],
+          "description": "Reinforced (+), reduced (-) or both (\u00b1), 2525 field F. Usually left out: the app works it out on each COA from what is placed (D60)."
+        },
         "direction": {
           "type": "number",
           "minimum": 0,

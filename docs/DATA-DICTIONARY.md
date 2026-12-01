@@ -120,6 +120,7 @@ fields: `weapon1_name` …), KML/KMZ, a CoT marker in a TAK package, an NVG poin
 | `staffComments` | text | ≤ 50 |
 | `dtg` | text | ≤ 50, shown as written |
 | `quantity` | text | up to 9 digits |
+| `reinforcedReduced` | text | `(+)`, `(-)` or `(±)`: reinforced, reduced, both (2525 field F). Usually not stored: worked out on each COA from what is placed (D60) |
 | `direction` | degrees | direction of movement, 0 to <360 |
 
 ### Weapon
@@ -208,6 +209,7 @@ is a COA and goes out as one.
 | `hvt` | boolean | |
 | `details` | object | as for a unit |
 | `end` | `{ x, y }` | in a COA's play: where the unit moves to (D26) |
+| `modifiers` | object | as a unit's (Modifiers above); its `higherFormation` says which unit it is under, so a unit can be attached elsewhere (D60) |
 | `cell` | `{ zone, lane, slot }` | in a zone grid's cell (D59): leaf zone and lane ids, its order in the cell; `x`, `y` and `facing` then come from the grid |
 
 ### Zone grid

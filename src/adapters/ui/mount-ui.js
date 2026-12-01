@@ -24,6 +24,8 @@ import { mountTemplateCanvas } from './views/template-canvas.js';
 import { mountThreatModelsView } from './views/threat-models-view.js';
 import { mountTemplateEditorView } from './views/template-editor-view.js';
 import { mountZoneGridView } from './views/zone-grid-view.js';
+import { createOrbatList } from './orbat-list.js';
+import { mountPanelResizer } from './panel-resizer.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
 import { mountThreatCoasView } from './views/threat-coas-view.js';
@@ -150,8 +152,10 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const unitSelection = createSelection();
   const playSelection = createSelection('formation'); // the formation, or one threat COA's play
   const cellSelection = createSelection(); // the zone grid cell shown (D59)
+  const orbatList = createOrbatList(client); // for drawing units as task-organised (D60)
+  cleanups.push(() => orbatList.destroy());
   const threatStore = createThreatModelStore({ client, modelSelection, playSelection });
-  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings, cellSelection });
+  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings, cellSelection, orbatList });
   const modelsView = mountThreatModelsView({ client, root: root.querySelector('[data-region="threat-models"]'), modelSelection, store: threatStore, saveFile });
   // Place on map (T-5): the play is previewed on the main map; placing it creates and selects a SITTEMP COA.
   const placement = mountPlacementPreview({
@@ -192,7 +196,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
-    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid }),
+    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
     mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper }),
     mountDrawTool({ L, map, drawer, snapper }),
@@ -248,9 +252,17 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     uiPrefs.set('workspace', name);
     if (name !== 'map') { picker.cancel(); drawer.cancel(); placement.cancel(); }
     if (name !== 'threat') { canvas.picker.cancel(); canvas.drawer.cancel(); }
+    resizer?.restore();
     if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
+  // The panel's width, by drag or arrow keys, per workspace (D61); the maps follow it.
+  let resizeFrame = 0;
+  const resizer = mountPanelResizer({
+    main: root.querySelector('.app-main'), panel, prefs: uiPrefs, workspace: () => root.dataset.workspace ?? 'map',
+    onResize: () => { win.cancelAnimationFrame(resizeFrame); resizeFrame = win.requestAnimationFrame(() => { map.invalidateSize(); canvas.map.invalidateSize(); }); },
+  });
+  cleanups.push(() => resizer.destroy());
   setWorkspace(['threat', 'weather'].includes(uiPrefs.get('workspace', 'map')) ? uiPrefs.get('workspace', 'map') : 'map');
 
   return {

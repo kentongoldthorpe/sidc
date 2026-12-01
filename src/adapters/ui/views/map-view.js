@@ -1,5 +1,6 @@
 // Map view (driving adapter): base layers, the selected COA's units as milsymbol markers, and
 // drag-to-move. Talks to the app only through the app client; redraws from coa.* / symbol.* events.
+import { coaAsShown } from '../../../domain/task-org.js';
 import { createGridLayer } from './grid-layer.js';
 import { createMgrsLayer } from './mgrs-layer.js';
 import { describeError } from './dom.js';
@@ -25,7 +26,7 @@ const cssVar = (name, fallback) => getComputedStyle(document.documentElement).ge
  *   mgrsGrid: the MGRS overlay (G-1), switched on and off here and remembered (shared with the snapper).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L) }) {
+export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null }) {
   let destroyed = false;
   let showSeq = 0;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -162,6 +163,8 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (switched) fitPending = true;
     if (error) say(describeError(error));
     if (coa === null) { units.clearLayers(); markers.clear(); return; }
+    // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
+    coa = orbatList ? coaAsShown(coa, orbatList.get()) : coa;
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
     if (destroyed || seq !== showSeq) return;
     syncMarkers(coa, icons);
@@ -214,6 +217,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   // ---- wiring ----
   const unsubscribes = [
     store.subscribe(apply),
+    ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];

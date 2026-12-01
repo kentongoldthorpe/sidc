@@ -13,7 +13,7 @@ import { isObject } from '../shared/values.js';
 import { ok, err } from '../shared/result.js';
 import { ErrorCode } from '../shared/errors.js';
 import { parseSidc } from './sidc.js';
-import { jsonEqual, LABEL_MAX } from './map-symbol.js';
+import { jsonEqual, LABEL_MAX, parseSymbolFields } from './map-symbol.js';
 import { GRAPHIC_KINDS, SIDES, GRAPHIC_LABEL_MAX, ANNOTATION_MAX, MAX_POINTS, MAX_RADIUS, shapeOf } from './graphic.js';
 import { NAME_MAX } from './coa.js';
 import { parseWeapons, parseDetails, shapeWeapon, MAX_UNIT_WEAPONS } from './weapon.js';
@@ -25,7 +25,7 @@ export const MAX_TEMPLATE_UNITS = 500;
 export const MAX_TEMPLATE_GRAPHICS = 500;
 export const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
-export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell']);
+export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell', 'modifiers']);
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
 const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
 const MAX_POINTS_OF = Object.freeze({ point: 1 });
@@ -112,12 +112,16 @@ export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById 
     if (end?.problems) problems.push(...end.problems);
     const cell = u.cell === undefined ? null : parseCell(u.cell, grid?.value ?? null, `${at}.cell`);
     if (cell?.problems.length) problems.push(...cell.problems);
+    // Its modifiers, as a unit's: the higher formation says who it is attached to (D60).
+    const mods = u.modifiers === undefined ? null : parseSymbolFields({ modifiers: u.modifiers });
+    if (mods?.problems.length) problems.push(...mods.problems.map((p) => ({ ...p, field: `${at}.${p.field}` })));
     if (problems.length > before) return null;
     return {
       id, sidc: sidc.value, label: (u.label ?? '').trim(), x: u.x, y: u.y, facing, weapons: [...weapons.value, ...fromSystems].slice(0, MAX_UNIT_WEAPONS), hvt: u.hvt ?? false,
       ...(Object.keys(details.value).length ? { details: details.value } : {}),
       ...(end ? { end: end.value } : {}),
       ...(cell ? { cell: cell.value } : {}),
+      ...(mods && Object.keys(mods.value.modifiers).length ? { modifiers: mods.value.modifiers } : {}),
     };
   });
 

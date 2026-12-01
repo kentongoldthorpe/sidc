@@ -283,3 +283,23 @@ describe('test helpers', () => {
     assert.equal(await waitFor(async () => 'yes'), 'yes');
   });
 });
+
+describe('the panel width (D61)', () => {
+  it('is set with the handle’s arrow keys, remembered per workspace (the threat workspace starts wider)', async () => {
+    const prefs = createMemoryPrefs();
+    const root = await mount({ prefs });
+    const handle = root.querySelector('[data-panel-resizer]');
+    assert.equal(handle.getAttribute('role'), 'separator');
+    assert.equal(Math.round(panel(root).getBoundingClientRect().width), 340);
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    assert.equal(Math.round(panel(root).getBoundingClientRect().width), 372);
+    assert.equal(prefs.get('panelWidth.map'), 372);
+    ui.setWorkspace('threat');
+    assert.equal(Math.round(panel(root).getBoundingClientRect().width), 440, 'the threat workspace’s own width');
+    ui.setWorkspace('map');
+    assert.equal(Math.round(panel(root).getBoundingClientRect().width), 372, 'and the map’s comes back');
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    assert.equal(Math.round(panel(root).getBoundingClientRect().width), 340, 'Home: back to the default');
+  });
+});

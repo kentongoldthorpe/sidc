@@ -1,6 +1,7 @@
 // Overlay at map scale (Epic 6 E6-4): print the selected COA at 1:25 000, 1:50 000 or 1:100 000, in
 // its UTM grid with 1 km registration crosses, to lay over the paper map and the original acetate.
 // Layout: export/overlay.js; docs/OVERLAYS.md.
+import { coaAsShown } from '../../../domain/task-org.js';
 import { el, describeError } from './dom.js';
 import { withLayers } from '../layers-store.js';
 import { overlayHtml, overlaySheets, OVERLAY_SCALES, OVERLAY_PAPERS } from '../../export/overlay.js';
@@ -52,13 +53,15 @@ export function mountOverlayView({ client, root, activeCoa, layers = null, prefs
   weapons.addEventListener('change', describeSheets);
 
   async function run(action) {
-    const coa = activeCoa.get();
-    if (!coa) { status.textContent = 'Select a COA first.'; return; }
+    const stored = activeCoa.get();
+    if (!stored) { status.textContent = 'Select a COA first.'; return; }
+    const orbats = await client.ask('orbat.list');
+    const coa = orbats.ok ? coaAsShown(stored, orbats.value) : stored; // as task-organised (D60)
     const header = await client.ask('export.header', { format: 'coa-builder/overlay', coaIds: [coa.id] });
     if (destroyed) return;
     if (!header.ok) { status.textContent = describeError(header.error); return; }
     const symbols = await Promise.all(coa.symbols.map(async (u) => {
-      const r = await client.ask('symbol.preview', { sidc: u.sidc, label: '', modifiers: {}, size: SYMBOL_PX });
+      const r = await client.ask('symbol.preview', { sidc: u.sidc, label: '', modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size: SYMBOL_PX });
       return r.ok ? r.value : null;
     }));
     if (destroyed) return;

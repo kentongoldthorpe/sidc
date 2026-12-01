@@ -26,6 +26,11 @@ const MODIFIER_RULES = Object.freeze({
   quantity: (field, value) => (typeof value === 'string' && /^\d{0,9}$/.test(value.trim())
     ? { value: value.trim() }
     : { problems: [{ field, reason: 'must be a string of up to 9 digits' }] }),
+  // Reinforced / reduced (2525 field F, D60): usually worked out from what is placed (task-org.js).
+  reinforcedReduced: (field, value) => {
+    const v = typeof value === 'string' ? ({ '+': '(+)', '-': '(-)', '±': '(±)', '+-': '(±)' })[value.trim()] ?? value.trim() : null;
+    return v !== null && ['', '(+)', '(-)', '(±)'].includes(v) ? { value: v } : { problems: [{ field, reason: 'must be (+), (-) or (±) (reinforced, reduced, both), or blank' }] };
+  },
   direction: (field, value) => (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value < 360
     ? { value }
     : { problems: [{ field, reason: 'must be a number of degrees from 0 to less than 360' }] }),

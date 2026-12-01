@@ -8,6 +8,7 @@ import {
   BAND_NAME_MAX, MAX_ARRANGE, MAX_BANDS, MAX_SIZE, MIN_SIZE, addBand, arrange, arrangementOf, assign, bandSize, cellUnits, cells, createGrid, joinBand, layout, leafName, leaves, moveBand, moveInCell, removeBand, renameBand, resizeBand, reverse, setFacing, splitBand, unassign, withGrid,
 } from '../../../domain/zone-grid.js';
 import { orbatTree } from '../../../domain/equipment.js';
+import { taskOrganisation } from '../../../domain/task-org.js';
 import { distanceText } from './template-canvas.js';
 
 const FACINGS = Object.freeze([[0, 'Up'], [90, 'Right'], [180, 'Down'], [270, 'Left']]);
@@ -55,26 +56,72 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
       el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { makeGrid: '' }, text: 'Make zone grid', on: { click: make } })));
   }
 
+  // Groups the person opened or closed stay so across redraws (D61).
+  const open = new Map([['zones', true], ['lanes', true], ['cell', true]]);
+  const group = (name, title, dataset, ...children) => {
+    const d = el('details', { class: 'group grid-group', dataset }, el('summary', { text: title }), ...children);
+    d.open = open.get(name) ?? true;
+    d.addEventListener('toggle', () => open.set(name, d.open));
+    return d;
+  };
+
+  /** One line per zone or lane: its name, its size, and an actions menu (D61). */
   function bandRows(t, axis) {
     const grid = t.grid;
+    const words = AXIS_WORDS[axis];
     const row = (band, { part = false, first, last } = {}) => {
-      const name = el('input', { attrs: { name: `${axis}-name`, value: band.name, maxlength: BAND_NAME_MAX, 'aria-label': `${AXIS_WORDS[axis].one} name` }, dataset: { band: band.id } });
+      const name = el('input', { attrs: { name: `${axis}-name`, value: band.name, maxlength: BAND_NAME_MAX, 'aria-label': `${words.one} name` }, dataset: { band: band.id } });
       name.addEventListener('change', () => change((x) => renameBand(x, axis, band.id, name.value.trim()), `Renamed to ${name.value.trim()}.`));
       const whole = !part && band.parts?.length;
-      const size = number(`${axis}-size`, bandSize(band), `${AXIS_WORDS[axis].one} size (m)`);
+      const size = number(`${axis}-size`, bandSize(band), `${band.name}: size in metres`);
+      if (whole) size.title = 'The parts together: resizing scales them';
       size.addEventListener('change', () => change((x) => resizeBand(x, axis, band.id, Number(size.value)), `${band.name}: ${distanceText(Number(size.value))}.`));
+      const actions = [
+        ['up', axis === 'zones' ? 'Move forward' : 'Move left', !first, () => change((x) => moveBand(x, axis, band.id, -1))],
+        ['down', axis === 'zones' ? 'Move back' : 'Move right', !last, () => change((x) => moveBand(x, axis, band.id, 1))],
+        ...(part ? [] : whole ? [['join', 'Join its parts', true, () => change((x) => joinBand(x, axis, band.id), `${band.name} is whole again.`)]]
+          : [['split', 'Split in 2', true, () => change((x) => splitBand(x, axis, band.id, 2, newId), `${band.name} split in 2.`)]]),
+        ['add', part ? 'Add a part after it' : `Add a ${words.one} after it`, true, () => change((x) => addBand(x, axis, { afterId: band.id }, newId))],
+        ['remove', 'Remove', part || grid[axis].length > 1, () => change((x) => removeBand(x, axis, band.id), `Removed ${band.name}; its units left the grid.`)],
+      ];
+      const menu = el('select', { class: 'band-actions', attrs: { name: `${axis}-actions`, 'aria-label': `Actions for ${band.name}` }, dataset: { bandActions: band.id } },
+        el('option', { attrs: { value: '', hidden: true }, text: '⋯' }),
+        ...actions.map(([value, text, enabled]) => el('option', { attrs: { value, ...(enabled ? {} : { disabled: true }) }, text })));
+      menu.addEventListener('change', () => { const a = actions.find(([v]) => v === menu.value); menu.value = ''; a?.[3](); });
       return el('li', { class: `grid-band${part ? ' is-part' : ''}`, dataset: { bandRow: band.id } },
-        el('div', { class: 'row' }, name, size, el('span', { class: 'hint', text: 'm' })),
-        el('div', { class: 'actions' },
-          button('↑', () => change((x) => moveBand(x, axis, band.id, -1)), { 'aria-label': `Move ${band.name} ${axis === 'zones' ? 'forward' : 'left'}`, ...(first ? { disabled: true } : {}) }),
-          button('↓', () => change((x) => moveBand(x, axis, band.id, 1)), { 'aria-label': `Move ${band.name} ${axis === 'zones' ? 'back' : 'right'}`, ...(last ? { disabled: true } : {}) }),
-          part ? null : whole ? button('Join parts', () => change((x) => joinBand(x, axis, band.id), `${band.name} is whole again.`)) : button('Split in 2', () => change((x) => splitBand(x, axis, band.id, 2, newId), `${band.name} split in 2.`)),
-          button(part ? 'Add part' : `Add ${AXIS_WORDS[axis].one}`, () => change((x) => addBand(x, axis, { afterId: band.id }, newId))),
-          button('Remove', () => change((x) => removeBand(x, axis, band.id), `Removed ${band.name}; its units left the grid.`), { class: 'link danger', ...(!part && grid[axis].length === 1 ? { disabled: true } : {}) })),
-        whole ? el('ul', { class: 'grid-parts' }, ...band.parts.map((p, i) => row(p, { part: true, first: i === 0, last: i === band.parts.length - 1 }))) : null);
+        el('div', { class: 'band-line' }, name, size, el('span', { class: 'hint', text: 'm' }), menu),
+        whole ? el('ul', { class: 'grid-parts' }, ...band.parts.map((p, k) => row(p, { part: true, first: k === 0, last: k === band.parts.length - 1 }))) : null);
     };
-    return el('fieldset', { class: 'group', dataset: { gridAxis: axis } }, el('legend', { text: AXIS_WORDS[axis].title }),
-      el('ul', { class: 'grid-bands' }, ...grid[axis].map((b, i) => row(b, { first: i === 0, last: i === grid[axis].length - 1 }))));
+    const total = grid[axis].reduce((n, b) => n + bandSize(b), 0);
+    return group(axis, `${words.title} · ${leaves(grid[axis]).length}, ${distanceText(total)}`, { gridAxis: axis },
+      el('ul', { class: 'grid-bands' }, ...grid[axis].map((b, k) => row(b, { first: k === 0, last: k === grid[axis].length - 1 }))));
+  }
+
+  /** A unit's other actions in a cell: take it out of the grid, or remove it. */
+  const unitMenu = (u) => {
+    const menu = el('select', { class: 'band-actions', attrs: { name: 'cell-unit-actions', 'aria-label': `Actions for ${u.label}` }, dataset: { unitActions: u.id } },
+      el('option', { attrs: { value: '', hidden: true }, text: '⋯' }),
+      el('option', { attrs: { value: 'out' }, text: 'Take out of the grid (move it freely)' }),
+      el('option', { attrs: { value: 'remove' }, text: 'Remove from the template' }));
+    menu.addEventListener('change', () => {
+      const v = menu.value; menu.value = '';
+      if (v === 'out') change((x) => unassign(x, u.id), `${u.label} is out of the grid: move it freely.`);
+      if (v === 'remove') change((x) => ({ ...x, units: x.units.filter((y) => y.id !== u.id) }), `Removed ${u.label}.`);
+    });
+    return menu;
+  };
+
+  const stateText = (o) => (!o ? '' : o.state === 'hq' ? ' · HQ only' : o.amplifier ? ` ${o.amplifier}` : '');
+
+  /** Every order-of-battle unit with a unit in the template: placed, inside a placed one, or missing (D60). */
+  function accounting(t) {
+    const { accounting: rows } = taskOrganisation(t.units, orbats);
+    if (!rows.length) return null;
+    return el('div', { class: 'stack', dataset: { gridAccounting: '' } }, ...rows.map((a) => {
+      const count = (s) => a.rows.filter((r) => r.status === s);
+      const missing = count('missing');
+      return el('p', { class: missing.length ? 'hint is-warning' : 'hint', text: `${a.orbat}: ${count('placed').length} placed, ${count('inside').length} inside a placed unit, ${missing.length} missing${missing.length ? ` (${missing.slice(0, 8).map((r) => r.label).join(', ')}${missing.length > 8 ? ', …' : ''})` : ''}.` });
+    }));
   }
 
   function renderCell(t) {
@@ -86,6 +133,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     pick.value = key;
     pick.addEventListener('change', () => cellSelection.set(pick.value));
     const inCell = cellUnits(t, cell.zone.id, cell.lane.id);
+    const org = taskOrganisation(t.units, orbats); // D60: (-), (+), HQ
     const shape = arrangementOf(grid, key, inCell.length, cell.width, cell.depth);
     const set = grid.cells?.[key]; // what was asked for; rows grow to fit more units
     const auto = el('input', { attrs: { type: 'checkbox', name: 'grid-auto', ...(shape.auto ? { checked: true } : {}) } });
@@ -96,12 +144,11 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     auto.addEventListener('change', setShape); rows.addEventListener('change', setShape); cols.addEventListener('change', setShape);
 
     const list = el('ol', { class: 'graphic-items', dataset: { cellUnits: '' } }, ...inCell.map((u, i) => el('li', { dataset: { cellUnit: u.id } },
-      el('div', { class: 'list-row' }, el('span', { class: 'unit-label', text: u.label || u.sidc }),
+      el('div', { class: 'list-row' }, el('span', { class: 'unit-label', text: `${u.label || u.sidc}${stateText(org.units.get(u.id))}` }),
         el('span', { class: 'actions' },
           button('↑', () => change((x) => moveInCell(x, u.id, -1)), { 'aria-label': `Earlier: ${u.label}`, ...(i === 0 ? { disabled: true } : {}) }),
           button('↓', () => change((x) => moveInCell(x, u.id, 1)), { 'aria-label': `Later: ${u.label}`, ...(i === inCell.length - 1 ? { disabled: true } : {}) }),
-          button('Take out', () => change((x) => unassign(x, u.id), `${u.label} is out of the grid: move it freely.`)),
-          button('Remove', () => change((x) => ({ ...x, units: x.units.filter((y) => y.id !== u.id) }), `Removed ${u.label}.`), { class: 'link danger' }))))));
+          unitMenu(u))))));
 
     // Add: from an order of battle (a unit, or with every unit under it), or a template unit not in a cell.
     const source = el('select', { attrs: { name: 'grid-orbat', 'aria-label': 'Order of battle' } }, ...orbats.map((o) => el('option', { attrs: { value: o.id }, text: o.name })));
@@ -124,16 +171,17 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
         const under = (x) => (tree.children.get(x.label.trim().toLowerCase()) ?? []).flatMap((c) => [c, ...under(c)]);
         picked = [u, ...under(u)];
       }
-      const added = picked.map((x, i) => ({ sidc: x.sidc, label: x.label, x: 0, y: 0, facing: 0, hvt: x.hvt === true, weapons: x.weapons ?? [], ...(x.details ? { details: x.details } : {}), cell: { zone: cell.zone.id, lane: cell.lane.id, slot: 10000 + i } }));
+      const added = picked.map((x, i) => ({ sidc: x.sidc, label: x.label, x: 0, y: 0, facing: 0, hvt: x.hvt === true, weapons: x.weapons ?? [], ...(x.details ? { details: x.details } : {}), ...(x.modifiers && Object.keys(x.modifiers).length ? { modifiers: x.modifiers } : {}), cell: { zone: cell.zone.id, lane: cell.lane.id, slot: 10000 + i } }));
       change((x) => ({ ...x, units: [...x.units, ...added] }), `Added ${picked.length === 1 ? u.label : `${picked.length} units`} to ${leafName(cell.zone)} · ${leafName(cell.lane)}.`);
     };
     const loose = t.units.filter((u) => !u.cell);
     const loosePick = el('select', { attrs: { name: 'grid-loose', 'aria-label': 'Template unit not in a cell' } }, ...loose.map((u) => el('option', { attrs: { value: u.id }, text: u.label || u.sidc })));
 
-    return el('fieldset', { class: 'group', dataset: { gridCell: key } }, el('legend', { text: 'Cell' }),
+    return group('cell', `Cell · ${leafName(cell.zone)} · ${leafName(cell.lane)}`, { gridCell: key },
       field('Cell (or click one on the canvas)', pick),
       el('p', { class: 'hint', dataset: { cellShape: '' }, text: `${distanceText(cell.width)} wide × ${distanceText(cell.depth)} deep · ${inCell.length} unit${inCell.length === 1 ? '' : 's'}${inCell.length ? `, laid out ${shape.rows} × ${shape.cols}` : ''}${set && shape.rows > set.rows ? ' (more rows to fit them all)' : ''}` }),
-      el('div', { class: 'position' }, el('label', { class: 'check' }, auto, el('span', { text: 'Arrange to fit' })), field('Rows', rows), field('Columns', cols)),
+      el('div', { class: 'cell-arrange' }, el('label', { class: 'check' }, auto, el('span', { text: 'Arrange to fit' })),
+        el('label', { class: 'inline-field' }, el('span', { text: 'Rows' }), rows), el('label', { class: 'inline-field' }, el('span', { text: 'Columns' }), cols)),
       list,
       orbats.length
         ? el('div', { class: 'stack' }, el('div', { class: 'position' }, field('From order of battle', source), field('Unit', unitPick)),
@@ -166,6 +214,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
       el('div', { class: 'actions' },
         button('Turn 90°', () => change((x) => setFacing(x, x.grid.facing + 90))),
         button('Reverse front and rear', () => change((x) => reverse(x), 'Front and rear reversed.'))),
+      accounting(t),
       bandRows(t, 'zones'), bandRows(t, 'lanes'),
       renderCell(t),
       el('div', { class: 'actions' }, button('Remove zone grid', () => { if (root.ownerDocument.defaultView.confirm('Remove the zone grid? Its units stay where they are.')) change((x) => withGrid(x, () => null), 'Zone grid removed; the units stay where they are.'); }, { class: 'link danger' })));

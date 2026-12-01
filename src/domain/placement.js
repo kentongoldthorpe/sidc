@@ -48,7 +48,7 @@ export function placePlay(model, { play, anchor, bearing, positions }) {
 
   // Each unit takes its weapons, HVT tag and details with it (D28); its facing becomes a true bearing.
   const symbols = template.units.map((u) => ({
-    sidc: u.sidc, position: toMap(at(u)), label: u.label, modifiers: {},
+    sidc: u.sidc, position: toMap(at(u)), label: u.label, modifiers: u.modifiers ?? {},
     facing: norm(bearing + (u.facing ?? 0)), hvt: u.hvt ?? false, weapons: u.weapons ?? [], details: u.details ?? {},
     link: { key: `unit:${u.id}` }, // stays linked to the play (D30)
   }));

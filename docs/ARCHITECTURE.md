@@ -406,7 +406,7 @@ COAs with `coa.get` and writes the file itself, for PNG slides (`src/adapters/ex
 | `orbat.delete` | command | 1 | ✅ | `{ orbatId, expectedRevision }` | `{ orbatId }` | `NOT_FOUND`, `CONFLICT`, `STORAGE_*` | `orbat.deleted` |
 | `orbat.list` | query | 1 | ✅ | `{}` | `Orbat[]` by name | `STORAGE_*` | — |
 | `orbat.get` | query | 1 | ✅ | `{ orbatId }` | `Orbat` | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
-| `orbat.strength` | query | 1 | ✅ | `{ coaId }` | `{ coaId, units: [{ symbolId, label, own, total, includes, orbat }] }`: each unit's own equipment and its total with the units under it not on the COA (D55) | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
+| `orbat.strength` | query | 1 | ✅ | `{ coaId }` | `{ coaId, units: [{ symbolId, label, own, total, includes, orbat, state, amplifier, detached, attached }], accounting: [{ orbat, rows: [{ label, status, inside }] }] }`: each unit's own equipment and its total with the units under it not on the COA (D55); its task-organisation state (whole, reduced, hq), amplifier ((-), (+), (±)), the units placed apart from it and attached to it; every order-of-battle unit placed, inside a placed unit, or missing (D60) | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
 | `unit-template.export` | query | 1 | ✅ | `{}` | `{ format: "coa-builder/unit-templates", version: 1, templates: [...] }` without ids, ready for `unit-template.import` | `STORAGE_*` |
 | `weather.list` | query | 1 | ✅ | `{}` | `[{ id, name, area, revision, periodCount, firstDate, lastDate }]` by name | `STORAGE_*` |
 | `weather.get` | query | 1 | ✅ | `{ forecastId }` | `Forecast` | `NOT_FOUND { forecastId }` |

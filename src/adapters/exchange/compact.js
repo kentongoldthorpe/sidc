@@ -48,6 +48,8 @@ export const KEYS = Object.freeze([
   'role', 'maxRange', 'minRange', 'arc', 'strength', 'equipment', 'reference', 'notes', 'count',
   // lines
   'side', 'color', 'annotation', 'points', 'radius', 'minRadius', 'bearing', 'from', 'to', 'key',
+  // D60
+  'reinforcedReduced',
 ]);
 const INDEX = new Map(KEYS.map((k, i) => [k, i]));
 
