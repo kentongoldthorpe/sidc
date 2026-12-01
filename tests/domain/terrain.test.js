@@ -54,3 +54,13 @@ describe('areas', () => {
     assert.ok(stats.share[0] > 0.8 && stats.block === 150);
   });
 });
+
+describe('the legend for drafted terrain', () => {
+  it('is asked for by the areas in the drafted colours with no label of their own, and only the classes present', async () => {
+    const { terrainLegend, draftedLevel, TERRAIN_COLORS } = await import('../../src/domain/terrain.js');
+    const area = (color, label = '') => ({ kind: 'area', color, label, points: [] });
+    assert.deepEqual([area(TERRAIN_COLORS[1]), area(TERRAIN_COLORS[2].toUpperCase()), area(TERRAIN_COLORS[1], 'WADI'), area('#123456'), area(TERRAIN_COLORS[2], 'SR'), { kind: 'objective', color: TERRAIN_COLORS[1] }].map(draftedLevel), [1, 2, 0, 0, 2, 0]);
+    assert.deepEqual(terrainLegend([area(TERRAIN_COLORS[2])]).map((t) => t.text), ['Severely restricted terrain']);
+    assert.deepEqual(terrainLegend([{ kind: 'phaseLine', points: [] }]), []);
+  });
+});

@@ -152,6 +152,18 @@ describe('legend', () => {
     assert.ok(index('legend-area') > s.items.findLastIndex((i) => i.role === 'unit'), 'drawn above the units');
   });
 
+  it('has a row for each class of drafted terrain on the slide, and none without it (D71)', () => {
+    const tri = [{ lat: 34.1, lng: -117.3 }, { lat: 34.12, lng: -117.3 }, { lat: 34.12, lng: -117.28 }];
+    const plain = slide();
+    assert.equal(byRole(plain, 'legend-terrain').length, 0);
+    const s = slide({ coa: { ...COA, graphics: [...COA.graphics, { id: 'm1', kind: 'area', side: 'neutral', label: '', color: '#2e7d32', points: tri }, { id: 'm2', kind: 'area', side: 'neutral', label: '', color: '#8a4b08', points: tri }] } });
+    assert.deepEqual(byRole(s, 'legend-terrain').map((i) => i.stroke), ['#2e7d32', '#8a4b08']);
+    assert.deepEqual(byRole(s, 'legend-label').slice(-2).map((i) => i.text), ['Restricted terrain', 'Severely restricted terrain']);
+    const area = one(s, 'legend-area');
+    for (const i of byRole(s, 'legend-terrain')) assert.ok(i.y >= area.y && i.y + i.h <= area.y + area.h, 'inside the legend');
+    assert.ok(area.h > one(plain, 'legend-area').h);
+  });
+
   it('moves to the corner that hides the fewest units (top-right when it is free)', () => {
     const legendOf = (coa) => one(slide({ coa }), 'legend-area');
     const mapOf = (coa) => one(slide({ coa }), 'map-area');

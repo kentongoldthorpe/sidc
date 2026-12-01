@@ -80,6 +80,11 @@ describe('overlayHtml', () => {
     assert.match(html, /<svg width="104mm" height="9mm"/);
     assert.match(html, /Overlay: COA 1 &lt;N&gt;/);
     assert.doesNotMatch(html, /<script/);
+    // Drafted terrain has no labels: the sheet carries the key to its colours (D71).
+    assert.doesNotMatch(html, /class="key"/);
+    const tri = [{ lat: 38.89, lng: -77.03 }, { lat: 38.9, lng: -77.03 }, { lat: 38.9, lng: -77.02 }];
+    const withTerrain = overlayHtml({ coa: { ...COA, graphics: [...COA.graphics, { id: 'm', kind: 'area', side: 'neutral', label: '', color: '#8a4b08', points: tri }] }, symbols: [SYM, SYM], header: HEADER });
+    assert.match(withTerrain, /<div class="key"><span><i style="background:#8a4b0833;border-color:#8a4b08"><\/i>Severely restricted terrain<\/span><\/div>/);
     assert.match(overlayHtml({ coa: COA, symbols: [], scale: 25000, paper: 'a4', orientation: 'portrait', header: HEADER }), /@page \{ size: A4 portrait/);
   });
 });

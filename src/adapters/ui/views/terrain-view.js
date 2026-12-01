@@ -5,15 +5,13 @@
 // elevation is held while the app is open; the layer is what is kept.
 import { el, describeError } from './dom.js';
 import { readGeoTiff, GeoTiffError } from '../../files/geotiff.js';
-import { slopePercent, classify, mcooAreas, SLOPE_CLASSES } from '../../../domain/terrain.js';
+import { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, draftedLevel } from '../../../domain/terrain.js';
 
 export const MCOO_LAYER = 'MCOO';
-/** Drafted areas carry no label: their colour says what they are, with the legend on the map. */
-export const MCOO_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+/** Drafted areas carry no label: their colour says what they are, with the legend (domain/terrain.js). */
+export const MCOO_COLORS = TERRAIN_COLORS;
 const CLASS_WORDS = Object.freeze({ 1: 'Restricted', 2: 'Severely restricted' });
-const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
-/** An area this section drafted (so drafting again replaces it): one of its colours, and no label of your own. */
-export const isDrafted = (g) => g.kind === 'area' && Object.values(MCOO_COLORS).includes((g.color ?? '').toLowerCase()) && (!g.label || EARLIER_LABELS.has(g.label));
+export const isDrafted = (g) => draftedLevel(g) > 0;
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
 export function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {

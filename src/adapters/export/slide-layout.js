@@ -14,6 +14,7 @@ import { textColorOn, withAlpha } from './colors.js';
 import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
+import { terrainLegend } from '../../domain/terrain.js';
 
 const HVT_COLOR = '#c8102e';
 import { wrapLng } from '../../shared/values.js';
@@ -243,7 +244,8 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const legendW = Math.round(W * 0.2);
   const maxRows = Math.max(1, Math.floor((map.h * 0.7 - head - inset) / rowH));
   const shown = coa.symbols.length > maxRows ? maxRows - 1 : coa.symbols.length;
-  const rows = shown + (shown < coa.symbols.length ? 1 : 0);
+  const terrain = terrainLegend(coa.graphics); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
+  const rows = shown + (shown < coa.symbols.length ? 1 : 0) + terrain.length;
   const legendH = head + rows * rowH + inset / 2;
   // Use the corner that hides the fewest units (top-right preferred when it is free).
   const right = map.x + map.w - legendW - inset;
@@ -267,6 +269,12 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   if (shown < coa.symbols.length) {
     items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${coa.symbols.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
   }
+
+  terrain.forEach((t, i) => {
+    const y = legend.y + head + (rows - terrain.length + i) * rowH;
+    items.push({ kind: 'rect', role: 'legend-terrain', x: legend.x + inset + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${t.color}99`, stroke: t.color });
+    items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
+  });
 
   return { width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items };
 }

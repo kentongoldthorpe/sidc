@@ -11,6 +11,7 @@ import { toUtmInZone, fromUtm, toMgrs, zoneOf } from '../../domain/mgrs.js';
 import { sectorOutlineGeo } from '../../domain/geodesy.js';
 import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { coverageGraphics } from '../../domain/weapon.js';
+import { terrainLegend } from '../../domain/terrain.js';
 
 export const OVERLAY_SCALES = Object.freeze([25000, 50000, 100000]);
 export const OVERLAY_PAPERS = Object.freeze({ letter: { name: 'Letter', w: 279.4, h: 215.9 }, a4: { name: 'A4', w: 297, h: 210 } });
@@ -180,6 +181,7 @@ export function overlayHtml({ coa, symbols = [], scale = 50000, paper = 'letter'
 <div class="info"><span>Scale <b>${scaleText}</b></span><span>Grid: UTM zone ${zone}${hemisphere}, WGS 84; crosses every 1 km</span><span>Version: ${fingerprint ? `<b class="fp">${esc(fingerprint)}</b>` : '–'}</span><span>Project: ${esc(header.project)}</span><span>Printed: ${esc(header.dtg)}</span></div>
 ${sheetSvg({ coa, symbols, sheet, layout, scale, weapons })}
 <div class="check"><svg width="104mm" height="9mm" viewBox="0 0 104 9" xmlns="http://www.w3.org/2000/svg"><path d="M2 2v5M2 4.5h100M102 2v5${Array.from({ length: 9 }, (_, j) => `M${12 + j * 10} 3.2v2.6`).join('')}" stroke="#000" stroke-width="0.3" fill="none"/><text x="2" y="9" font-size="2.2">0</text><text x="102" y="9" font-size="2.2" text-anchor="end">${kmPer100} km</text></svg>
+${terrainLegend(coa.graphics).length ? `<div class="key">${terrainLegend(coa.graphics).map((t) => `<span><i style="background:${t.color}33;border-color:${t.color}"></i>${esc(t.text)}</span>`).join('')}</div>` : ''}
 <p><b>Print at Actual size (100 %).</b> This bar must measure exactly 100 mm (${kmPer100} km at ${scaleText}); if it does not, the overlay will not fit the map. Lay the crosses on the map's 1 km grid lines.</p></div>
 <div class="banner bottom">${esc(header.classification)}</div>
 </section>`);
@@ -213,6 +215,8 @@ svg.map .dot { fill: #111; }
 .check { display: flex; align-items: center; gap: 4mm; flex: none; }
 .check svg { flex: none; } /* never shrunk: the check is only a check at its true 104 mm */
 .check p { margin: 0; font-size: 8pt; }
+.key { flex: none; display: flex; flex-direction: column; gap: .6mm; font-size: 8pt; white-space: nowrap; }
+.key i { display: inline-block; width: 3.2mm; height: 3.2mm; border: .35mm solid; margin-right: 1.2mm; vertical-align: -0.6mm; }
 @media screen { body { background: #ccc; padding: 8mm; } .page { background: #fff; padding: ${MARGIN}mm; box-sizing: content-box; margin: 0 auto 8mm; box-shadow: 0 1mm 4mm rgba(0,0,0,.3); } }
 </style></head>
 <body>

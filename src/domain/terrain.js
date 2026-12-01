@@ -62,6 +62,22 @@ export function coarsen(classes, cols, rows, factor, share = 0.5) {
   return { classes: out, cols: C, rows: R };
 }
 
+/** The colours of the drafted areas: what says which class an area is (they carry no label). */
+export const TERRAIN_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+export const TERRAIN_WORDS = Object.freeze({ 1: 'Restricted terrain', 2: 'Severely restricted terrain' });
+const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
+/** The class (1 or 2) of an area the app drafted: one of its colours, and no label of your own; else 0. */
+export function draftedLevel(g) {
+  if (g.kind !== 'area' || (g.label && !EARLIER_LABELS.has(g.label))) return 0;
+  const color = (g.color ?? '').toLowerCase();
+  return color === TERRAIN_COLORS[1] ? 1 : color === TERRAIN_COLORS[2] ? 2 : 0;
+}
+/** The legend entries a map, slide or overlay needs for these graphics: [{ level, color, text }], none without drafted terrain. */
+export function terrainLegend(graphics = []) {
+  const present = new Set(graphics.map(draftedLevel));
+  return [1, 2].filter((l) => present.has(l)).map((level) => ({ level, color: TERRAIN_COLORS[level], text: TERRAIN_WORDS[level] }));
+}
+
 const ringArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i += 1) { const p = ring[i]; const q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
 
 /**

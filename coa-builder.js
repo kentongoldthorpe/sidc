@@ -10169,6 +10169,218 @@ function withAlpha(hex, alpha) {
 }
 });
 
+__define("src/domain/terrain.js", function (__exports) {
+Object.defineProperties(__exports, {
+  "SLOPE_CLASSES": { get: () => SLOPE_CLASSES, enumerable: true },
+  "CLASS_NAMES": { get: () => CLASS_NAMES, enumerable: true },
+  "slopePercent": { get: () => slopePercent, enumerable: true },
+  "classify": { get: () => classify, enumerable: true },
+  "coarsen": { get: () => coarsen, enumerable: true },
+  "TERRAIN_COLORS": { get: () => TERRAIN_COLORS, enumerable: true },
+  "TERRAIN_WORDS": { get: () => TERRAIN_WORDS, enumerable: true },
+  "draftedLevel": { get: () => draftedLevel, enumerable: true },
+  "terrainLegend": { get: () => terrainLegend, enumerable: true },
+  "regions": { get: () => regions, enumerable: true },
+  "simplifyRing": { get: () => simplifyRing, enumerable: true },
+  "mcooAreas": { get: () => mcooAreas, enumerable: true },
+});
+// Terrain from elevation (D71): the slope of the ground, its mobility class for mechanized and armored
+// forces (ATP 2-01.3 table B-2: unrestricted under 30 %, restricted 30 to 45 %, severely restricted
+// over 45 %), and those classes as areas to draw: the first draft of a modified combined obstacle
+// overlay. Slope is all elevation says: water, vegetation and roads are added by hand.
+//
+//   ElevationGrid { west, north, dx, dy (degrees per post), cols, rows, data: Float32Array (metres, NaN: none) }
+//   slopePercent(grid)                    → Float32Array, per post
+//   classify(slope, { restricted, severe }) → Uint8Array: 0 unrestricted, 1 restricted, 2 severely restricted
+//   coarsen(classes, cols, rows, factor, share) → { classes, cols, rows }: blocks of factor × factor posts
+//   regions(classes, cols, rows, level, minCells) → rings of block corners [[col, row], …]
+//   mcooAreas(grid, options)              → { areas: [{ level, points: [{ lat, lng }], km2 }], stats }
+
+const M_PER_DEG = 111_320;
+const SLOPE_CLASSES = Object.freeze({ restricted: 30, severe: 45 });
+const CLASS_NAMES = Object.freeze(['unrestricted', 'restricted', 'severely restricted']);
+
+/** Slope in percent at each post (Horn's method over its eight neighbours); NaN at the edge and beside missing posts. */
+function slopePercent(grid) {
+  const { cols, rows, data } = grid;
+  const out = new Float32Array(cols * rows).fill(NaN);
+  const sy = grid.dy * M_PER_DEG;
+  for (let r = 1; r < rows - 1; r += 1) {
+    const lat = grid.north - (r + 0.5) * grid.dy;
+    const sx = grid.dx * M_PER_DEG * Math.cos((lat * Math.PI) / 180);
+    for (let c = 1; c < cols - 1; c += 1) {
+      const i = r * cols + c;
+      const a = data[i - cols - 1]; const b = data[i - cols]; const d = data[i - cols + 1];
+      const e = data[i - 1]; const f = data[i + 1];
+      const g = data[i + cols - 1]; const h = data[i + cols]; const k = data[i + cols + 1];
+      const dzdx = ((d + 2 * f + k) - (a + 2 * e + g)) / (8 * sx);
+      const dzdy = ((g + 2 * h + k) - (a + 2 * b + d)) / (8 * sy);
+      out[i] = Math.hypot(dzdx, dzdy) * 100; // NaN when any neighbour is
+    }
+  }
+  return out;
+}
+
+/** 0 unrestricted, 1 restricted, 2 severely restricted (a post with no slope is 0). */
+function classify(slope, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe } = {}) {
+  const out = new Uint8Array(slope.length);
+  for (let i = 0; i < slope.length; i += 1) out[i] = slope[i] >= severe ? 2 : slope[i] >= restricted ? 1 : 0;
+  return out;
+}
+
+/**
+ * Blocks of factor × factor posts: a block is severely restricted when at least `share` of its posts
+ * are; restricted when at least `share` are restricted or worse. So scattered steep posts do not make
+ * an obstacle, and a slope a vehicle cannot pick its way through does.
+ */
+function coarsen(classes, cols, rows, factor, share = 0.5) {
+  const C = Math.floor(cols / factor); const R = Math.floor(rows / factor);
+  const out = new Uint8Array(C * R);
+  const need = share * factor * factor;
+  for (let r = 0; r < R; r += 1) for (let c = 0; c < C; c += 1) {
+    let n1 = 0; let n2 = 0;
+    for (let y = 0; y < factor; y += 1) for (let x = 0; x < factor; x += 1) {
+      const v = classes[(r * factor + y) * cols + c * factor + x];
+      if (v === 2) n2 += 1; else if (v === 1) n1 += 1;
+    }
+    out[r * C + c] = n2 >= need ? 2 : n1 + n2 >= need ? 1 : 0;
+  }
+  return { classes: out, cols: C, rows: R };
+}
+
+/** The colours of the drafted areas: what says which class an area is (they carry no label). */
+const TERRAIN_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+const TERRAIN_WORDS = Object.freeze({ 1: 'Restricted terrain', 2: 'Severely restricted terrain' });
+const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
+/** The class (1 or 2) of an area the app drafted: one of its colours, and no label of your own; else 0. */
+function draftedLevel(g) {
+  if (g.kind !== 'area' || (g.label && !EARLIER_LABELS.has(g.label))) return 0;
+  const color = (g.color ?? '').toLowerCase();
+  return color === TERRAIN_COLORS[1] ? 1 : color === TERRAIN_COLORS[2] ? 2 : 0;
+}
+/** The legend entries a map, slide or overlay needs for these graphics: [{ level, color, text }], none without drafted terrain. */
+function terrainLegend(graphics = []) {
+  const present = new Set(graphics.map(draftedLevel));
+  return [1, 2].filter((l) => present.has(l)).map((level) => ({ level, color: TERRAIN_COLORS[level], text: TERRAIN_WORDS[level] }));
+}
+
+const ringArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i += 1) { const p = ring[i]; const q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+
+/**
+ * The outer ring of each connected group (touching by a side) of blocks at `level` or above, as
+ * block corners [col, row]; groups of fewer than `minCells` blocks are left out. Holes are not kept.
+ * @returns {{ ring: number[][], cells: number }[]}
+ */
+function regions(classes, cols, rows, level, minCells = 1) {
+  const label = new Int32Array(cols * rows).fill(-1);
+  const out = [];
+  const stack = [];
+  for (let start = 0; start < classes.length; start += 1) {
+    if (classes[start] < level || label[start] !== -1) continue;
+    const id = out.length + 1;
+    const cells = [];
+    stack.push(start); label[start] = id;
+    while (stack.length) {
+      const i = stack.pop(); cells.push(i);
+      const c = i % cols; const r = (i - c) / cols;
+      if (c > 0 && classes[i - 1] >= level && label[i - 1] === -1) { label[i - 1] = id; stack.push(i - 1); }
+      if (c < cols - 1 && classes[i + 1] >= level && label[i + 1] === -1) { label[i + 1] = id; stack.push(i + 1); }
+      if (r > 0 && classes[i - cols] >= level && label[i - cols] === -1) { label[i - cols] = id; stack.push(i - cols); }
+      if (r < rows - 1 && classes[i + cols] >= level && label[i + cols] === -1) { label[i + cols] = id; stack.push(i + cols); }
+    }
+    if (cells.length < minCells) { out.push(null); continue; }
+    // Its boundary: every side of a block with no block of the group beyond it, clockwise round the block.
+    const inside = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && label[r * cols + c] === id;
+    const next = new Map(); // corner → corners its edges go to
+    const key = (c, r) => r * (cols + 1) + c;
+    const edge = (c0, r0, c1, r1) => { const k = key(c0, r0); if (!next.has(k)) next.set(k, []); next.get(k).push([c1, r1]); };
+    for (const i of cells) {
+      const c = i % cols; const r = (i - c) / cols;
+      if (!inside(c, r - 1)) edge(c, r, c + 1, r);
+      if (!inside(c + 1, r)) edge(c + 1, r, c + 1, r + 1);
+      if (!inside(c, r + 1)) edge(c + 1, r + 1, c, r + 1);
+      if (!inside(c - 1, r)) edge(c, r + 1, c, r);
+    }
+    let best = null;
+    for (const [k, list] of next) {
+      while (list.length) {
+        const ring = [[k % (cols + 1), Math.floor(k / (cols + 1))]];
+        let to = list.pop();
+        for (let guard = 0; guard < 4_000_000; guard += 1) {
+          const kk = key(to[0], to[1]);
+          if (kk === k) break;
+          ring.push(to);
+          const onward = next.get(kk);
+          if (!onward?.length) break;
+          to = onward.pop();
+        }
+        if (!best || Math.abs(ringArea(ring)) > Math.abs(ringArea(best))) best = ring; // the outer one is the largest
+      }
+    }
+    out.push({ ring: best, cells: cells.length });
+  }
+  return out.filter(Boolean);
+}
+
+/** Fewer corners (Douglas–Peucker, in block units), keeping the shape within `tolerance`; a closed ring. */
+function simplifyRing(ring, tolerance) {
+  // Drop the middle of straight runs first (the staircase of block sides).
+  const pts = ring.filter((p, i) => { const a = ring[(i - 1 + ring.length) % ring.length]; const b = ring[(i + 1) % ring.length]; return (p[0] - a[0]) * (b[1] - p[1]) !== (p[1] - a[1]) * (b[0] - p[0]); });
+  if (pts.length <= 4 || tolerance <= 0) return pts;
+  // Split at the two corners furthest apart, simplify each half.
+  let far = 0; let d = -1;
+  for (let i = 1; i < pts.length; i += 1) { const q = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (q > d) { d = q; far = i; } }
+  const dp = (list) => {
+    if (list.length < 3) return list;
+    const [a, b] = [list[0], list.at(-1)];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    let worst = 0; let at = 0;
+    for (let i = 1; i < list.length - 1; i += 1) {
+      const dist = Math.abs((b[0] - a[0]) * (a[1] - list[i][1]) - (a[0] - list[i][0]) * (b[1] - a[1])) / len;
+      if (dist > worst) { worst = dist; at = i; }
+    }
+    if (worst <= tolerance) return [a, b];
+    return [...dp(list.slice(0, at + 1)).slice(0, -1), ...dp(list.slice(at))];
+  };
+  const out = [...dp(pts.slice(0, far + 1)).slice(0, -1), ...dp([...pts.slice(far), pts[0]]).slice(0, -1)];
+  return out.length >= 3 ? out : pts;
+}
+
+/**
+ * The restricted and severely restricted ground of a grid, as areas.
+ * @param {object} grid an ElevationGrid
+ * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number }} options
+ * @returns {{ areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
+ *   A restricted area is the ground that is restricted or worse (the severely restricted areas lie
+ *   inside it, drawn over it). stats.share: of the posts, unrestricted / restricted / severely restricted.
+ */
+function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150 } = {}) {
+  const classes = classify(slopePercent(grid), { restricted, severe });
+  const counts = [0, 0, 0];
+  for (const v of classes) counts[v] += 1;
+  const midLat = grid.north - (grid.rows * grid.dy) / 2;
+  const postX = grid.dx * M_PER_DEG * Math.cos((midLat * Math.PI) / 180); const postY = grid.dy * M_PER_DEG;
+  const factor = Math.max(1, Math.round(block / Math.max(postX, postY)));
+  const coarse = coarsen(classes, grid.cols, grid.rows, factor);
+  const cellKm2 = (postX * factor * postY * factor) / 1e6;
+  const minCells = Math.max(1, Math.round(minKm2 / cellKm2));
+  const areas = [];
+  let dropped = 0;
+  for (const level of [1, 2]) {
+    const found = regions(coarse.classes, coarse.cols, coarse.rows, level, minCells).sort((a, b) => b.cells - a.cells);
+    dropped += Math.max(0, found.length - maxAreas);
+    for (const { ring, cells } of found.slice(0, maxAreas)) {
+      let tolerance = 0.75; let simple = simplifyRing(ring, tolerance);
+      while (simple.length > maxPoints) { tolerance *= 1.5; simple = simplifyRing(ring, tolerance); }
+      areas.push({ level, km2: Math.round(cells * cellKm2 * 10) / 10,
+        points: simple.map(([c, r]) => ({ lat: Math.round((grid.north - r * factor * grid.dy) * 1e6) / 1e6, lng: Math.round((grid.west + c * factor * grid.dx) * 1e6) / 1e6 })) });
+    }
+  }
+  const total = classes.length;
+  return { areas, stats: { km2: Math.round((grid.cols * postX * grid.rows * postY) / 1e6), share: counts.map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
+}
+});
+
 __define("src/adapters/export/slide-layout.js", function (__exports) {
 Object.defineProperties(__exports, {
   "SLIDE_SIZES": { get: () => SLIDE_SIZES, enumerable: true },
@@ -10197,6 +10409,7 @@ const { textColorOn, withAlpha } = __require("src/adapters/export/colors.js");
 const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { sectorOutlineGeo, destination } = __require("src/domain/geodesy.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
+const { terrainLegend } = __require("src/domain/terrain.js");
 
 const HVT_COLOR = '#c8102e';
 const { wrapLng } = __require("src/shared/values.js");
@@ -10426,7 +10639,8 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   const legendW = Math.round(W * 0.2);
   const maxRows = Math.max(1, Math.floor((map.h * 0.7 - head - inset) / rowH));
   const shown = coa.symbols.length > maxRows ? maxRows - 1 : coa.symbols.length;
-  const rows = shown + (shown < coa.symbols.length ? 1 : 0);
+  const terrain = terrainLegend(coa.graphics); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
+  const rows = shown + (shown < coa.symbols.length ? 1 : 0) + terrain.length;
   const legendH = head + rows * rowH + inset / 2;
   // Use the corner that hides the fewest units (top-right preferred when it is free).
   const right = map.x + map.w - legendW - inset;
@@ -10450,6 +10664,12 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   if (shown < coa.symbols.length) {
     items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${coa.symbols.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
   }
+
+  terrain.forEach((t, i) => {
+    const y = legend.y + head + (rows - terrain.length + i) * rowH;
+    items.push({ kind: 'rect', role: 'legend-terrain', x: legend.x + inset + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${t.color}99`, stroke: t.color });
+    items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
+  });
 
   return { width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items };
 }
@@ -15232,198 +15452,6 @@ async function readGeoTiff(bytes, { bbox = null } = {}) {
 }
 });
 
-__define("src/domain/terrain.js", function (__exports) {
-Object.defineProperties(__exports, {
-  "SLOPE_CLASSES": { get: () => SLOPE_CLASSES, enumerable: true },
-  "CLASS_NAMES": { get: () => CLASS_NAMES, enumerable: true },
-  "slopePercent": { get: () => slopePercent, enumerable: true },
-  "classify": { get: () => classify, enumerable: true },
-  "coarsen": { get: () => coarsen, enumerable: true },
-  "regions": { get: () => regions, enumerable: true },
-  "simplifyRing": { get: () => simplifyRing, enumerable: true },
-  "mcooAreas": { get: () => mcooAreas, enumerable: true },
-});
-// Terrain from elevation (D71): the slope of the ground, its mobility class for mechanized and armored
-// forces (ATP 2-01.3 table B-2: unrestricted under 30 %, restricted 30 to 45 %, severely restricted
-// over 45 %), and those classes as areas to draw: the first draft of a modified combined obstacle
-// overlay. Slope is all elevation says: water, vegetation and roads are added by hand.
-//
-//   ElevationGrid { west, north, dx, dy (degrees per post), cols, rows, data: Float32Array (metres, NaN: none) }
-//   slopePercent(grid)                    → Float32Array, per post
-//   classify(slope, { restricted, severe }) → Uint8Array: 0 unrestricted, 1 restricted, 2 severely restricted
-//   coarsen(classes, cols, rows, factor, share) → { classes, cols, rows }: blocks of factor × factor posts
-//   regions(classes, cols, rows, level, minCells) → rings of block corners [[col, row], …]
-//   mcooAreas(grid, options)              → { areas: [{ level, points: [{ lat, lng }], km2 }], stats }
-
-const M_PER_DEG = 111_320;
-const SLOPE_CLASSES = Object.freeze({ restricted: 30, severe: 45 });
-const CLASS_NAMES = Object.freeze(['unrestricted', 'restricted', 'severely restricted']);
-
-/** Slope in percent at each post (Horn's method over its eight neighbours); NaN at the edge and beside missing posts. */
-function slopePercent(grid) {
-  const { cols, rows, data } = grid;
-  const out = new Float32Array(cols * rows).fill(NaN);
-  const sy = grid.dy * M_PER_DEG;
-  for (let r = 1; r < rows - 1; r += 1) {
-    const lat = grid.north - (r + 0.5) * grid.dy;
-    const sx = grid.dx * M_PER_DEG * Math.cos((lat * Math.PI) / 180);
-    for (let c = 1; c < cols - 1; c += 1) {
-      const i = r * cols + c;
-      const a = data[i - cols - 1]; const b = data[i - cols]; const d = data[i - cols + 1];
-      const e = data[i - 1]; const f = data[i + 1];
-      const g = data[i + cols - 1]; const h = data[i + cols]; const k = data[i + cols + 1];
-      const dzdx = ((d + 2 * f + k) - (a + 2 * e + g)) / (8 * sx);
-      const dzdy = ((g + 2 * h + k) - (a + 2 * b + d)) / (8 * sy);
-      out[i] = Math.hypot(dzdx, dzdy) * 100; // NaN when any neighbour is
-    }
-  }
-  return out;
-}
-
-/** 0 unrestricted, 1 restricted, 2 severely restricted (a post with no slope is 0). */
-function classify(slope, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe } = {}) {
-  const out = new Uint8Array(slope.length);
-  for (let i = 0; i < slope.length; i += 1) out[i] = slope[i] >= severe ? 2 : slope[i] >= restricted ? 1 : 0;
-  return out;
-}
-
-/**
- * Blocks of factor × factor posts: a block is severely restricted when at least `share` of its posts
- * are; restricted when at least `share` are restricted or worse. So scattered steep posts do not make
- * an obstacle, and a slope a vehicle cannot pick its way through does.
- */
-function coarsen(classes, cols, rows, factor, share = 0.5) {
-  const C = Math.floor(cols / factor); const R = Math.floor(rows / factor);
-  const out = new Uint8Array(C * R);
-  const need = share * factor * factor;
-  for (let r = 0; r < R; r += 1) for (let c = 0; c < C; c += 1) {
-    let n1 = 0; let n2 = 0;
-    for (let y = 0; y < factor; y += 1) for (let x = 0; x < factor; x += 1) {
-      const v = classes[(r * factor + y) * cols + c * factor + x];
-      if (v === 2) n2 += 1; else if (v === 1) n1 += 1;
-    }
-    out[r * C + c] = n2 >= need ? 2 : n1 + n2 >= need ? 1 : 0;
-  }
-  return { classes: out, cols: C, rows: R };
-}
-
-const ringArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i += 1) { const p = ring[i]; const q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
-
-/**
- * The outer ring of each connected group (touching by a side) of blocks at `level` or above, as
- * block corners [col, row]; groups of fewer than `minCells` blocks are left out. Holes are not kept.
- * @returns {{ ring: number[][], cells: number }[]}
- */
-function regions(classes, cols, rows, level, minCells = 1) {
-  const label = new Int32Array(cols * rows).fill(-1);
-  const out = [];
-  const stack = [];
-  for (let start = 0; start < classes.length; start += 1) {
-    if (classes[start] < level || label[start] !== -1) continue;
-    const id = out.length + 1;
-    const cells = [];
-    stack.push(start); label[start] = id;
-    while (stack.length) {
-      const i = stack.pop(); cells.push(i);
-      const c = i % cols; const r = (i - c) / cols;
-      if (c > 0 && classes[i - 1] >= level && label[i - 1] === -1) { label[i - 1] = id; stack.push(i - 1); }
-      if (c < cols - 1 && classes[i + 1] >= level && label[i + 1] === -1) { label[i + 1] = id; stack.push(i + 1); }
-      if (r > 0 && classes[i - cols] >= level && label[i - cols] === -1) { label[i - cols] = id; stack.push(i - cols); }
-      if (r < rows - 1 && classes[i + cols] >= level && label[i + cols] === -1) { label[i + cols] = id; stack.push(i + cols); }
-    }
-    if (cells.length < minCells) { out.push(null); continue; }
-    // Its boundary: every side of a block with no block of the group beyond it, clockwise round the block.
-    const inside = (c, r) => c >= 0 && r >= 0 && c < cols && r < rows && label[r * cols + c] === id;
-    const next = new Map(); // corner → corners its edges go to
-    const key = (c, r) => r * (cols + 1) + c;
-    const edge = (c0, r0, c1, r1) => { const k = key(c0, r0); if (!next.has(k)) next.set(k, []); next.get(k).push([c1, r1]); };
-    for (const i of cells) {
-      const c = i % cols; const r = (i - c) / cols;
-      if (!inside(c, r - 1)) edge(c, r, c + 1, r);
-      if (!inside(c + 1, r)) edge(c + 1, r, c + 1, r + 1);
-      if (!inside(c, r + 1)) edge(c + 1, r + 1, c, r + 1);
-      if (!inside(c - 1, r)) edge(c, r + 1, c, r);
-    }
-    let best = null;
-    for (const [k, list] of next) {
-      while (list.length) {
-        const ring = [[k % (cols + 1), Math.floor(k / (cols + 1))]];
-        let to = list.pop();
-        for (let guard = 0; guard < 4_000_000; guard += 1) {
-          const kk = key(to[0], to[1]);
-          if (kk === k) break;
-          ring.push(to);
-          const onward = next.get(kk);
-          if (!onward?.length) break;
-          to = onward.pop();
-        }
-        if (!best || Math.abs(ringArea(ring)) > Math.abs(ringArea(best))) best = ring; // the outer one is the largest
-      }
-    }
-    out.push({ ring: best, cells: cells.length });
-  }
-  return out.filter(Boolean);
-}
-
-/** Fewer corners (Douglas–Peucker, in block units), keeping the shape within `tolerance`; a closed ring. */
-function simplifyRing(ring, tolerance) {
-  // Drop the middle of straight runs first (the staircase of block sides).
-  const pts = ring.filter((p, i) => { const a = ring[(i - 1 + ring.length) % ring.length]; const b = ring[(i + 1) % ring.length]; return (p[0] - a[0]) * (b[1] - p[1]) !== (p[1] - a[1]) * (b[0] - p[0]); });
-  if (pts.length <= 4 || tolerance <= 0) return pts;
-  // Split at the two corners furthest apart, simplify each half.
-  let far = 0; let d = -1;
-  for (let i = 1; i < pts.length; i += 1) { const q = Math.hypot(pts[i][0] - pts[0][0], pts[i][1] - pts[0][1]); if (q > d) { d = q; far = i; } }
-  const dp = (list) => {
-    if (list.length < 3) return list;
-    const [a, b] = [list[0], list.at(-1)];
-    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    let worst = 0; let at = 0;
-    for (let i = 1; i < list.length - 1; i += 1) {
-      const dist = Math.abs((b[0] - a[0]) * (a[1] - list[i][1]) - (a[0] - list[i][0]) * (b[1] - a[1])) / len;
-      if (dist > worst) { worst = dist; at = i; }
-    }
-    if (worst <= tolerance) return [a, b];
-    return [...dp(list.slice(0, at + 1)).slice(0, -1), ...dp(list.slice(at))];
-  };
-  const out = [...dp(pts.slice(0, far + 1)).slice(0, -1), ...dp([...pts.slice(far), pts[0]]).slice(0, -1)];
-  return out.length >= 3 ? out : pts;
-}
-
-/**
- * The restricted and severely restricted ground of a grid, as areas.
- * @param {object} grid an ElevationGrid
- * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number }} options
- * @returns {{ areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
- *   A restricted area is the ground that is restricted or worse (the severely restricted areas lie
- *   inside it, drawn over it). stats.share: of the posts, unrestricted / restricted / severely restricted.
- */
-function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150 } = {}) {
-  const classes = classify(slopePercent(grid), { restricted, severe });
-  const counts = [0, 0, 0];
-  for (const v of classes) counts[v] += 1;
-  const midLat = grid.north - (grid.rows * grid.dy) / 2;
-  const postX = grid.dx * M_PER_DEG * Math.cos((midLat * Math.PI) / 180); const postY = grid.dy * M_PER_DEG;
-  const factor = Math.max(1, Math.round(block / Math.max(postX, postY)));
-  const coarse = coarsen(classes, grid.cols, grid.rows, factor);
-  const cellKm2 = (postX * factor * postY * factor) / 1e6;
-  const minCells = Math.max(1, Math.round(minKm2 / cellKm2));
-  const areas = [];
-  let dropped = 0;
-  for (const level of [1, 2]) {
-    const found = regions(coarse.classes, coarse.cols, coarse.rows, level, minCells).sort((a, b) => b.cells - a.cells);
-    dropped += Math.max(0, found.length - maxAreas);
-    for (const { ring, cells } of found.slice(0, maxAreas)) {
-      let tolerance = 0.75; let simple = simplifyRing(ring, tolerance);
-      while (simple.length > maxPoints) { tolerance *= 1.5; simple = simplifyRing(ring, tolerance); }
-      areas.push({ level, km2: Math.round(cells * cellKm2 * 10) / 10,
-        points: simple.map(([c, r]) => ({ lat: Math.round((grid.north - r * factor * grid.dy) * 1e6) / 1e6, lng: Math.round((grid.west + c * factor * grid.dx) * 1e6) / 1e6 })) });
-    }
-  }
-  const total = classes.length;
-  return { areas, stats: { km2: Math.round((grid.cols * postX * grid.rows * postY) / 1e6), share: counts.map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
-}
-});
-
 __define("src/adapters/ui/views/terrain-view.js", function (__exports) {
 Object.defineProperties(__exports, {
   "MCOO_LAYER": { get: () => MCOO_LAYER, enumerable: true },
@@ -15438,15 +15466,13 @@ Object.defineProperties(__exports, {
 // elevation is held while the app is open; the layer is what is kept.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { readGeoTiff, GeoTiffError } = __require("src/adapters/files/geotiff.js");
-const { slopePercent, classify, mcooAreas, SLOPE_CLASSES } = __require("src/domain/terrain.js");
+const { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, draftedLevel } = __require("src/domain/terrain.js");
 
 const MCOO_LAYER = 'MCOO';
-/** Drafted areas carry no label: their colour says what they are, with the legend on the map. */
-const MCOO_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
+/** Drafted areas carry no label: their colour says what they are, with the legend (domain/terrain.js). */
+const MCOO_COLORS = TERRAIN_COLORS;
 const CLASS_WORDS = Object.freeze({ 1: 'Restricted', 2: 'Severely restricted' });
-const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
-/** An area this section drafted (so drafting again replaces it): one of its colours, and no label of your own. */
-const isDrafted = (g) => g.kind === 'area' && Object.values(MCOO_COLORS).includes((g.color ?? '').toLowerCase()) && (!g.label || EARLIER_LABELS.has(g.label));
+const isDrafted = (g) => draftedLevel(g) > 0;
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
 function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
@@ -22530,6 +22556,7 @@ const { toUtmInZone, fromUtm, toMgrs, zoneOf } = __require("src/domain/mgrs.js")
 const { sectorOutlineGeo } = __require("src/domain/geodesy.js");
 const { graphicColor, graphicText, shapeOf } = __require("src/domain/graphic.js");
 const { coverageGraphics } = __require("src/domain/weapon.js");
+const { terrainLegend } = __require("src/domain/terrain.js");
 
 const OVERLAY_SCALES = Object.freeze([25000, 50000, 100000]);
 const OVERLAY_PAPERS = Object.freeze({ letter: { name: 'Letter', w: 279.4, h: 215.9 }, a4: { name: 'A4', w: 297, h: 210 } });
@@ -22699,6 +22726,7 @@ function overlayHtml({ coa, symbols = [], scale = 50000, paper = 'letter', orien
 <div class="info"><span>Scale <b>${scaleText}</b></span><span>Grid: UTM zone ${zone}${hemisphere}, WGS 84; crosses every 1 km</span><span>Version: ${fingerprint ? `<b class="fp">${esc(fingerprint)}</b>` : '–'}</span><span>Project: ${esc(header.project)}</span><span>Printed: ${esc(header.dtg)}</span></div>
 ${sheetSvg({ coa, symbols, sheet, layout, scale, weapons })}
 <div class="check"><svg width="104mm" height="9mm" viewBox="0 0 104 9" xmlns="http://www.w3.org/2000/svg"><path d="M2 2v5M2 4.5h100M102 2v5${Array.from({ length: 9 }, (_, j) => `M${12 + j * 10} 3.2v2.6`).join('')}" stroke="#000" stroke-width="0.3" fill="none"/><text x="2" y="9" font-size="2.2">0</text><text x="102" y="9" font-size="2.2" text-anchor="end">${kmPer100} km</text></svg>
+${terrainLegend(coa.graphics).length ? `<div class="key">${terrainLegend(coa.graphics).map((t) => `<span><i style="background:${t.color}33;border-color:${t.color}"></i>${esc(t.text)}</span>`).join('')}</div>` : ''}
 <p><b>Print at Actual size (100 %).</b> This bar must measure exactly 100 mm (${kmPer100} km at ${scaleText}); if it does not, the overlay will not fit the map. Lay the crosses on the map's 1 km grid lines.</p></div>
 <div class="banner bottom">${esc(header.classification)}</div>
 </section>`);
@@ -22732,6 +22760,8 @@ svg.map .dot { fill: #111; }
 .check { display: flex; align-items: center; gap: 4mm; flex: none; }
 .check svg { flex: none; } /* never shrunk: the check is only a check at its true 104 mm */
 .check p { margin: 0; font-size: 8pt; }
+.key { flex: none; display: flex; flex-direction: column; gap: .6mm; font-size: 8pt; white-space: nowrap; }
+.key i { display: inline-block; width: 3.2mm; height: 3.2mm; border: .35mm solid; margin-right: 1.2mm; vertical-align: -0.6mm; }
 @media screen { body { background: #ccc; padding: 8mm; } .page { background: #fff; padding: ${MARGIN}mm; box-sizing: content-box; margin: 0 auto 8mm; box-shadow: 0 1mm 4mm rgba(0,0,0,.3); } }
 </style></head>
 <body>
