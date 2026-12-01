@@ -403,10 +403,12 @@ COAs with `coa.get` and writes the file itself, for PNG slides (`src/adapters/ex
 | `unit-template.list` | query | 1 | ✅ | `{}` | `UnitTemplate[]` by name (natural order); stored documents that are not valid templates are skipped | `STORAGE_*` |
 | `orbat.create` | command | 1 | ✅ | `{ name (≤ 60), units?: [{ id?, sidc, label?, modifiers?, hvt?, weapons?, details?, template? }] }` (Epic 8, D52): an order of battle, units with no position; names unique within it (placed units are matched by name) | `Orbat` `{ id, revision, name, createdAt, updatedAt, units }` (units given ids) | `VALIDATION_FAILED` (`units[i].sidc`, `units[i].label` twice…), `STORAGE_*` | `orbat.created` |
 | `orbat.update` | command | 1 | ✅ | `{ orbatId, expectedRevision, name?, units? }`: `units` replaces the list (units without an id are new) | `Orbat` (unchanged, no event, for a no-op) | `VALIDATION_FAILED`, `NOT_FOUND`, `CONFLICT`, `STORAGE_*` | `orbat.updated` |
+| `event-matrix.set` | command | 1 | ✅ | `{ expectedRevision (0 before the first), rows: [{ id?, nai, indicator, earliest?, latest?, coa?, dp?, notes? }] }` (D69): the whole matrix, as one revision; times are from H-hour (`H+5`, `H-24`), written one way; a row without an id is new. | `{ revision, rows }` (no event when nothing changed) | `VALIDATION_FAILED` (`rows[i].nai`, `…indicator`, `…earliest`), `CONFLICT`, `STORAGE_*` | `event-matrix.updated` |
 | `orbat.delete` | command | 1 | ✅ | `{ orbatId, expectedRevision }` | `{ orbatId }` | `NOT_FOUND`, `CONFLICT`, `STORAGE_*` | `orbat.deleted` |
 | `orbat.list` | query | 1 | ✅ | `{ resolved? }`. With `resolved: true` each unit of a unit type (its `template`) has the type's details (equipment…) and weapons where it gives none itself (D66): for showing and working out. Without, the units as stored: for editing and saving. | `Orbat[]` by name | `STORAGE_*` | — |
 | `orbat.get` | query | 1 | ✅ | `{ orbatId }` | `Orbat` | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
 | `orbat.strength` | query | 1 | ✅ | `{ coaId }` | `{ coaId, units: [{ symbolId, label, own, total, includes, orbat, state, amplifier, detached, attached }], accounting: [{ orbat, rows: [{ label, status, inside }] }] }`: each unit's own equipment and its total with the units under it not on the COA (D55); its task-organisation state (whole, reduced, hq), amplifier ((-), (+), (±)), the units placed apart from it and attached to it; every order-of-battle unit placed, inside a placed unit, or missing (D60) | `NOT_FOUND`, `VALIDATION_FAILED`, `STORAGE_*` | — |
+| `event-matrix.get` | query | 1 | ✅ | `{}` | `{ revision, rows, checks: { unknownNais, emptyNais, unknownDps, unknownCoas, backwards (row ids), sameForAll, silentCoas } }` (D69): the rows as typed, and what does not line up with the NAIs, TAIs and decision points drawn (any COA or layer) and the threat COAs, threat models and COAs by name | `STORAGE_*` | — |
 | `unit-template.export` | query | 1 | ✅ | `{}` | `{ format: "coa-builder/unit-templates", version: 1, templates: [...] }` without ids, ready for `unit-template.import` | `STORAGE_*` |
 | `weather.list` | query | 1 | ✅ | `{}` | `[{ id, name, area, revision, periodCount, firstDate, lastDate }]` by name | `STORAGE_*` |
 | `weather.get` | query | 1 | ✅ | `{ forecastId }` | `Forecast` | `NOT_FOUND { forecastId }` |
@@ -448,6 +450,7 @@ when it had one. `correlationId` and `causationId` point at the command that cau
 | `unit-template.deleted` | 1 | ✅ | `{ templateId }` | Unit templates section, unit editors |
 | `orbat.created` | 1 | ✅ | `{ orbat }` | ORBAT section |
 | `orbat.updated` | 1 | ✅ | `{ orbat }` | ORBAT section |
+| `event-matrix.updated` | 1 | ✅ | `{ matrix }` | Event matrix section |
 | `orbat.deleted` | 1 | ✅ | `{ orbatId }` | ORBAT section |
 | `weather.created` | 1 | ✅ | `{ forecast }` | Weather workspace |
 | `weather.updated` | 1 | ✅ | `{ forecast, changed }` | Weather workspace |

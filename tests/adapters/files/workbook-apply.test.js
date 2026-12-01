@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -282,5 +282,31 @@ describe('situation templates in the workbook (D68)', () => {
       rowsOf(sheets, TABS.coas).push(Array.from(row, (v) => v ?? ''));
     }));
     assert.deepEqual(bad.result.problems.map((p) => [p.tab, p.column]), [['COAs', 'threat model']]);
+  });
+});
+
+describe('the event matrix in the workbook (D69)', () => {
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  async function matrix() {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    okValue(await h.dispatch('event-matrix.set', { expectedRevision: 0, rows: [{ nai: 'NAI 1', indicator: 'Obstacle belts', earliest: 'H-48', latest: 'H+2', coa: 'Area defense', dp: 'DP 1' }] }));
+    return { h, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-01T10:00:00Z' }) };
+  }
+  it('is the Events sheet, row for row; rows typed there are added, changed and removed', async () => {
+    const s = await matrix();
+    const { sheets } = await readXlsx(s.bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.events).map((r) => r.slice(0, 6)), [EVENT_COLUMNS.slice(0, 6), ['NAI 1', 'Obstacle belts', 'H-48', 'H+2', 'Area defense', 'DP 1']]);
+    assert.deepEqual((await open(s.bytes)).result.applied, []);
+    const o = await open(await edit(s.bytes, (x) => { const rows = rowsOf(x, TABS.events); rows[1][3] = 'h + 4'; rows.push(['NAI 2', 'Reserve moves forward', 'H+6', '', 'Mobile defense']); }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual([o.preview.events.added, o.preview.events.changed, o.preview.events.removed], [1, 1, 0]);
+    assert.deepEqual(okValue(await o.h.query('event-matrix.get')).rows.map((r) => [r.nai, r.latest ?? '', r.coa]), [['NAI 1', 'H+4', 'Area defense'], ['NAI 2', '', 'Mobile defense']]);
+  });
+  it('names the row and column of a time that is not from H-hour', async () => {
+    const s = await matrix();
+    const bad = await open(await edit(s.bytes, (x) => { rowsOf(x, TABS.events).push(['NAI 3', 'Bridging', '0500']); }));
+    assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['Events', 3, 'earliest']]);
   });
 });

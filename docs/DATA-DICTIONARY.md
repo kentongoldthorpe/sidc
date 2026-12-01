@@ -385,3 +385,17 @@ an order of battle). Carried in: the project file (`orbats`); the workbook (an `
 | `details` | object | as on a unit |
 | `template` | text | its unit type (a unit template's name), if any (D66): the unit is one of that type, and has the type's `details` (equipment…) and `weapons` where it gives none itself, looked up when shown, not copied. The workbook column is `type` |
 
+## Event matrix
+
+The table that goes with the event template (D69). One per project. Carried in: the project file
+(`eventMatrix`, its rows), the workbook's `Events` sheet.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | text | the row's id |
+| `nai` | text ≤ 40 | required: the named area of interest, as labelled on the map (`NAI 1` or `1`) |
+| `indicator` | text ≤ 300 | required: what would be seen there |
+| `earliest`, `latest` | text | from H-hour: `H`, `H+5`, `H-24` |
+| `coa` | text ≤ 120 | the threat COA(s) it points to, `;` between |
+| `dp` | text ≤ 40 | a decision point, as labelled on the map |
+| `notes` | text ≤ 300 | |

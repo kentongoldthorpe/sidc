@@ -10,6 +10,7 @@ import { WEATHER_MESSAGES } from './commands/weather-commands.js';
 import { UPDATE_MESSAGES } from './commands/update-coa-from-file.js';
 import { SYNC_MESSAGES } from './commands/sync-commands.js';
 import { ORBAT_MESSAGES } from './commands/orbat-commands.js';
+import { EVENT_MATRIX_MESSAGES } from './commands/event-matrix-commands.js';
 import { getExportHeader } from './queries/export-header.js';
 import { DEFAULT_PROJECT_ID, isProjectId } from '../domain/project.js';
 import { createCoa } from './commands/create-coa.js';
@@ -49,6 +50,7 @@ export const MESSAGES = Object.freeze([
   ...UPDATE_MESSAGES,
   ...SYNC_MESSAGES,
   ...ORBAT_MESSAGES,
+  ...EVENT_MATRIX_MESSAGES,
   getExportHeader,
 ]);
 

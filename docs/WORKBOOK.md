@@ -67,6 +67,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
 | `<NAME>_point` | Points: kind CP (checkpoint) DP (decision point) KT (key terrain) CTP (contact point) PT; `mgrs` or `lat` and `lng` | Yes |
 | `<NAME>_ring` | Range rings and sectors: `center` (a grid), `radius` in metres; sectors `bearing`, `arc`, `minRadius` | Yes |
+| `Events` | The event matrix (D69): `nai`, `indicator`, `earliest`, `latest`, `coa`, `dp`, `notes`, `id` | Yes |
 | `Weapons` | The weapons of each unit | No: edit them in the app |
 | `Forecast`, `Light` | Weather, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |
 | `_data` (hidden) | The project file itself, in chunks, and a hash of each sheet as written | **No** |
@@ -166,6 +167,24 @@ A situation template is a threat model laid on the map. In the `COAs` sheet it i
 Other cells of a linked unit's row (its name, its symbol) are the template's: change them in the
 threat model or the order of battle, or the next update puts them back. To take a unit out of a
 situation template for good, remove it in the app (a row deleted here comes back with the next update).
+
+### The event matrix (D69)
+
+The `Events` sheet is the event matrix that goes with the event template (the NAIs and decision
+points drawn in a layer). One row per indicator:
+
+| nai | indicator | earliest | latest | coa | dp |
+|---|---|---|---|---|---|
+| NAI 1 | Engineers emplacing obstacle belts | H-48 | H+2 | Area defense | DP 1 |
+| NAI 2 | Reserve moves forward | H+6 | | Mobile defense | |
+
+- `nai` and `dp` are the labels on the map (`NAI 1` or just `1`). `coa` is the threat COA the
+  indicator points to; put `;` between several.
+- Times are from H-hour: `H`, `H+5`, `H-24`.
+- The app keeps the rows as typed and, in **Event matrix**, lists what does not line up: an NAI or
+  decision point that is not drawn, an NAI with no indicator, a COA that is not there or that no
+  indicator points to, a latest before its earliest, and an NAI whose indicators point to every COA
+  alike (it does not tell them apart).
 
 ### Equipment and the roll-up (D55)
 

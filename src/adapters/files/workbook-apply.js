@@ -88,6 +88,11 @@ export function previewPlan(plan) {
       ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
       ...followers(plan).map((c) => ({ action: 'change', name: c.name, detail: 'follows its threat model (units given a grid of their own stay)' })),
     ],
+    events: plan.events ? (() => {
+      const was = new Map(plan.events.before.map((r) => [r.id, r]));
+      const now = new Set(plan.events.rows.map((r) => r.id));
+      return { added: plan.events.rows.filter((r) => !was.has(r.id)).length, changed: plan.events.rows.filter((r) => was.has(r.id) && JSON.stringify(r) !== JSON.stringify(was.get(r.id))).length, removed: [...was.keys()].filter((id) => !now.has(id)).length, rows: plan.events.rows.length };
+    })() : null,
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
@@ -193,6 +198,12 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       const r = await client.send('threat-coa.place', { modelId: summary.id, play, anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
       if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
     }
+  }
+  if (plan.events) { // the event matrix (D69)
+    const got = await client.ask('event-matrix.get');
+    const r = got.ok ? await client.send('event-matrix.set', { expectedRevision: got.value.revision, rows: plan.events.rows }) : got;
+    if (r.ok) applied.push('the event matrix');
+    else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Events', row: (Number(/^rows\[(\d+)\]/.exec(q.field)?.[1] ?? -1) + 2) || 0, column: q.field.replace(/^rows\[\d+\]\.?/, ''), reason: q.reason })));
   }
   for (const f of plan.forecasts) {
     let forecast;

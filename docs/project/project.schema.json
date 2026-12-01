@@ -267,6 +267,44 @@
           }
         }
       }
+    },
+    "eventMatrix": {
+      "type": "array",
+      "description": "The event matrix (D69): rows by named area of interest.",
+      "items": {
+        "type": "object",
+        "required": [
+          "nai",
+          "indicator"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "nai": {
+            "type": "string"
+          },
+          "indicator": {
+            "type": "string"
+          },
+          "earliest": {
+            "type": "string"
+          },
+          "latest": {
+            "type": "string"
+          },
+          "coa": {
+            "type": "string"
+          },
+          "dp": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "$defs": {

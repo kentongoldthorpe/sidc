@@ -595,3 +595,4 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .book-row.is-unknown .unit-label { color: var(--color-danger); }
 .book-row.is-guess .system-meta { color: var(--color-danger); }
 .unit-thumb.is-invalid { opacity: 0.4; }
+[data-event-rows] .unit-label { white-space: nowrap; }

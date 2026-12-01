@@ -26,6 +26,8 @@ and machines (D20, D27), and the most complete export the app makes.
   "weatherCriteria": [ … ],
   "knownVersions": [ … ],
   "orbats": [ … ],
+  "eventMatrix": [ … ],
+  "eventMatrix": [ … ],
   "systems": [ … ]
 }
 ```
@@ -44,6 +46,7 @@ and machines (D20, D27), and the most complete export the app makes.
 | `weatherForecasts` | no | Forecasts with their periods and light data |
 | `weatherCriteria` | no | Critical values for the weather effects matrix |
 | `orbats` | no | Orders of battle (Epic 8): `{ id, revision, name, units: [{ id, sidc, label, modifiers, hvt?, weapons?, details?, template? }] }`: units with no position, placed on COAs by name |
+| `eventMatrix` | no | The event matrix (D69): rows `{ id, nai, indicator, earliest?, latest?, coa?, dp?, notes? }`: an NAI by its label, what would be seen there, when (from H-hour: `H+5`, `H-24`), the threat COA(s) it points to (`;` between), a decision point by its label |
 | `knownVersions` | no | Per COA, the versions shared with other copies (`{ coaId, snapshots }`, up to 12): the bases of sync packages, so sync carries on after the file is opened again (Epic 7, `docs/SYNC.md`). Without it, every COA counts as shared as it is in the file. |
 | `systems` | no | The systems list from before unit templates, kept so old threat models read |
 

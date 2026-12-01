@@ -29,6 +29,7 @@ import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
 import { parseTemplateFields } from '../../domain/unit-template.js';
 import { leaves, leafName, cellKey, parseGrid, withGrid } from '../../domain/zone-grid.js';
 import { parseTemplate } from '../../domain/threat-model.js';
+import { parseEventRows } from '../../domain/event-matrix.js';
 import { parseNewGraphic, shapeOf } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
@@ -37,7 +38,7 @@ import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 2;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', events: 'Events', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 export const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -60,12 +61,14 @@ export const THREAT_COLUMNS = Object.freeze(['name', 'sheet', 'description', 'fa
 export const ZONE_COLUMNS = Object.freeze(['axis', 'name', 'size', 'part of', 'id']);
 export const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'x', 'y', 'id']);
 /** The last five before `id` make a COA a situation template (D68): a threat model laid on the map at an anchor and a bearing. */
+/** The event matrix (D69): an NAI, what would be seen there, when from H-hour, the COA it points to, a decision point. */
+export const EVENT_COLUMNS = Object.freeze(['nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'id']);
 export const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'threat model', 'play', 'anchor', 'bearing', 'positions', 'id']);
 export const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -194,6 +197,7 @@ export function workbookTabs(project) {
       if (rows.length) tabs[`${code}_${type}`] = [GRAPHIC_COLUMNS[type], ...rows.map(graphicRow)];
     }
   }
+  tabs[TABS.events] = [EVENT_COLUMNS, ...(project.eventMatrix ?? []).map((r) => EVENT_COLUMNS.map((c) => r[c] ?? ''))];
   tabs[TABS.weapons] = [WEAPON_COLUMNS, ...coas.flatMap((c) => c.symbols.flatMap((s) => (s.weapons ?? []).map((w) => [codes.get(c.id), s.label, w.name ?? '', w.role ?? '', w.maxRange ?? '', w.minRange ?? '', w.arc ?? '', s.id])))];
   tabs[TABS.forecast] = [FORECAST_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(forecastRows)];
   tabs[TABS.light] = [LIGHT_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(lightRows)];
@@ -232,6 +236,7 @@ export function workbookSheets(project, { savedAt }) {
     ['<NAME>_polygon', 'Areas. Kind: OBJ AA EA AREA NAI TAI'],
     ['<NAME>_point', 'Points. Kind: CP DP KT CTP PT; a grid or lat and lng'],
     ['<NAME>_ring', 'Range rings and sectors: centre (a grid), radius in metres; sectors: bearing and arc in degrees'],
+    [TABS.events, 'The event matrix: one row per indicator: the NAI (as labelled on the map), what would be seen there, earliest and latest (from H-hour: H+5, H-24), the threat COA it points to (; between several), a decision point.'],
     [TABS.weapons, 'Weapons of each unit (to read: edit them in the app).'],
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
     [],
@@ -777,6 +782,23 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     }
   }
 
+  // The event matrix (D69): the Events sheet is the matrix, row for row.
+  let events;
+  const eventTab = byName(TABS.events) ? readSheet(byName(TABS.events), problems) : null;
+  if (eventTab && isEdited(eventTab)) {
+    edited.push(TABS.events);
+    const was = new Set((project.eventMatrix ?? []).map((r) => r.id));
+    const rows = []; const lines = [];
+    for (const { line, cells } of eventTab.rows) {
+      if (cells.id && !was.has(cells.id)) { problems.push({ tab: TABS.events, row: line, column: 'id', reason: 'is not a row of the event matrix (leave it empty for a new one)' }); continue; }
+      rows.push({ ...(cells.id ? { id: cells.id } : {}), ...Object.fromEntries(EVENT_COLUMNS.filter((c) => c !== 'id' && cells[c]).map((c) => [c, cells[c]])) });
+      lines.push(line);
+    }
+    const parsed = parseEventRows(rows, newId);
+    if (parsed.problems.length) problems.push(...parsed.problems.map((q) => { const m = /^rows\[(\d+)\]\.?(.*)$/.exec(q.field); return { tab: TABS.events, row: m ? lines[Number(m[1])] ?? 0 : 0, column: m?.[2] ?? '', reason: q.reason }; }));
+    else events = { before: project.eventMatrix ?? [], rows: parsed.value };
+  }
+
   // Weather: a forecast whose rows changed is replaced by them; a new name is a new forecast.
   const forecasts = new Map();
   const existing = new Map((project.weatherForecasts ?? []).map((f) => [f.name.toLowerCase(), f]));
@@ -838,7 +860,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(events ? { events } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
