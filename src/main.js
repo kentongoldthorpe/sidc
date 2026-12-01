@@ -12,6 +12,7 @@ import { SystemClock } from './adapters/system/system-clock.js';
 import { CryptoIdGenerator } from './adapters/system/crypto-id-generator.js';
 import { createAppClient } from './adapters/ui/app-client.js';
 import { mountUi } from './adapters/ui/mount-ui.js';
+import { installSelectSearch } from './adapters/ui/select-search.js';
 import { createPrefs } from './adapters/ui/prefs.js';
 import { createRecoveryStore } from './adapters/ui/recovery-store.js';
 import { createFileAccess } from './adapters/ui/file-access.js';
@@ -76,6 +77,7 @@ async function findLegacy() {
   };
 }
 
+installSelectSearch(document); // search in every dropdown (D57)
 const root = document.getElementById('app');
 let ui = null;
 let client = null;

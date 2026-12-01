@@ -59,15 +59,13 @@ describe('symbol editor', () => {
     await waitFor(() => root.querySelector('[data-preview] svg') && /valid/i.test(root.querySelector('[data-preview-status]').textContent));
   });
 
-  it('lists modifiers by category, finds entities by name, and changes lists with the symbol set', async () => {
+  it('lists modifiers by category and entities by group, and changes lists with the symbol set', async () => {
     const { root } = await mountEditor();
     button(root, 'Add unit').click();
     const groups = [...field(root, 'unit-symbol-modifier1').querySelectorAll('optgroup')].map((g) => g.label);
     assert.ok(groups.includes('Capability'), groups.join());
-    type(field(root, 'unit-symbol-search'), 'air defense');
-    assert.ok([...field(root, 'unit-symbol-entity').options].some((o) => o.value === '130100'));
-    assert.ok(![...field(root, 'unit-symbol-entity').options].some((o) => o.value === '120500'), 'armor is filtered out');
-    assert.equal(field(root, 'unit-symbol-entity').selectedOptions[0].textContent, '· Infantry', 'the chosen entity stays, by name');
+    assert.ok([...field(root, 'unit-symbol-entity').querySelectorAll('optgroup')].some((g) => g.label === 'Fires'));
+    assert.equal(field(root, 'unit-symbol-entity').selectedOptions[0].textContent, '· Infantry');
     choose(field(root, 'unit-symbol-set'), '15'); // land equipment: mobility instead of echelon
     assert.equal(field(root, 'sidc').value.slice(4, 6), '15');
     assert.equal(field(root, 'sidc').value.slice(10, 16), '000000');

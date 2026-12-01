@@ -295,7 +295,7 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     // Which fields the user has changed (the builder edits the SIDC; Pick on map edits the position).
     const touch = (event) => {
       const name = event.target.name;
-      if (!name || name.startsWith('unit-weapons') || name === 'unit-symbol-search') return; // the weapons list says when it changes
+      if (!name || name.startsWith('unit-weapons')) return; // the weapons list says when it changes
       form.touched.add(name.startsWith('unit-symbol-') ? 'sidc' : name.startsWith('details-') ? 'details' : name);
     };
     element.addEventListener('input', touch);

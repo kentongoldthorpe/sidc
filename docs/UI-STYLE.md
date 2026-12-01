@@ -9,7 +9,7 @@ All shared styles live in `css/app.css` under "Shared controls"; colours and spa
 |---|---|---|
 | Group | `<fieldset class="group"><legend>Title</legend>…</fieldset>` | Every boxed set of related controls (Base map, Slide frame, Classification marking, New line…, Symbol). One look: rounded, subtle border, small muted legend. |
 | Segmented choice | `<div class="segmented"><label><input type="radio" name="…" value="…"><span>Text</span></label>…</div>` | 2–3 short, exclusive options (slide shape, base map, data format). Real radio inputs, so keyboard and screen readers work. |
-| Dropdown | `<select>` in a `.field` | 4 or more options, or long option names (kind, side, standard identity, entity). |
+| Dropdown | `<select>` in a `.field` | 4 or more options, or long option names (kind, side, standard identity, entity). Every one is searchable (D57): a click or typing opens a list with a search box and fuzzy matching, installed once for the document (`select-search.js`); nothing to add per view. Mark one `data-native-select` to keep the browser's own list. |
 | Field | `<label class="field"><span>Name</span><input|select></label>` | Every labelled input. Two fields side by side: wrap them in `.position`. |
 | Tick box | `<label class="check"><input type="checkbox"><span>Text</span></label>` | On/off settings, inside the group they belong to. |
 | Actions | `<div class="actions">buttons…</div>` | Every row of buttons: auto width, wrapping. |

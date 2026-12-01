@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Search in every dropdown** (D57): click a dropdown or start typing in it, and a search box narrows the list by fuzzy matching ("air def", initials like "fa", a group like "fires", or a code like "121100"); arrow keys and Enter choose.
 - **Import ORBAT…** (D56) in Orders of battle: adds the orders of battle from any workbook (its `ORBAT_` sheets) or a CSV to the open project, each shown as new or replacing the one of the same name.
 - **Equipment roll-up** (D55): each unit holds only its own equipment (an `equipment` column in ORBAT and units sheets, `ZBL-08 IFV x14; QW-18 x6`, and a field in the unit and ORBAT editors). Orders of battle show each unit's total with the units under it; on a COA a unit counts the units under it that are not placed themselves, so placing a company takes it off its battalion. Exports to other systems carry the totals.
 - **Custom modifiers and combined icons** (D54): for symbols the standard has no code for, any unit icon can be a custom modifier 1 or 2 (drawn small), up to two icons can be combined at full size (artillery with anti-tank and air defence), and up to 4 letters drawn in the icon (SS, OS). Written into the symbol code (`…+C:120400+C:130100`), so they travel with it into the workbook and orders of battle; other systems get the standard code.

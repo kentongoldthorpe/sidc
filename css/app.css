@@ -526,3 +526,30 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 /* Orders of battle (Epic 8): a unit's name never wraps; placed units are marked. */
 .orbat-unit .unit-label { white-space: nowrap; font-weight: 600; }
 .orbat-unit.is-placed .unit-label { color: var(--color-text-muted); }
+
+/* Search in every dropdown (D57; select-search.js): the list that opens from a <select>. */
+.select-search {
+  position: fixed;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.25);
+  overflow: hidden;
+}
+.select-search input[type="search"] { margin: 6px; min-height: 32px; }
+.select-search-list { list-style: none; margin: 0; padding: 0 0 4px; overflow-y: auto; min-height: 0; flex: 1; }
+.select-search-option { padding: 5px 10px; cursor: pointer; font-size: 0.875rem; display: flex; gap: 8px; justify-content: space-between; align-items: baseline; }
+.select-search-option.is-active { background: var(--color-accent); color: var(--color-bg); }
+.select-search-option[aria-selected="true"] { font-weight: 600; }
+.select-search-option.is-disabled { color: var(--color-text-muted); cursor: default; }
+.select-search-text { min-width: 0; }
+.select-search-option mark { background: none; color: inherit; font-weight: 700; text-decoration: underline; }
+.select-search-in { color: var(--color-text-muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.select-search-option.is-active .select-search-in { color: inherit; opacity: 0.85; }
+.select-search-group { padding: 6px 10px 2px; font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.select-search-none { padding: 8px 10px; color: var(--color-text-muted); font-size: 0.8125rem; }

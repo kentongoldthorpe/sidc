@@ -1,6 +1,6 @@
 // The symbol picker: every field of a 20-digit SIDC (MIL-STD-2525D; 2525E codes too) as lists, from
 // the standard's own tables (symbology-2525d.js): version, context, standard identity, symbol set,
-// status, headquarters / task force / dummy, echelon or mobility, the entity (searchable), and the
+// status, headquarters / task force / dummy, echelon or mobility, the entity, and the
 // sector 1 and 2 modifiers by category. It is bound to a SIDC text field: choosing in a list writes
 // the code (and fires the field's input and change events, so its preview follows); typing a code
 // sets the lists. A code the tables do not have is kept and shown as "other".
@@ -90,7 +90,6 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
   const status = select('status', 'Status');
   const hq = select('hq', 'HQ / task force / dummy');
   const amplifier = select('amplifier', 'Echelon');
-  const search = el('input', { attrs: { name: `${name}-search`, type: 'search', autocomplete: 'off', placeholder: 'Find, e.g. armor or mortar', 'aria-label': 'Find an entity' } });
   const entity = select('entity', 'Entity');
   const modifier1 = select('modifier1', 'Modifier 1');
   const modifier2 = select('modifier2', 'Modifier 2');
@@ -104,7 +103,6 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
   const element = el('div', { class: 'symbol-picker', dataset: { symbolPicker: '' } },
     el('div', { class: 'position' }, identity.row, set.row),
     el('div', { class: 'position' }, amplifier.row, hq.row),
-    el('label', { class: 'field' }, el('span', { text: 'Find an entity' }), search),
     entity.row, modifier1.row, modifier2.row,
     el('details', { class: 'more', dataset: { pickerCombine: '' } }, el('summary', { text: 'Combine icons, add text (not in the standard)' }),
       el('p', { class: 'hint', text: 'For a symbol the standard has no code for: draw other land unit icons at full size with this one (artillery with anti-tank and air defence), or letters in the icon. Custom modifiers 1 and 2 are in their lists above.' }),
@@ -131,10 +129,9 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
     amplifier.row.hidden = !amps;
     amplifier.row.firstChild.textContent = AMPLIFIER_LABEL[parts.set] ?? 'Echelon';
     if (amps) fill(amplifier.control, amps, parts.amplifier);
-    const q = search.value.trim().toLowerCase();
-    // A search filters the list, but keeps the chosen entity (by its own name) so the code is not lost.
-    const entities = (s?.entities ?? []).filter((e) => e[0] !== '000000' && (!q || e[0] === parts.entity || e[1].toLowerCase().includes(q) || e[3].toLowerCase().includes(q)));
-    grouped(entity.control, entities, ['000000', q ? `${entities.length} found (or unspecified)` : 'Unspecified'], parts.entity, (e) => e[3], (e) => `${'· '.repeat(e[2])}${e[1]}`);
+    // Every list is searched by typing in it (select-search.js, D57).
+    const entities = (s?.entities ?? []).filter((e) => e[0] !== '000000');
+    grouped(entity.control, entities, ['000000', 'Unspecified'], parts.entity, (e) => e[3], (e) => `${'· '.repeat(e[2])}${e[1]}`);
     grouped(modifier1.control, s?.modifier1 ?? [], ['00', 'None'], parts.modifier1, (m) => m[2], (m) => m[1]);
     grouped(modifier2.control, s?.modifier2 ?? [], ['00', 'None'], parts.modifier2, (m) => m[2], (m) => m[1]);
     withCustom(modifier1.control, 'modifier1');
@@ -183,9 +180,7 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
     if (!s?.modifier1.some((m) => m[0] === parts.modifier1)) parts.modifier1 = '00';
     if (!s?.modifier2.some((m) => m[0] === parts.modifier2)) parts.modifier2 = '00';
     if (!AMPLIFIERS[parts.set]?.some(([c]) => c === parts.amplifier)) parts.amplifier = '00';
-    search.value = '';
   });
-  search.addEventListener('input', lists);
   const fromInput = () => {
     const p = splitSidc(input.value);
     note.textContent = p || !input.value.trim() ? '' : 'Not a 20-digit SIDC: the lists show the last one that was.';
