@@ -89,7 +89,7 @@ describe('the workbook (the app as engine, the file as state)', () => {
     const { sheets } = await readXlsx(t.downloads[0].bytes);
     const units = sheets.find((s) => s.name === 'COA_1_units').rows;
     units[1][UNIT_COLUMNS.indexOf('mgrs')] = '18S UJ 2420 0710';
-    units.push(['Recon', INF, '', '', '', '', '', '', '18S UJ 2500 0700']);
+    units.push(['Recon', INF, '', '', '', '', '', '', '', '18S UJ 2500 0700']);
     const edited = await writeXlsx(sheets);
 
     const input = t.host.querySelector('input[type="file"][accept^=".xlsx"]');

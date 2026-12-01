@@ -40,4 +40,32 @@ describe('orders of battle', () => {
     const placed = (await client.ask('coa.get', { coaId: coa.id })).value.symbols;
     assert.deepEqual(placed.map((s) => [s.label, s.position]), [['2/21', { lat: 38.9, lng: -77 }]]);
   });
+
+  it('lists each unit’s own equipment and its total with the units under it, edited as text (D55)', async () => {
+    const { client } = createTestApp();
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    const APC = '10061000001211020000';
+    await client.send('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '2-21', details: { equipment: [{ name: 'ZBL-08C ACV', count: 2 }] } },
+      { sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' }, details: { equipment: [{ name: 'ZBL-08 IFV', count: 14 }] } },
+      { sidc: APC, label: '2/2-21', modifiers: { higherFormation: '2-21' }, details: { equipment: [{ name: 'ZBL-08 IFV', count: 14 }] } },
+    ] });
+    const selection = createSelection(coa.id);
+    const activeCoa = createActiveCoa({ client, selection });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    const line = (label) => host.querySelector(`[data-orbat-unit="${label}"] [data-orbat-equipment]`)?.textContent;
+    await waitFor(() => line('2-21'));
+    assert.equal(line('2-21'), 'ZBL-08C ACV x2; ZBL-08 IFV x28 with its 2 units (its own: ZBL-08C ACV x2)');
+    assert.equal(line('1/2-21'), 'ZBL-08 IFV x14');
+    host.querySelectorAll('[data-orbat-unit="1/2-21"] button')[1].click(); // Edit
+    await waitFor(() => host.querySelector('[name="orbat-equipment"]'));
+    assert.equal(host.querySelector('[name="orbat-equipment"]').value, 'ZBL-08 IFV x14');
+    type(host.querySelector('[name="orbat-equipment"]'), 'ZBL-08 IFV x10; QW-18 x2');
+    button(host.querySelector('[data-orbat-editor]'), 'Save').click();
+    await waitFor(() => /x24/.test(line('2-21') ?? ''));
+    assert.equal(line('2-21'), 'ZBL-08C ACV x2; ZBL-08 IFV x24; QW-18 x2 with its 2 units (its own: ZBL-08C ACV x2)');
+  });
 });

@@ -41,3 +41,26 @@ describe('orders of battle', () => {
     errorOf(await other.dispatch('project.import', { document: { ...file, orbats: [{ id: 'x' }] } }), 'IMPORT_INVALID');
   });
 });
+
+describe('orbat.strength (D55)', () => {
+  it('totals each placed unit with its units not on the COA', async () => {
+    const h = createHarness();
+    const IFV = (n) => ({ equipment: [{ name: 'ZBL-08 IFV', count: n }] });
+    okValue(await h.dispatch('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '2-21', details: { equipment: [{ name: 'ZBL-08C ACV', count: 2 }] } },
+      { sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' }, details: IFV(14) },
+      { sidc: APC, label: '2/2-21', modifiers: { higherFormation: '2-21' }, details: IFV(14) },
+    ] }));
+    const coa = okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    const bn = okValue(await h.dispatch('symbol.add', { coaId: coa.id, expectedRevision: 1, sidc: APC, label: '2-21', position: { lat: 1, lng: 1 }, details: { equipment: [{ name: 'ZBL-08C ACV', count: 2 }] } })).symbol;
+    let s = okValue(await h.query('orbat.strength', { coaId: coa.id }));
+    assert.deepEqual(s.units[0].total, [{ name: 'ZBL-08C ACV', count: 2 }, { name: 'ZBL-08 IFV', count: 28 }]);
+    okValue(await h.dispatch('symbol.add', { coaId: coa.id, expectedRevision: 2, sidc: APC, label: '1/2-21', position: { lat: 1, lng: 2 }, details: IFV(14) }));
+    s = okValue(await h.query('orbat.strength', { coaId: coa.id }));
+    const byLabel = Object.fromEntries(s.units.map((u) => [u.label, u]));
+    assert.deepEqual(byLabel['2-21'].total, [{ name: 'ZBL-08C ACV', count: 2 }, { name: 'ZBL-08 IFV', count: 14 }], 'the company on the map is taken off');
+    assert.deepEqual(byLabel['2-21'].includes, ['2/2-21']);
+    assert.equal(byLabel['2-21'].symbolId, bn.id);
+    assert.equal(byLabel['1/2-21'].orbat, '21 BDE');
+  });
+});

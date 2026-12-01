@@ -11,6 +11,7 @@ import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/pa
 import { buildKmz } from '../../exchange/kmz.js';
 import { buildTakPackage } from '../../exchange/cot.js';
 import { DATA_FORMATS, writeCoaData, titleOf } from '../../files/coa-data.js';
+import { coaWithTotals } from '../../../domain/equipment.js';
 import { wrapLng } from '../../../shared/values.js';
 import { createActiveCoa } from '../active-coa.js';
 
@@ -298,6 +299,12 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       const loaded = await client.ask('coa.get', { coaId: id });
       if (!loaded.ok) return describeError(loaded.error);
       coas.push(loaded.value);
+    }
+    // Other systems get each unit's equipment with the units under it that are not on the map (D55);
+    // the app's own files (JSON, CSV) keep each unit's own.
+    if (!['json', 'csv', 'weapons'].includes(dataFormat)) {
+      const orbats = await client.ask('orbat.list');
+      if (orbats.ok && orbats.value.length) coas.splice(0, coas.length, ...coas.map((c) => coaWithTotals(c, orbats.value)));
     }
     const format = EXPORT_FORMATS[dataFormat];
     const fileName = slideFileName(baseName, formatDtg(new Date().toISOString()), format.extension);

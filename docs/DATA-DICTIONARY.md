@@ -139,7 +139,7 @@ A value copied into each unit (and template unit, and unit template), not a refe
 | Field | Type | Notes |
 |---|---|---|
 | `strength` | text | ≤ 50 |
-| `equipment` | list | up to 50 `{ name (1–60), count (0–100 000) }` |
+| `equipment` | list | up to 50 `{ name (1–60), count (0–100 000) }`: the unit's **own** (D55); totals with the units under it are computed (`orbat.strength`). In the workbook: `NAME xN; …` |
 | `reference` | text | ≤ 200: where the data came from; respect its markings |
 | `notes` | text | ≤ 1000 |
 

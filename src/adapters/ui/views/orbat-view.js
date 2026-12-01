@@ -4,6 +4,7 @@
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
+import { equipmentText, readEquipmentText, rollUp, orbatTree } from '../../../domain/equipment.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
 
 const DEFAULT_SIDC = '10061000001211000000';
@@ -62,6 +63,15 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     placedLine.textContent = coa && !coa.layer
       ? `${placed} of ${o.units.length} placed in ${coa.name}${placed < o.units.length ? `; not yet: ${o.units.filter((u) => !isPlaced(u)).map((u) => u.label || '(no name)').slice(0, 8).join(', ')}${o.units.length - placed > 8 ? ', …' : ''}` : '.'}`
       : 'Select a COA to place these units in it.';
+    // Each unit's equipment: its own, and with every unit under it (D55; the master view: nothing placed).
+    const totals = rollUp(o.units);
+    const under = orbatTree(o.units).children;
+    const equipmentLine = (u) => {
+      const own = equipmentText(u.details?.equipment);
+      const k = u.label.trim().toLowerCase();
+      if (!under.has(k)) return own;
+      return `${equipmentText(totals.get(k)?.equipment) || 'none listed'} with its ${under.get(k).length} unit${under.get(k).length === 1 ? '' : 's'}${own ? ` (its own: ${own})` : ''}`;
+    };
     table.replaceChildren(...o.units.map((u, i) => el('li', { class: `orbat-unit${isPlaced(u) ? ' is-placed' : ''}`, dataset: { orbatUnit: u.label } },
       el('div', { class: 'list-row' },
         thumb(u.sidc),
@@ -70,7 +80,8 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
         el('span', { class: 'actions' },
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Place ${u.label} on the map` }, dataset: { placeUnit: '' }, text: 'Place', on: { click: () => place(u) } }),
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
-          el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))))));
+          el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))),
+      equipmentLine(u) ? el('p', { class: 'hint orbat-equipment', dataset: { orbatEquipment: '' }, text: equipmentLine(u) }) : null)));
   }
 
   async function load() {
@@ -118,6 +129,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     const quantity = el('input', { attrs: { name: 'orbat-quantity', autocomplete: 'off', maxlength: 9 } });
     const comments = el('input', { attrs: { name: 'orbat-comments', autocomplete: 'off', maxlength: 20 } });
     const hvt = el('input', { attrs: { type: 'checkbox', name: 'orbat-hvt' } });
+    const equipment = el('input', { attrs: { name: 'orbat-equipment', autocomplete: 'off', placeholder: 'e.g. ZBL-08 IFV x14 (its own, not its sub-units\u2019)' } });
     const preview = el('span', { class: 'unit-thumb' });
     const showSidc = (value) => {
       symbol.set(value);
@@ -134,6 +146,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       hvt.checked = t.hvt === true;
       weapons = t.weapons ?? [];
       details = t.details ?? {};
+      equipment.value = equipmentText(details.equipment);
     });
     showSidc(u?.sidc ?? DEFAULT_SIDC);
     label.value = u?.label ?? '';
@@ -142,8 +155,12 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     comments.value = u?.modifiers.staffComments ?? '';
     hvt.checked = u?.hvt === true;
     fromTemplate.value = u?.template ?? '';
+    equipment.value = equipmentText(details.equipment);
 
     async function onSave() {
+      const own = readEquipmentText(equipment.value); // the unit's own (D55): its sub-units' are theirs
+      const { equipment: _old, ...otherDetails } = details;
+      details = { ...otherDetails, ...(own.length ? { equipment: own } : {}) };
       const modifiers = { ...(u?.modifiers ?? {}), higherFormation: higher.value.trim(), quantity: quantity.value.trim(), staffComments: comments.value.trim() };
       for (const k of Object.keys(modifiers)) if (!modifiers[k]) delete modifiers[k];
       const next = { ...(u?.id ? { id: u.id } : {}), sidc: sidc.value.trim(), label: label.value.trim(), modifiers, ...(hvt.checked ? { hvt: true } : {}),
@@ -158,6 +175,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       el('div', { class: 'preview-row' }, field('SIDC', sidc), preview),
       el('div', { class: 'position' }, field('Name', label), field('Higher formation', higher)),
       el('div', { class: 'position' }, field('Quantity', quantity), field('Staff comments', comments)),
+      field('Equipment, its own', equipment),
       el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })),
       el('div', { class: 'actions' },
         el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Save', on: { click: onSave } }),

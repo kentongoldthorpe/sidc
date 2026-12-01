@@ -25,6 +25,7 @@ import { readWeatherCsv, writeForecastCsv, writeLightCsv, FORECAST_CSV_COLUMNS, 
 import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { mgrsOf } from '../../domain/mgrs.js';
 import { parseSymbolFields, MODIFIER_NAMES } from '../../domain/map-symbol.js';
+import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
 import { parseNewGraphic, shapeOf } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
@@ -40,7 +41,7 @@ const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'poin
 const SHEET_NAME_MAX = 31;
 const CHUNK = 30000; // characters per _data cell (Excel's limit is 32 767)
 
-export const ORBAT_COLUMNS = Object.freeze(['label', 'sidc', 'higherFormation', 'additionalInformation', 'staffComments', 'quantity', 'hvt', 'template', 'id']);
+export const ORBAT_COLUMNS = Object.freeze(['label', 'sidc', 'higherFormation', 'additionalInformation', 'staffComments', 'quantity', 'hvt', 'template', 'equipment', 'id']);
 /** A units sheet starts with an ORBAT's columns (in the same order: copy rows across), then the rest. */
 export const UNIT_COLUMNS = Object.freeze([...ORBAT_COLUMNS.slice(0, -1), 'mgrs', 'lat', 'lng', 'facing', 'direction', 'dtg', 'id']);
 export const GRAPHIC_COLUMNS = Object.freeze({
@@ -54,7 +55,7 @@ export const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'template', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'template', 'equipment', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -110,11 +111,11 @@ const CODE_OF = Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k
 const pointText = (p) => mgrsOf(p) ?? `${p.lat} ${p.lng}`;
 
 export function orbatRow(u) {
-  const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', template: u.template ?? '', id: u.id };
+  const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', template: u.template ?? '', equipment: equipmentText(u.details?.equipment), id: u.id };
   return ORBAT_COLUMNS.map((c) => cells[c] ?? '');
 }
 export function unitRow(s) {
-  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', template: '', mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
+  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', template: '', equipment: equipmentText(s.details?.equipment), mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
   return UNIT_COLUMNS.map((c) => cells[c] ?? '');
 }
 export function graphicRow(g) {
@@ -280,6 +281,11 @@ function unitFields(cells, changed, original, templates) {
     for (const k of ['weapons', 'details']) if (t[k]) f[k] = t[k];
     if (t.facing !== undefined && !has('facing')) f.facing = t.facing;
     f.template = t.name;
+  }
+  if (has('equipment')) { // the unit's own equipment, "NAME xN; …" (D55): replaces the list, keeps the other details
+    const { equipment: _old, ...rest } = f.details ?? original?.details ?? {};
+    const equipment = readEquipmentText(cells.equipment);
+    f.details = { ...rest, ...(equipment.length ? { equipment } : {}) };
   }
   return { fields: f };
 }

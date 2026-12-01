@@ -70,7 +70,7 @@ describe('the workbook', () => {
     const units = sheet(sheets, 'COA_1_units').rows;
     units.find((r) => r.at(-1) === u1.id)[col('label', UNIT_COLUMNS)] = '1 MRC (-)';
     units.splice(units.findIndex((r) => r.at(-1) === u2.id), 1);
-    units.push(['Recon', INF, '', '', '', '', 'x', '', '18S UJ 2500 0700']);
+    units.push(['Recon', INF, '', '', '', '', 'x', '', '', '18S UJ 2500 0700']);
     const naiRow = sheet(sheets, 'EVENT_TEMP_polygon').rows[1];
     naiRow[col('points', GRAPHIC_COLUMNS.polygon)] = '18S UJ 2300 0610; 18S UJ 2400 0610; 18S UJ 2400 0710';
     sheet(sheets, 'EVENT_TEMP_point').rows.push(['3', 'KT', 'N', '', '38.9N 77.02W']);
@@ -91,7 +91,7 @@ describe('the workbook', () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
     sheets.splice(5, 0,
-      { name: 'COA_2_units', rows: [UNIT_COLUMNS, ['A', INF, '', '', '', '', '', '', '18S UJ 2348 0648']] },
+      { name: 'COA_2_units', rows: [UNIT_COLUMNS, ['A', INF, '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
       { name: 'OBSTACLES_line', rows: [GRAPHIC_COLUMNS.line, ['Wire', 'LN', 'H', '', '', '18S UJ 2200 0600; 18S UJ 2300 0600']] },
       { name: 'ORBAT_3_MRB', rows: [ORBAT_COLUMNS, ['1/3', APC], ['2/3', '', '', '', '', '', '', 'BMP-2 Coy']] });
     const plan = planWorkbook(sheets, { newId });
@@ -105,7 +105,7 @@ describe('the workbook', () => {
     const sheets = await roundTrip(doc);
     const orbat = sheet(sheets, 'ORBAT_21_APC').rows.slice(1);
     const units = sheet(sheets, 'COA_1_units').rows;
-    orbat.forEach((r, i) => units.push([...r.slice(0, ORBAT_COLUMNS.length - 1), `18S UJ 25${i}0 0700`])); // columns A–H, then the grid
+    orbat.forEach((r, i) => units.push([...r.slice(0, ORBAT_COLUMNS.length - 1), `18S UJ 25${i}0 0700`])); // columns A–I, then the grid
     const plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.problems, []);
     const added = plan.coas[0].after.symbols.slice(-2);
@@ -125,7 +125,7 @@ describe('the workbook', () => {
     sheets = await roundTrip(doc);
     sheet(sheets, 'COA_1_units').rows[1][col('mgrs', UNIT_COLUMNS)] = '18S ZZ 99';
     sheet(sheets, 'COA_1_line').rows[1][1] = 'OBJ';
-    sheet(sheets, 'COA_1_units').rows.push(['X', '', '', '', '', '', '', 'Nope', '18S UJ 2348 0648']);
+    sheet(sheets, 'COA_1_units').rows.push(['X', '', '', '', '', '', '', 'Nope', '', '18S UJ 2348 0648']);
     plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'mgrs'], ['COA_1_units', 4, 'template'], ['COA_1_line', 2, 'kind']]);
     assert.match(plan.problems[2].reason, /put it on a _polygon sheet/);
@@ -133,7 +133,7 @@ describe('the workbook', () => {
 
   it('a workbook with no _data (made by hand) is all new: a shell to load everything at once', async () => {
     const sheets = [
-      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', INF, '', '', '', '', '', '', '18S UJ 2348 0648']] },
+      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', INF, '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
       { name: 'COA_A_line', rows: [GRAPHIC_COLUMNS.line, ['PL GOLD', 'PL', 'F', '', '', '18S UJ 2200 0600; 18S UJ 2600 0600']] },
       { name: 'ORBAT_ENEMY', rows: [ORBAT_COLUMNS, ['1/21', APC]] },
       { name: 'Light', rows: [['forecast', 'date', 'sunrise', 'sunset'], ['Fcst', '2026-11-29', 0.2708333333, 1700]] },
@@ -190,5 +190,28 @@ describe('the workbook, saved by other programs', () => {
     assert.deepEqual([plan.problems, plan.edited], [[], []]);
     assert.equal(plan.project.coas[0].name, 'COA 1');
     assert.match(plan.notes[0], /saved before sheets were named by the convention/);
+  });
+});
+
+describe('the equipment column (D55)', () => {
+  it('writes a unit’s own equipment as text, and reads an edit back keeping its other details', async () => {
+    const h = createHarness();
+    okValue(await h.dispatch('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '2-21', details: { strength: '57 veh', equipment: [{ name: 'ZBL-08C ACV', count: 2 }] } },
+      { sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' } },
+    ] }));
+    const doc = okValue(await h.query('project.export'));
+    const sheets = await roundTrip(doc);
+    const rows = sheet(sheets, 'ORBAT_21_BDE').rows;
+    const e = col('equipment', ORBAT_COLUMNS);
+    assert.equal(rows[1][e], 'ZBL-08C ACV x2');
+    rows[1][e] = 'ZBL-08C ACV x2; QW-18 x6';
+    rows[2][e] = 'ZBL-08 IFV x14';
+    const plan = planWorkbook(sheets, { newId });
+    assert.deepEqual(plan.problems, []);
+    const [u1, u2] = plan.orbats[0].after.units;
+    assert.deepEqual(u1.details, { strength: '57 veh', equipment: [{ name: 'ZBL-08C ACV', count: 2 }, { name: 'QW-18', count: 6 }] });
+    assert.deepEqual(u2.details, { equipment: [{ name: 'ZBL-08 IFV', count: 14 }] });
+    assert.equal(col('equipment', UNIT_COLUMNS), e, 'the same column in every units sheet');
   });
 });

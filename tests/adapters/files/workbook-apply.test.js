@@ -49,8 +49,8 @@ describe('opening and saving a workbook', () => {
     const { sheets } = await readXlsx(s.bytes);
     const units = sheets.find((x) => x.name === 'COA_1_units').rows;
     units[1][UNIT_COLUMNS.indexOf('mgrs')] = '18S UJ 2420 0710';
-    units.push(['Recon', INF, '', '', '', '', '', '', '18S UJ 2500 0700']);
-    sheets.push({ name: 'COA_2_units', rows: [UNIT_COLUMNS, ['Scout', INF, '', '', '', '', '', '', '18S UJ 2500 0800']] }); // a new sheet: a new COA
+    units.push(['Recon', INF, '', '', '', '', '', '', '', '18S UJ 2500 0700']);
+    sheets.push({ name: 'COA_2_units', rows: [UNIT_COLUMNS, ['Scout', INF, '', '', '', '', '', '', '', '18S UJ 2500 0800']] }); // a new sheet: a new COA
     sheets.find((x) => x.name === TABS.light).rows[1][3] = '0650';
     const o = await open(await writeXlsx(sheets.map((x) => ({ ...x }))));
     assert.deepEqual(o.preview.coas.map((c) => [c.name, c.isNew, c.changes.map((x) => `${x.action} ${x.name}: ${x.detail}`)]), [

@@ -2,6 +2,7 @@
 // queries. Stored in the open project's "orbats" collection; carried by the project file.
 import { defineMessage, checkId, checkRevision, validationFailed } from '../message-definition.js';
 import { createOrbat, updateOrbat, readOrbat } from '../../domain/orbat.js';
+import { coaStrength } from '../../domain/equipment.js';
 import { ok, err } from '../../shared/result.js';
 import { ErrorCode } from '../../shared/errors.js';
 
@@ -89,4 +90,23 @@ export const getOrbatMessage = defineMessage({
   },
 });
 
-export const ORBAT_MESSAGES = Object.freeze([createOrbatMessage, updateOrbatMessage, deleteOrbatMessage, listOrbatsMessage, getOrbatMessage]);
+/**
+ * orbat.strength { coaId } → ok({ coaId, units: [{ symbolId, label, own, total, includes, orbat }] }) (D55):
+ * each unit on the COA with its own equipment and its total with the units under it (in its order
+ * of battle, by higherFormation) that are not on the COA themselves.
+ */
+export const orbatStrengthMessage = defineMessage({
+  kind: 'query', type: 'orbat.strength', v: 1, required: ['coaId'],
+  async handle({ payload: { coaId }, ports: { documentRepository, coaStore } }) {
+    const problems = checkId('coaId', coaId);
+    if (problems.length) return validationFailed('Invalid orbat.strength payload', problems);
+    const coa = await coaStore.get(coaId);
+    if (!coa.ok) return coa;
+    const orbats = await listOrbats(documentRepository);
+    if (!orbats.ok) return orbats;
+    const strength = coaStrength(coa.value, orbats.value);
+    return ok({ coaId, units: coa.value.symbols.map((s) => ({ symbolId: s.id, label: s.label, ...strength.get(s.id) })) });
+  },
+});
+
+export const ORBAT_MESSAGES = Object.freeze([createOrbatMessage, updateOrbatMessage, deleteOrbatMessage, listOrbatsMessage, getOrbatMessage, orbatStrengthMessage]);

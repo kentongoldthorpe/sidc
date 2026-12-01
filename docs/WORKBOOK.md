@@ -57,7 +57,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `README` | What the file is, the marking, when it was saved, the convention | No |
 | `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, `id` | Name, description, type, slides; a new row adds a COA or layer |
 | `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
-| `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `template`, `id` | Yes |
+| `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `template`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
 | `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
 | `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
@@ -86,11 +86,26 @@ the unit's own, at most twice), `+T:` and up to 4 letters (text in the icon). Fo
 `10061000151100000000+T:SS` a frame with SS in it. The symbol picker writes these; you can type
 them. Other systems (TAK, NVG, GeoJSON) get the code without the extension.
 
+### Equipment and the roll-up (D55)
+
+An order of battle is a tree: a unit's `higherFormation` names its parent (a unit of the same order
+of battle). Each unit's `equipment` is **its own only**: a battalion's is its headquarters' and
+anything not in a company; each company's is its own. The app adds them up:
+
+- In **Orders of battle**, each unit shows its total with every unit under it (the master view).
+- On a COA, a unit stands for itself **and every unit under it that is not on that COA**. Put the
+  battalion alone: it counts all its companies. Put one of its companies on the COA too: the
+  battalion's total drops by that company's. The unit editor says what a unit's total includes.
+- Exports for other systems (GeoJSON, KML, KMZ, NVG, CoT/TAK) carry those totals; the app's own files
+  keep each unit's own equipment.
+
+A COA unit counts as an order-of-battle unit when it has the same name (as for **placed**).
+
 ### Orders of battle into COAs
 
-The first eight columns of an `ORBAT_…` sheet are the first eight of every `…_units` sheet. So: build
+The first nine columns of an `ORBAT_…` sheet are the first nine of every `…_units` sheet. So: build
 the order of battle in the app (its symbol picker makes the codes, modifiers included), save, then in Excel select the
-ORBAT's rows (columns A to H), paste them into a COA's units sheet, and type the grids in the `mgrs`
+ORBAT's rows (columns A to I), paste them into a COA's units sheet, and type the grids in the `mgrs`
 column. Open the workbook: the new units are shown, then added. A unit's `template` names a unit
 template in the project; it fills in the symbol (when `sidc` is blank) and copies the weapons and
 details.

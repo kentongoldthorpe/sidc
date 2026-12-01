@@ -8,6 +8,7 @@ import { mountSymbolPicker, DEFAULT_SIDC } from './symbol-picker.js';
 import { createActiveCoa } from '../active-coa.js';
 import { mountWeaponsEditor } from './weapons-editor.js';
 import { unitFromTemplate } from '../../../domain/unit-template.js';
+import { equipmentText, readEquipmentText } from '../../../domain/equipment.js';
 
 const TEXT_MODIFIERS = Object.freeze([
   ['higherFormation', 'Higher formation'], ['additionalInformation', 'Additional information'],
@@ -35,6 +36,7 @@ function formFieldFor(problemField) {
   if (problemField.startsWith('modifiers.')) return problemField.slice('modifiers.'.length);
   if (problemField.startsWith('weapons')) return 'weapons';
   if (/^details\.(strength|reference|notes)$/.test(problemField)) return problemField.replace('.', '-');
+  if (problemField.startsWith('details.equipment')) return 'details-equipment';
   return problemField;
 }
 
@@ -259,6 +261,9 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     fields.weapons = weapons.element; errors.weapons = errorSlot('weapons');
     const detailRows = [['details-strength', 'Strength'], ['details-reference', 'Source / reference'], ['details-notes', 'Notes']]
       .flatMap(([name, label]) => add(name, input(name, label)));
+    // Its own equipment only: what its companies hold is theirs, added up by the order of battle (D55).
+    const equipmentRows = add('details-equipment', input('details-equipment', 'Equipment, its own (e.g. ZBL-08C ACV x2; QW-18 x6)'));
+    const strengthNote = el('p', { class: 'hint', dataset: { strengthNote: '' } });
 
     const linkNote = el('div', { class: 'link-note', dataset: { linkNote: '' } });
     const element = el('form', { class: 'unit-form', dataset: { unitForm: '' }, attrs: { novalidate: true }, on: { submit: onSave } },
@@ -275,6 +280,7 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
       el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })), errors.hvt,
       ...facingRows,
       weapons.element, errors.weapons,
+      ...equipmentRows, strengthNote,
       el('details', { class: 'more' }, el('summary', { text: 'More fields' }), ...modifierRows, ...directionRows),
       el('details', { class: 'more' }, el('summary', { text: 'Details (strength, source, notes)' }), ...detailRows),
       el('div', { class: 'actions' },
@@ -283,7 +289,7 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
         mode === 'edit' ? el('button', { attrs: { type: 'button' }, text: 'Copy unit', on: { click: copyEditedUnit } }) : null,
         mode === 'edit' ? el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete unit', on: { click: askDelete } }) : null));
 
-    form = { mode, symbolId, element, fields, errors, preview, status, pickButton, weapons, linkNote, symbolPicker, previewTimer: null, touched: new Set() };
+    form = { mode, symbolId, element, fields, errors, preview, status, pickButton, weapons, linkNote, symbolPicker, strengthNote, previewTimer: null, touched: new Set() };
     fillForm(symbol ?? { sidc: DEFAULT_SIDC, label: '', position: null, modifiers: {} }, { onlyUntouched: false });
 
     // Which fields the user has changed (the builder edits the SIDC; Pick on map edits the position).
@@ -365,8 +371,9 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     if (!(onlyUntouched && form.touched.has('weapons'))) form.weapons.set(symbol.weapons ?? []);
     if (!(onlyUntouched && form.touched.has('details'))) {
       for (const key of ['strength', 'reference', 'notes']) f[`details-${key}`].value = symbol.details?.[key] ?? '';
-      form.equipment = symbol.details?.equipment; // kept as it is (edited through import for now)
+      f['details-equipment'].value = equipmentText(symbol.details?.equipment);
     }
+    renderStrength();
     let sidcChanged = false;
     for (const [name, value] of Object.entries(values)) {
       if (onlyUntouched && form.touched.has(name)) continue;
@@ -448,12 +455,26 @@ export function mountSymbolEditorView({ client, root, selection, symbolSelection
     if (unplaced.length) showAlert(unplaced.join('. '));
   }
 
+  /** "With 1/2-21, 2/2-21 (not on this COA): …": the unit's total from its order of battle (D55). */
+  async function renderStrength() {
+    const shown = form;
+    if (!shown || shown.mode !== 'edit' || !coa) { if (shown) shown.strengthNote.textContent = ''; return; }
+    const r = await client.ask('orbat.strength', { coaId: coa.id });
+    if (form !== shown) return;
+    const u = r.ok ? r.value.units.find((x) => x.symbolId === shown.symbolId) : null;
+    const under = u?.includes ?? [];
+    shown.strengthNote.textContent = under.length
+      ? `With the ${under.length} unit${under.length === 1 ? '' : 's'} under it not on this COA (${under.slice(0, 6).join(', ')}${under.length > 6 ? ', …' : ''}): ${equipmentText(u.total) || 'no equipment listed'}.`
+      : u?.orbat ? `Every unit under it in ${u.orbat} is on this COA (or it has none): its own equipment only.` : '';
+  }
+
   function readForm() {
     const f = form.fields;
     const modifiers = Object.fromEntries(TEXT_MODIFIERS.map(([name]) => [name, f[name].value]));
     if (f.direction.value.trim() !== '') modifiers.direction = toNumber(f.direction.value);
     const details = Object.fromEntries(['strength', 'reference', 'notes'].map((k) => [k, f[`details-${k}`].value]).filter(([, v]) => v.trim() !== ''));
-    if (form.equipment) details.equipment = form.equipment;
+    const equipment = readEquipmentText(f['details-equipment'].value);
+    if (equipment.length) details.equipment = equipment;
     return {
       sidc: f.sidc.value, label: f.label.value,
       // A typed grid goes as it is: the app reads it, stores the square's centre and it reads back as typed.

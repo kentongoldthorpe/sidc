@@ -11,6 +11,7 @@
 // Every feature also has simplestyle-spec properties (stroke, stroke-width, fill, fill-opacity,
 // marker-color), which many viewers draw directly and the KML writer turns into styles.
 import { standardSidc, hasExtras } from '../../domain/sidc.js';
+import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
 import { mgrsOf } from '../../domain/mgrs.js';
 import { graphicColor, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo } from '../../domain/geodesy.js';
@@ -25,9 +26,6 @@ export const STYLE_KEYS = Object.freeze(['stroke', 'stroke-width', 'stroke-opaci
 const position = (p) => [p.lng, p.lat];
 const r6 = (n) => Math.round(n * 1e6) / 1e6;
 const closedRing = (points) => [...points, points[0]].map((p) => [r6(p.lng), r6(p.lat)]);
-
-/** "T-72B3 x10; BMP-2 x1" */
-export const equipmentText = (list) => list.map((e) => `${e.name} x${e.count}`).join('; ');
 
 /** A unit's flat fields (everything but geometry and style). */
 export function unitProperties(u) {
@@ -104,12 +102,7 @@ const WEAPON_FIELD = /^weapon(\d+)_(name|role|max_m|min_m|arc_deg)$/;
 const WEAPON_KEYS = Object.freeze({ name: 'name', role: 'role', max_m: 'maxRange', min_m: 'minRange', arc_deg: 'arc' });
 
 /** "T-72B3 x10; BMP-2 x1" → [{ name, count }] (a part that does not read stays text, so the core reports it). */
-export function readEquipment(text) {
-  return String(text).split(';').map((s) => s.trim()).filter(Boolean).map((part) => {
-    const m = /^(.*?)\s*[x×]\s*(\d+)$/i.exec(part);
-    return m ? { name: m[1].trim(), count: Number(m[2]) } : { name: part, count: 1 };
-  });
-}
+export function readEquipment(text) { return readEquipmentText(text); }
 
 /**
  * A v2 feature's properties → what the GeoJSON importer already understands: units with weapons
