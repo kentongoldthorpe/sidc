@@ -3974,6 +3974,8 @@ Object.defineProperties(__exports, {
   "MAX_TEMPLATE_GRAPHICS": { get: () => MAX_TEMPLATE_GRAPHICS, enumerable: true },
   "MAX_UNIT_SYSTEMS": { get: () => MAX_UNIT_SYSTEMS, enumerable: true },
   "TEMPLATE_UNIT_KEYS": { get: () => TEMPLATE_UNIT_KEYS, enumerable: true },
+  "TASK_MAX": { get: () => TASK_MAX, enumerable: true },
+  "PURPOSE_MAX": { get: () => PURPOSE_MAX, enumerable: true },
   "checkModelFields": { get: () => checkModelFields, enumerable: true },
   "parseTemplate": { get: () => parseTemplate, enumerable: true },
   "createThreatModel": { get: () => createThreatModel, enumerable: true },
@@ -3996,7 +3998,7 @@ Object.defineProperties(__exports, {
 //
 //   ThreatModel { id, revision, name, description, createdAt, updatedAt, formation: Template, coas: [] }
 //   Template    { units: TemplateUnit[], graphics: TemplateGraphic[], grid?: ZoneGrid (zone-grid.js, D59) }
-//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y }, cell?: { zone, lane, slot } }
+//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y }, cell?: { zone, lane, slot }, task?, purpose? (D67) }
 //   TemplateGraphic { id, kind, side, label, annotation? (lines), color?, points: {x,y}[] | center: {x,y}, radius }
 //
 // Template space is metres: (0, 0) is the reference point and +y is the direction of attack, so a
@@ -4019,7 +4021,9 @@ const MAX_TEMPLATE_UNITS = 500;
 const MAX_TEMPLATE_GRAPHICS = 500;
 const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
-const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell', 'modifiers']);
+const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell', 'modifiers', 'task', 'purpose']);
+const TASK_MAX = 60;
+const PURPOSE_MAX = 160;
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
 const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
 const MAX_POINTS_OF = Object.freeze({ point: 1 });
@@ -4109,8 +4113,12 @@ function parseTemplate(raw, { newId, knownSidc = () => true, systemsById = null,
     // Its modifiers, as a unit's: the higher formation says who it is attached to (D60).
     const mods = u.modifiers === undefined ? null : parseSymbolFields({ modifiers: u.modifiers });
     if (mods?.problems.length) problems.push(...mods.problems.map((p) => ({ ...p, field: `${at}.${p.field}` })));
+    // What it does there and why (D67): the threat model's own layer over the order of battle.
+    problems.push(...checkText(`${at}.task`, u.task ?? '', TASK_MAX, false), ...checkText(`${at}.purpose`, u.purpose ?? '', PURPOSE_MAX, false));
     if (problems.length > before) return null;
     return {
+      ...(typeof u.task === 'string' && u.task.trim() ? { task: u.task.trim() } : {}),
+      ...(typeof u.purpose === 'string' && u.purpose.trim() ? { purpose: u.purpose.trim() } : {}),
       id, sidc: sidc.value, label: (u.label ?? '').trim(), x: u.x, y: u.y, facing, weapons: [...weapons.value, ...fromSystems].slice(0, MAX_UNIT_WEAPONS), hvt: u.hvt ?? false,
       ...(Object.keys(details.value).length ? { details: details.value } : {}),
       ...(end ? { end: end.value } : {}),
@@ -14125,6 +14133,16 @@ function mountZoneGridView({ client, root, store, cellSelection, summary = null 
     return menu;
   };
 
+  /** What a unit does in its cell and why (D67): typed here or in the workbook's TM_…_units sheet. */
+  const taskLine = (u) => {
+    const input = (key, max, placeholder, label) => {
+      const i = el('input', { class: `unit-${key}`, attrs: { name: `cell-unit-${key}`, value: u[key] ?? '', maxlength: max, placeholder, autocomplete: 'off', 'aria-label': `${label}: ${u.label}` } });
+      i.addEventListener('change', () => change((x) => ({ ...x, units: x.units.map((y) => { if (y.id !== u.id) return y; const { [key]: _old, ...rest } = y; return i.value.trim() ? { ...rest, [key]: i.value.trim() } : rest; }) }), `${u.label}: ${key} ${i.value.trim() ? 'set' : 'cleared'}.`));
+      return i;
+    };
+    return el('div', { class: 'band-line task-line' }, input('task', 60, 'task', 'Task'), input('purpose', 160, 'purpose', 'Purpose'));
+  };
+
   const stateText = (o) => (!o ? '' : o.state === 'hq' ? ' · HQ only' : o.amplifier ? ` ${o.amplifier}` : '');
 
   /** Every order-of-battle unit with a unit in the template: placed, inside a placed one, or missing (D60). */
@@ -14203,7 +14221,8 @@ function mountZoneGridView({ client, root, store, cellSelection, summary = null 
         el('span', { class: 'actions' },
           button('↑', () => change((x) => moveInCell(x, u.id, -1)), { 'aria-label': `Earlier: ${u.label}`, ...(i === 0 ? { disabled: true } : {}) }),
           button('↓', () => change((x) => moveInCell(x, u.id, 1)), { 'aria-label': `Later: ${u.label}`, ...(i === inCell.length - 1 ? { disabled: true } : {}) }),
-          unitMenu(u))))));
+          unitMenu(u))),
+      taskLine(u))));
 
     // Add: from an order of battle (a unit, or with every unit under it), or a template unit not in a cell.
     const source = el('select', { attrs: { name: 'grid-orbat', 'aria-label': 'Order of battle' } }, ...orbats.map((o) => el('option', { attrs: { value: o.id }, text: o.name })));
@@ -14885,7 +14904,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -14903,6 +14922,9 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
         ...p.orbats.map((o) => el('tr', { class: 'change-change', dataset: { change: 'orbat' } },
           el('td', { class: 'change-action', text: o.isNew ? 'Add' : 'Change' }), el('td', { text: `Order of battle ${o.name}` }),
           el('td', { text: [o.added.length ? `${o.added.length} added (${o.added.slice(0, 4).join(', ')}${o.added.length > 4 ? ', …' : ''})` : '', o.changed.length ? `${o.changed.length} changed` : '', o.removed.length ? `${o.removed.length} removed (${o.removed.slice(0, 4).join(', ')})` : ''].filter(Boolean).join('; ') || 'no unit changes' }))),
+        ...(p.threatModels ?? []).map((m) => el('tr', { class: 'change-change', dataset: { change: 'threat-model' } },
+          el('td', { class: 'change-action', text: m.isNew ? 'Add' : 'Change' }), el('td', { text: `Threat model ${m.name}` }),
+          el('td', { text: [m.renamed ? 'name or description' : '', m.zones ? 'zones and lanes' : '', ...[['added', m.added], ['moved', m.moved], ['changed', m.changed], ['removed', m.removed]].filter(([, l]) => l.length).map(([w, l]) => `${l.length} ${w} (${l.slice(0, 4).join(', ')}${l.length > 4 ? ', …' : ''})`)].filter(Boolean).join('; ') }))),
         ...p.forecasts.map((f) => el('tr', { class: 'change-change', dataset: { change: 'weather' } },
           el('td', { class: 'change-action', text: f.isNew ? 'Add' : 'Replace' }), el('td', { text: `Forecast ${f.name}` }),
           el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') }))),
@@ -19717,6 +19739,9 @@ Object.defineProperties(__exports, {
   "TYPE_COLUMNS": { get: () => TYPE_COLUMNS, enumerable: true },
   "UNIT_COLUMNS": { get: () => UNIT_COLUMNS, enumerable: true },
   "GRAPHIC_COLUMNS": { get: () => GRAPHIC_COLUMNS, enumerable: true },
+  "THREAT_COLUMNS": { get: () => THREAT_COLUMNS, enumerable: true },
+  "ZONE_COLUMNS": { get: () => ZONE_COLUMNS, enumerable: true },
+  "TM_UNIT_COLUMNS": { get: () => TM_UNIT_COLUMNS, enumerable: true },
   "COA_COLUMNS": { get: () => COA_COLUMNS, enumerable: true },
   "WEAPON_COLUMNS": { get: () => WEAPON_COLUMNS, enumerable: true },
   "FORECAST_COLUMNS": { get: () => FORECAST_COLUMNS, enumerable: true },
@@ -19726,6 +19751,8 @@ Object.defineProperties(__exports, {
   "sheetCodes": { get: () => sheetCodes, enumerable: true },
   "readSheetName": { get: () => readSheetName, enumerable: true },
   "orbatRow": { get: () => orbatRow, enumerable: true },
+  "zoneRows": { get: () => zoneRows, enumerable: true },
+  "threatUnitRows": { get: () => threatUnitRows, enumerable: true },
   "typeRow": { get: () => typeRow, enumerable: true },
   "unitRow": { get: () => unitRow, enumerable: true },
   "graphicRow": { get: () => graphicRow, enumerable: true },
@@ -19759,9 +19786,11 @@ const { readCsv, writeCsv } = __require("src/adapters/files/csv.js");
 const { readWeatherCsv, writeForecastCsv, writeLightCsv, FORECAST_CSV_COLUMNS, LIGHT_CSV_COLUMNS } = __require("src/adapters/files/weather-csv.js");
 const { KIND_CODES, SIDE_CODES } = __require("src/adapters/export/worksheets.js");
 const { mgrsOf } = __require("src/domain/mgrs.js");
-const { parseSymbolFields, MODIFIER_NAMES } = __require("src/domain/map-symbol.js");
+const { parseSymbolFields, MODIFIER_NAMES, jsonEqual } = __require("src/domain/map-symbol.js");
 const { equipmentText, readEquipmentText } = __require("src/domain/equipment.js");
 const { parseTemplateFields } = __require("src/domain/unit-template.js");
+const { leaves, leafName, cellKey, parseGrid, withGrid } = __require("src/domain/zone-grid.js");
+const { parseTemplate } = __require("src/domain/threat-model.js");
 const { parseNewGraphic, shapeOf } = __require("src/domain/graphic.js");
 const { parseCoaContent } = __require("src/domain/coa.js");
 const { coaFingerprint, fnv1a64 } = __require("src/domain/coa-changes.js");
@@ -19770,7 +19799,7 @@ const { readTypedPoints } = __require("src/domain/typed-points.js");
 
 const WORKBOOK_FORMAT = 'coa-builder/workbook';
 const WORKBOOK_VERSION = 2;
-const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -19788,12 +19817,16 @@ const GRAPHIC_COLUMNS = Object.freeze({
   point: Object.freeze(['label', 'kind', 'side', 'color', 'mgrs', 'lat', 'lng', 'id']),
   ring: Object.freeze(['label', 'kind', 'side', 'color', 'center', 'radius', 'minRadius', 'bearing', 'arc', 'id']),
 });
+/** Threat models (D67): the index, each model's zones and lanes, and its units by the zone and lane they are in. */
+const THREAT_COLUMNS = Object.freeze(['name', 'sheet', 'description', 'facing', 'units', 'id']);
+const ZONE_COLUMNS = Object.freeze(['axis', 'name', 'size', 'part of', 'id']);
+const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'x', 'y', 'id']);
 const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'id']);
 const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -19824,10 +19857,11 @@ function sheetCodes(project) {
   const longest = SHEET_NAME_MAX - '_polygon'.length;
   for (const c of project.coas ?? []) {
     let base = codeOf(c.name);
-    if (c.layer) { if (/^(COA|ORBAT)(_|$)/.test(base)) base = `L_${base}`; } else if (!/^COA(_|$)/.test(base)) base = `COA_${base}`;
+    if (c.layer) { if (/^(COA|ORBAT|TM)(_|$)/.test(base)) base = `L_${base}`; } else if (!/^COA(_|$)/.test(base)) base = `COA_${base}`;
     claim(c.id, base, longest);
   }
   for (const o of project.orbats ?? []) claim(o.id, `ORBAT_${codeOf(o.name).replace(/^ORBAT_/, '')}`, SHEET_NAME_MAX);
+  for (const m of project.threatModels ?? []) claim(m.id, `TM_${codeOf(m.name).replace(/^TM_/, '')}`, SHEET_NAME_MAX - '_zones'.length);
   return codes;
 }
 
@@ -19837,6 +19871,8 @@ function readSheetName(name) {
   const reserved = Object.values(TABS).find((t) => t.toLowerCase() === n.toLowerCase());
   if (reserved) return { kind: 'reserved', code: reserved };
   if (/^orbat_./i.test(n)) return { kind: 'orbat', code: codeOf(n) };
+  const tm = /^(tm_.+)_(units|zones)$/i.exec(n);
+  if (tm) return { kind: 'threat', code: codeOf(tm[1]), type: tm[2].toLowerCase() };
   const m = /^(.+)_(units|line|polygon|point|ring)$/i.exec(n);
   if (m) return { kind: 'items', code: codeOf(m[1]), type: m[2].toLowerCase() };
   return { kind: 'unknown', code: codeOf(n) };
@@ -19851,6 +19887,22 @@ const pointText = (p) => mgrsOf(p) ?? `${p.lat} ${p.lng}`;
 function orbatRow(u) {
   const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', type: u.template ?? '', equipment: equipmentText(u.details?.equipment), id: u.id };
   return ORBAT_COLUMNS.map((c) => cells[c] ?? '');
+}
+/** A grid's zones then lanes, one row per leaf (a part names the band it is part of). */
+function zoneRows(grid) {
+  return ['zones', 'lanes'].flatMap((axis) => grid[axis].flatMap((b) => (b.parts?.length
+    ? b.parts.map((p) => [axis === 'zones' ? 'zone' : 'lane', p.name, p.size, b.name, p.id])
+    : [[axis === 'zones' ? 'zone' : 'lane', b.name, b.size, '', b.id]])));
+}
+/** A template's units, cell by cell in the grid's order (row order is the order in the cell), then those in no cell. */
+function threatUnitRows(template) {
+  const grid = template.grid;
+  const zs = grid ? leaves(grid.zones) : []; const ls = grid ? leaves(grid.lanes) : [];
+  const order = new Map(zs.flatMap((z, i) => ls.map((l, j) => [cellKey(z.id, l.id), i * 1000 + j])));
+  const rank = (u) => (u.cell ? order.get(cellKey(u.cell.zone, u.cell.lane)) ?? 1e9 : 1e9 + 1);
+  const name = (list, id) => { const leaf = list.find((x) => x.id === id); return leaf ? leafName(leaf) : ''; };
+  return template.units.map((u, i) => ({ u, i })).sort((a, b) => rank(a.u) - rank(b.u) || (a.u.cell?.slot ?? 0) - (b.u.cell?.slot ?? 0) || a.i - b.i)
+    .map(({ u }) => [u.label ?? '', u.sidc, u.cell ? name(zs, u.cell.zone) : '', u.cell ? name(ls, u.cell.lane) : '', u.task ?? '', u.purpose ?? '', u.hvt ? 'X' : '', u.cell ? '' : u.x, u.cell ? '' : u.y, u.id]);
 }
 const typeRow = (t) => [t.name, t.sidc, equipmentText(t.details?.equipment), t.hvt ? 'X' : '', t.id];
 function unitRow(s) {
@@ -19880,6 +19932,12 @@ function workbookTabs(project) {
   tabs[TABS.ao] = [AO_COLUMNS, ...aoRows(project.settings?.ao)];
   tabs[TABS.types] = [TYPE_COLUMNS, ...(project.unitTemplates ?? []).map(typeRow)];
   for (const o of project.orbats ?? []) tabs[codes.get(o.id)] = [ORBAT_COLUMNS, ...o.units.map(orbatRow)];
+  const models = project.threatModels ?? [];
+  tabs[TABS.threats] = [THREAT_COLUMNS, ...models.map((m) => [m.name, codes.get(m.id), m.description ?? '', m.formation.grid?.facing ?? '', m.formation.units.length, m.id])];
+  for (const m of models) {
+    if (m.formation.grid) tabs[`${codes.get(m.id)}_zones`] = [ZONE_COLUMNS, ...zoneRows(m.formation.grid)];
+    tabs[`${codes.get(m.id)}_units`] = [TM_UNIT_COLUMNS, ...threatUnitRows(m.formation)];
+  }
   for (const c of [...coas.filter((x) => !x.layer), ...coas.filter((x) => x.layer)]) {
     const code = codes.get(c.id);
     if (!c.layer || c.symbols.length) tabs[`${code}_units`] = [UNIT_COLUMNS, ...c.symbols.map(unitRow)]; // a COA's, always: a place to paste ORBAT rows
@@ -19917,6 +19975,9 @@ function workbookSheets(project, { savedAt }) {
     [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one.'],
     [TABS.ao, 'The area of operations: one row per corner, in order (a grid, or lat and lng). No rows: none.'],
     [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
+    [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
+    ['TM_<NAME>_zones', 'A threat model\'s zones (front to back) and lanes (left to right): axis (zone or lane), name, size in metres; "part of" names the zone or lane a part belongs to.'],
+    ['TM_<NAME>_units', 'Its units: the name of an order-of-battle unit (its symbol is filled in), the zone and lane it is in (row order is the order in the cell), its task and purpose. No zone: x and y in metres.'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
     ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol code, name, text, then the grid (mgrs) or lat and lng.'],
     ['<NAME>_line', 'Lines. Kind: PL BDY AXIS RTE LN; side F H N U; points: grids separated by ;'],
@@ -19927,7 +19988,7 @@ function workbookSheets(project, { savedAt }) {
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
     [],
     ['A sheet named this way that is not in the workbook yet adds what it names: COA_3_units adds COA 3, EVENT_TEMP_polygon a layer EVENT TEMP, ORBAT_21_APC an order of battle.'],
-    ['Threat models, critical values and slide settings are in the file too (in _data): edit them in the app.'],
+    ['Threat COAs (the plays), a template\'s lines and areas, critical values and slide settings are in the file too (in _data): edit them in the app.'],
   ];
   const sheet = (name, rows) => {
     const columns = rows[0] ?? [];
@@ -20072,7 +20133,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
   const notes = [];
   let data;
   try { data = readData(sheets.find((s) => s.name === TABS.data)); } catch (e) {
-    return { project: null, edited: [], coas: [], orbats: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
+    return { project: null, edited: [], coas: [], orbats: [], threatModels: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
   }
   const project = data?.project ?? emptyProject(sheets, fileName);
   if (!data) notes.push('This workbook has no _data sheet: everything in its sheets is added as new.');
@@ -20292,6 +20353,137 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     orbats.push({ id: o?.id ?? null, name: o?.name ?? nameOfCode(code.replace(/^ORBAT_/, '')), before: o ?? null, after: { name: o?.name ?? nameOfCode(code.replace(/^ORBAT_/, '')), units } });
   }
 
+  // Threat models (D67): the Threats index, and each model's TM_<NAME>_zones and TM_<NAME>_units.
+  // The formation is rebuilt from the rows: a unit is in the zone and lane it names, in row order.
+  const threatModels = [];
+  {
+    const modelsBefore = project.threatModels ?? [];
+    const tmByCode = new Map(modelsBefore.map((m) => [codes.get(m.id), { id: m.id, before: m, code: codes.get(m.id), name: m.name, description: m.description ?? '', facing: undefined }]));
+    const tmIndex = byName(TABS.threats) ? readSheet(byName(TABS.threats), problems) : null;
+    if (tmIndex && isEdited(tmIndex)) {
+      edited.push(TABS.threats);
+      for (const { line, cells } of tmIndex.rows) {
+        const where = { tab: TABS.threats, row: line };
+        let e = cells.id ? [...tmByCode.values()].find((x) => x.id === cells.id) : null;
+        if (cells.id && !e) { problems.push({ ...where, column: 'id', reason: 'is not a threat model in this workbook (leave it empty for a new one)' }); continue; }
+        if (!e) {
+          if (!cells.name) { problems.push({ ...where, column: 'name', reason: 'is required for a new threat model' }); continue; }
+          let code = codeOf(cells.sheet || `TM_${codeOf(cells.name).replace(/^TM_/, '')}`);
+          if (!/^TM_./.test(code)) code = `TM_${code}`;
+          if (tmByCode.has(code)) { problems.push({ ...where, column: 'sheet', reason: `${code} is the sheet name of another threat model` }); continue; }
+          e = { id: null, before: null, code, name: cells.name, description: '', facing: undefined };
+          tmByCode.set(code, e);
+        }
+        if (cells.name) e.name = cells.name;
+        if (tmIndex.columns.includes('description')) e.description = cells.description ?? '';
+        if ((cells.facing ?? '') !== '') {
+          const f = Number(cells.facing);
+          if (!(f >= 0 && f < 360)) { problems.push({ ...where, column: 'facing', reason: 'must be degrees from 0 to less than 360 (0: the front faces up)' }); continue; }
+          e.facing = f;
+        }
+      }
+    }
+    const tmSheets = sheets.map((x) => ({ sheet: x, name: readSheetName(x.name) })).filter((x) => x.name.kind === 'threat');
+    for (const { name: { code } } of tmSheets) if (!tmByCode.has(code)) tmByCode.set(code, { id: null, before: null, code, name: nameOfCode(code.replace(/^TM_/, '')), description: '', facing: undefined });
+    const orbatUnits = new Map(); // by label: the units a threat model's rows may name
+    for (const o of project.orbats ?? []) for (const u of (orbats.find((x) => x.id === o.id)?.after.units ?? o.units)) if (u.label && !orbatUnits.has(u.label.toLowerCase())) orbatUnits.set(u.label.toLowerCase(), u);
+    for (const o of orbats.filter((x) => !x.id)) for (const u of o.after.units) if (u.label && !orbatUnits.has(u.label.toLowerCase())) orbatUnits.set(u.label.toLowerCase(), u);
+
+    for (const e of tmByCode.values()) {
+      const was = e.before?.formation ?? { units: [], graphics: [] };
+      const find = (type) => { const x = tmSheets.find((y) => y.name.code === e.code && y.name.type === type); return x ? readSheet(x.sheet, problems) : null; };
+      const zoneTab = find('zones'); const unitTab = find('units');
+      const zonesEdited = zoneTab && isEdited(zoneTab); const unitsEdited = unitTab && isEdited(unitTab);
+      if (zonesEdited) edited.push(zoneTab.name);
+      if (unitsEdited) edited.push(unitTab.name);
+      const before = problems.length;
+      // The grid: from the zones sheet when it was edited, else as it was.
+      let grid = was.grid ?? null;
+      if (zonesEdited) {
+        const known = new Map(grid ? ['zones', 'lanes'].flatMap((a) => grid[a].flatMap((b) => [b, ...(b.parts ?? [])]).map((b) => [b.id, a])) : []);
+        const axes = { zones: [], lanes: [] };
+        const used = new Set();
+        for (const { line, cells } of zoneTab.rows) {
+          const where = { tab: zoneTab.name, row: line };
+          const axis = { zone: 'zones', zones: 'zones', lane: 'lanes', lanes: 'lanes' }[(cells.axis ?? '').toLowerCase()];
+          if (!axis) { problems.push({ ...where, column: 'axis', reason: 'must be zone or lane' }); continue; }
+          if (cells.id && (known.get(cells.id) !== axis || used.has(cells.id))) { problems.push({ ...where, column: 'id', reason: used.has(cells.id) ? 'appears twice (copy a row without its id for a new one)' : `is not a ${axis === 'zones' ? 'zone' : 'lane'} of this threat model (leave it empty for a new one)` }); continue; }
+          if (cells.id) used.add(cells.id);
+          const size = Number(cells.size);
+          if (!(size > 0)) { problems.push({ ...where, column: 'size', reason: 'must be its size in metres' }); continue; }
+          const leaf = { id: cells.id || newId(axis === 'zones' ? 'z' : 'l'), name: cells.name ?? '', size };
+          const parent = (cells['part of'] ?? '').trim();
+          if (!parent) { axes[axis].push(leaf); continue; }
+          const last = axes[axis].at(-1);
+          if (last?.parts && last.name.toLowerCase() === parent.toLowerCase()) { last.parts.push(leaf); continue; }
+          const old = grid?.[axis].find((b) => b.parts?.length && b.name.toLowerCase() === parent.toLowerCase() && !used.has(b.id));
+          if (old) used.add(old.id);
+          axes[axis].push({ id: old?.id ?? newId(axis === 'zones' ? 'z' : 'l'), name: parent, parts: [leaf] });
+        }
+        if (problems.length === before) {
+          const keys = new Set(leaves(axes.zones).flatMap((z) => leaves(axes.lanes).map((l) => cellKey(z.id, l.id))));
+          const cellsKept = Object.fromEntries(Object.entries(grid?.cells ?? {}).filter(([k]) => keys.has(k)));
+          const parsed = parseGrid({ facing: grid?.facing ?? 0, zones: axes.zones, lanes: axes.lanes, ...(Object.keys(cellsKept).length ? { cells: cellsKept } : {}) });
+          if (parsed.problems.length) problems.push(...parsed.problems.map((q) => ({ tab: zoneTab.name, row: 0, column: '', reason: `${q.field.replace(/^grid\.?/, '')} ${q.reason}`.trim() })));
+          else grid = parsed.value;
+        }
+      }
+      if (e.facing !== undefined) {
+        if (grid) grid = { ...grid, facing: e.facing };
+      }
+      if (problems.length > before) continue;
+      // The units: from the units sheet when it was edited, else as they were (leaving cells that are gone).
+      let template = grid === (was.grid ?? null) ? was : withGrid({ ...was, grid: was.grid ?? grid }, () => grid);
+      const lines = [];
+      if (unitsEdited) {
+        const zs = grid ? leaves(grid.zones) : []; const ls = grid ? leaves(grid.lanes) : [];
+        const pick = (list, text) => { const t = text.trim().toLowerCase(); const hits = list.filter((x) => leafName(x).toLowerCase() === t); return hits.length === 1 ? hits[0] : (list.filter((x) => x.name.toLowerCase() === t).length === 1 ? list.find((x) => x.name.toLowerCase() === t) : null); };
+        const wasUnits = new Map(was.units.map((u) => [u.id, u]));
+        const seenIds = new Set();
+        const slots = new Map();
+        const units = [];
+        for (const { line, cells } of unitTab.rows) {
+          const where = { tab: unitTab.name, row: line };
+          const original = cells.id ? wasUnits.get(cells.id) : null;
+          if (cells.id && (!original || seenIds.has(cells.id))) { problems.push({ ...where, column: 'id', reason: original ? 'appears twice (copy a row without its id for a new unit)' : 'is not a unit of this threat model (leave it empty for a new one)' }); continue; }
+          if (cells.id) seenIds.add(cells.id);
+          const named = !original ? orbatUnits.get((cells.label ?? '').toLowerCase()) : null;
+          const sidc = cells.sidc || original?.sidc || named?.sidc;
+          if (!sidc) { problems.push({ ...where, column: 'sidc', reason: 'is required (or, in label, the name of a unit of an order of battle)' }); continue; }
+          const { cell: _c, task: _t, purpose: _p, ...kept } = original ?? {};
+          const u = { ...kept, sidc, label: cells.label ?? '', x: original?.x ?? 0, y: original?.y ?? 0, hvt: unitTab.columns.includes('hvt') ? (BOOL[(cells.hvt ?? '').toLowerCase()] ?? cells.hvt) : (original?.hvt ?? named?.hvt ?? false),
+            ...(named?.modifiers && Object.keys(named.modifiers).length ? { modifiers: named.modifiers } : {}),
+            ...(cells.task ? { task: cells.task } : {}), ...(cells.purpose ? { purpose: cells.purpose } : {}) };
+          if (cells.zone || cells.lane) {
+            if (!grid) { problems.push({ ...where, column: 'zone', reason: `needs zones and lanes: a ${e.code}_zones sheet` }); continue; }
+            const z = pick(zs, cells.zone ?? ''); const l = pick(ls, cells.lane ?? '');
+            if (!z) { problems.push({ ...where, column: 'zone', reason: `"${cells.zone ?? ''}" is not one zone of this threat model (${zs.map(leafName).join(', ')})` }); continue; }
+            if (!l) { problems.push({ ...where, column: 'lane', reason: `"${cells.lane ?? ''}" is not one lane of this threat model (${ls.map(leafName).join(', ')})` }); continue; }
+            const k = cellKey(z.id, l.id);
+            slots.set(k, (slots.get(k) ?? -1) + 1);
+            u.cell = { zone: z.id, lane: l.id, slot: slots.get(k) };
+          } else {
+            for (const c of ['x', 'y']) if ((cells[c] ?? '') !== '') { if (NUMERIC.test(cells[c])) u[c] = Number(cells[c]); else problems.push({ ...where, column: c, reason: 'must be metres from the reference point' }); }
+          }
+          units.push(u); lines.push(line);
+        }
+        template = { ...template, units };
+      }
+      if (problems.length > before) continue;
+      if (!e.before || unitsEdited || zonesEdited || template !== was) {
+        const parsed = parseTemplate({ units: template.units, graphics: template.graphics, ...(grid ? { grid } : {}) }, { newId });
+        if (parsed.problems.length) {
+          problems.push(...parsed.problems.map((q) => { const m = /^template\.units\[(\d+)\]\.?(.*)$/.exec(q.field); return { tab: m ? unitTab?.name ?? e.code : zoneTab?.name ?? e.code, row: m ? lines[Number(m[1])] ?? 0 : 0, column: m ? m[2].replace(/^cell.*/, 'zone') : '', reason: m ? q.reason : `${q.field.replace(/^template\.?/, '')} ${q.reason}`.trim() }; }));
+          continue;
+        }
+        template = parsed.value;
+      }
+      const templateChanged = !e.before || !jsonEqual(template, was);
+      const metaChanged = !e.before || e.name !== e.before.name || e.description !== (e.before.description ?? '');
+      if (templateChanged || metaChanged) threatModels.push({ id: e.id, name: e.name, description: e.description, before: e.before, metaChanged, ...(templateChanged ? { template } : {}) });
+    }
+  }
+
   // Weather: a forecast whose rows changed is replaced by them; a new name is a new forecast.
   const forecasts = new Map();
   const existing = new Map((project.weatherForecasts ?? []).map((f) => [f.name.toLowerCase(), f]));
@@ -20353,7 +20545,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
@@ -22598,6 +22790,17 @@ function previewPlan(plan) {
     types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
       ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
       ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
+    threatModels: (plan.threatModels ?? []).map((m) => {
+      const was = new Map((m.before?.formation.units ?? []).map((u) => [u.id, u]));
+      const now = m.template?.units ?? [...was.values()];
+      const ids = new Set(now.map((u) => u.id));
+      const moved = (u) => { const w = was.get(u.id); return w && JSON.stringify(u.cell ?? [u.x, u.y]) !== JSON.stringify(w.cell ?? [w.x, w.y]); };
+      const zones = m.template && JSON.stringify(m.template.grid ?? null) !== JSON.stringify(m.before?.formation.grid ?? null);
+      return { name: m.name, isNew: !m.before, renamed: Boolean(m.before && m.metaChanged), zones: Boolean(zones),
+        added: now.filter((u) => !was.has(u.id)).map((u) => u.label), moved: now.filter(moved).map((u) => u.label),
+        changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
+        removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
+    }),
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
@@ -22651,6 +22854,22 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
     } else r = await client.send('orbat.create', { name: o.name, units });
     if (r.ok) applied.push(o.name);
     else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: `ORBAT ${o.name}`, row: (Number(/^units\[(\d+)\]/.exec(p.field)?.[1] ?? -1) + 2) || 0, column: p.field.replace(/^units\[\d+\]\.?/, ''), reason: p.reason })));
+  }
+  for (const m of plan.threatModels ?? []) { // threat models (D67): the formation, from its zones and units sheets
+    const fail = (r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: `Threat model ${m.name}`, row: 0, column: q.field ?? '', reason: q.reason })));
+    let model;
+    if (m.id) {
+      const got = await client.ask('threat-model.get', { modelId: m.id });
+      if (!got.ok) { fail(got); continue; }
+      model = got.value;
+      if (m.metaChanged) { const r = await client.send('threat-model.update', { modelId: m.id, expectedRevision: model.revision, name: m.name, description: m.description }); if (!r.ok) { fail(r); continue; } model = r.value; }
+    } else {
+      const r = await client.send('threat-model.create', { name: m.name, ...(m.description ? { description: m.description } : {}) });
+      if (!r.ok) { fail(r); continue; }
+      model = r.value;
+    }
+    if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
+    applied.push(`threat model ${m.name}`);
   }
   for (const f of plan.forecasts) {
     let forecast;

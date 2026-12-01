@@ -114,6 +114,16 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     return menu;
   };
 
+  /** What a unit does in its cell and why (D67): typed here or in the workbook's TM_…_units sheet. */
+  const taskLine = (u) => {
+    const input = (key, max, placeholder, label) => {
+      const i = el('input', { class: `unit-${key}`, attrs: { name: `cell-unit-${key}`, value: u[key] ?? '', maxlength: max, placeholder, autocomplete: 'off', 'aria-label': `${label}: ${u.label}` } });
+      i.addEventListener('change', () => change((x) => ({ ...x, units: x.units.map((y) => { if (y.id !== u.id) return y; const { [key]: _old, ...rest } = y; return i.value.trim() ? { ...rest, [key]: i.value.trim() } : rest; }) }), `${u.label}: ${key} ${i.value.trim() ? 'set' : 'cleared'}.`));
+      return i;
+    };
+    return el('div', { class: 'band-line task-line' }, input('task', 60, 'task', 'Task'), input('purpose', 160, 'purpose', 'Purpose'));
+  };
+
   const stateText = (o) => (!o ? '' : o.state === 'hq' ? ' · HQ only' : o.amplifier ? ` ${o.amplifier}` : '');
 
   /** Every order-of-battle unit with a unit in the template: placed, inside a placed one, or missing (D60). */
@@ -192,7 +202,8 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
         el('span', { class: 'actions' },
           button('↑', () => change((x) => moveInCell(x, u.id, -1)), { 'aria-label': `Earlier: ${u.label}`, ...(i === 0 ? { disabled: true } : {}) }),
           button('↓', () => change((x) => moveInCell(x, u.id, 1)), { 'aria-label': `Later: ${u.label}`, ...(i === inCell.length - 1 ? { disabled: true } : {}) }),
-          unitMenu(u))))));
+          unitMenu(u))),
+      taskLine(u))));
 
     // Add: from an order of battle (a unit, or with every unit under it), or a template unit not in a cell.
     const source = el('select', { attrs: { name: 'grid-orbat', 'aria-label': 'Order of battle' } }, ...orbats.map((o) => el('option', { attrs: { value: o.id }, text: o.name })));

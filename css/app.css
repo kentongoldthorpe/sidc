@@ -579,6 +579,8 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .grid-group[open] > summary { margin-bottom: var(--space-2); }
 .band-line { display: grid; grid-template-columns: minmax(0, 1fr) 6.5em auto 3.2em; gap: 6px; align-items: center; }
 .band-line input { min-width: 0; }
+.band-line.task-line { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); margin: 2px 0 6px; }
+.band-line.task-line input { font-size: 0.875rem; }
 .band-actions { padding-inline: 4px; text-align: center; width: 3.2em; flex: none; }
 .cell-arrange { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .inline-field { display: inline-flex; align-items: center; gap: 6px; font-size: 0.875rem; }

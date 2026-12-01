@@ -135,3 +135,18 @@ describe('zone grid coverage (D65)', () => {
     assert.match(panel.querySelector('[data-grid-status]').textContent, /Moved SHORAD to/);
   });
 });
+
+describe('zone grid task and purpose (D67)', () => {
+  it('a unit in a cell gets its task and purpose typed beside it', async () => {
+    const { panel, formation } = await setup();
+    panel.querySelector('[data-make-grid]').click();
+    await waitFor(() => panel.querySelector('[data-add-to-cell]'));
+    panel.querySelector('[data-add-to-cell]').click();
+    await waitFor(() => panel.querySelector('[name="cell-unit-task"]'));
+    setValue(panel.querySelector('[name="cell-unit-task"]'), 'Block');
+    await waitFor(async () => (await formation()).units[0].task === 'Block');
+    setValue(panel.querySelector('[name="cell-unit-purpose"]'), 'Deny the northern approach');
+    await waitFor(async () => (await formation()).units[0].purpose === 'Deny the northern approach');
+    assert.equal(panel.querySelector('[name="cell-unit-task"]').value, 'Block');
+  });
+});

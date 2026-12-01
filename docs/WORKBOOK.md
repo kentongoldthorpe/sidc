@@ -59,6 +59,9 @@ Excel by that name adds what it names when the workbook is opened.
 | `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
 | `Types` | Unit types (D66): `name`, `sidc`, `equipment`, `hvt`, `id`. A unit of an order of battle naming one in its `type` column has its equipment | Yes; a new row adds a type, a deleted row removes it |
 | `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `type`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
+| `Threats` | Threat models (D67): `name`, `sheet`, `description`, `facing` (degrees: 0 the front faces up, 90 right), `units`, `id` | Name, description, facing; a new row adds one |
+| `TM_<NAME>_zones` | A threat model's zones, front to back, then its lanes, left to right: `axis` (zone or lane), `name`, `size` (metres), `part of` (the zone or lane a part belongs to), `id` | Yes |
+| `TM_<NAME>_units` | Its units: `label`, `sidc`, `zone`, `lane`, `task`, `purpose`, `hvt`, `x`, `y` (metres, for a unit in no zone), `id` | Yes |
 | `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
 | `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
@@ -75,7 +78,7 @@ the project's own graphics drawn under every COA (`EVENT_TEMP_polygon`, `EVENT_T
 always has a `_units` sheet (to paste into); the other sheets are written when there is something on
 them, and you can add them.
 
-Threat models, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the
+Threat COAs (the plays), a threat template's lines and areas, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the
 app. Every sheet is printed with the marking at the top and bottom of each page.
 
 ### Symbols the standard has no code for
@@ -121,6 +124,26 @@ brings the types its units name with them (a type of the same name here is made 
 types and orders of battle that rarely change in one library workbook and import from it. The battle
 book import (D64) makes one type per equipment page. In the app they are under **Unit types**. A sheet
 saved before D66 calls the column `template`: it is read the same.
+
+### Threat models (D67)
+
+A threat model's laydown is typed, not drawn. In `TM_<NAME>_units`, each row is a unit and the
+**zone** and **lane** it is in (their names, as in `TM_<NAME>_zones`; a part is `Zone / part`), its
+**task** and its **purpose**:
+
+| label | sidc | zone | lane | task | purpose |
+|---|---|---|---|---|---|
+| 6-21 REC BN | | Deep area | Lane 2 | Screen | Early warning of the main effort |
+| 1/2-21 | | Frontier defense zone | Lane 1 | Block | Deny the northern approach |
+
+- On a new row, `label` names a unit of an order of battle and `sidc` is left empty: the unit's
+  symbol and higher formation are filled in. Its equipment and range rings come from the order of
+  battle and its unit type by that name (D66).
+- The app lays the units out in their cells; rows of the same zone and lane are placed in row order.
+  Change a zone or lane cell to move a unit. No zone and lane: `x` and `y`, metres from the centre.
+- `TM_<NAME>_zones` lists the zones front to back, then the lanes left to right, each with its size
+  in metres. Rows that share a `part of` name are parts of that zone. Resize, rename, reorder, add.
+- New sheets `TM_ATTACK_zones` and `TM_ATTACK_units` add a threat model ATTACK; so does a row in `Threats`.
 
 ### Equipment and the roll-up (D55)
 

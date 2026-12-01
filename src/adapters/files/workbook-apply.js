@@ -71,6 +71,17 @@ export function previewPlan(plan) {
     types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
       ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
       ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
+    threatModels: (plan.threatModels ?? []).map((m) => {
+      const was = new Map((m.before?.formation.units ?? []).map((u) => [u.id, u]));
+      const now = m.template?.units ?? [...was.values()];
+      const ids = new Set(now.map((u) => u.id));
+      const moved = (u) => { const w = was.get(u.id); return w && JSON.stringify(u.cell ?? [u.x, u.y]) !== JSON.stringify(w.cell ?? [w.x, w.y]); };
+      const zones = m.template && JSON.stringify(m.template.grid ?? null) !== JSON.stringify(m.before?.formation.grid ?? null);
+      return { name: m.name, isNew: !m.before, renamed: Boolean(m.before && m.metaChanged), zones: Boolean(zones),
+        added: now.filter((u) => !was.has(u.id)).map((u) => u.label), moved: now.filter(moved).map((u) => u.label),
+        changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
+        removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
+    }),
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
@@ -124,6 +135,22 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
     } else r = await client.send('orbat.create', { name: o.name, units });
     if (r.ok) applied.push(o.name);
     else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: `ORBAT ${o.name}`, row: (Number(/^units\[(\d+)\]/.exec(p.field)?.[1] ?? -1) + 2) || 0, column: p.field.replace(/^units\[\d+\]\.?/, ''), reason: p.reason })));
+  }
+  for (const m of plan.threatModels ?? []) { // threat models (D67): the formation, from its zones and units sheets
+    const fail = (r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: `Threat model ${m.name}`, row: 0, column: q.field ?? '', reason: q.reason })));
+    let model;
+    if (m.id) {
+      const got = await client.ask('threat-model.get', { modelId: m.id });
+      if (!got.ok) { fail(got); continue; }
+      model = got.value;
+      if (m.metaChanged) { const r = await client.send('threat-model.update', { modelId: m.id, expectedRevision: model.revision, name: m.name, description: m.description }); if (!r.ok) { fail(r); continue; } model = r.value; }
+    } else {
+      const r = await client.send('threat-model.create', { name: m.name, ...(m.description ? { description: m.description } : {}) });
+      if (!r.ok) { fail(r); continue; }
+      model = r.value;
+    }
+    if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
+    applied.push(`threat model ${m.name}`);
   }
   for (const f of plan.forecasts) {
     let forecast;

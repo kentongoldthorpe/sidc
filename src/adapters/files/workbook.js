@@ -24,9 +24,11 @@ import { readCsv, writeCsv } from './csv.js';
 import { readWeatherCsv, writeForecastCsv, writeLightCsv, FORECAST_CSV_COLUMNS, LIGHT_CSV_COLUMNS } from './weather-csv.js';
 import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { mgrsOf } from '../../domain/mgrs.js';
-import { parseSymbolFields, MODIFIER_NAMES } from '../../domain/map-symbol.js';
+import { parseSymbolFields, MODIFIER_NAMES, jsonEqual } from '../../domain/map-symbol.js';
 import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
 import { parseTemplateFields } from '../../domain/unit-template.js';
+import { leaves, leafName, cellKey, parseGrid, withGrid } from '../../domain/zone-grid.js';
+import { parseTemplate } from '../../domain/threat-model.js';
 import { parseNewGraphic, shapeOf } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
@@ -35,7 +37,7 @@ import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 2;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 export const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -53,12 +55,16 @@ export const GRAPHIC_COLUMNS = Object.freeze({
   point: Object.freeze(['label', 'kind', 'side', 'color', 'mgrs', 'lat', 'lng', 'id']),
   ring: Object.freeze(['label', 'kind', 'side', 'color', 'center', 'radius', 'minRadius', 'bearing', 'arc', 'id']),
 });
+/** Threat models (D67): the index, each model's zones and lanes, and its units by the zone and lane they are in. */
+export const THREAT_COLUMNS = Object.freeze(['name', 'sheet', 'description', 'facing', 'units', 'id']);
+export const ZONE_COLUMNS = Object.freeze(['axis', 'name', 'size', 'part of', 'id']);
+export const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'x', 'y', 'id']);
 export const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'id']);
 export const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -89,10 +95,11 @@ export function sheetCodes(project) {
   const longest = SHEET_NAME_MAX - '_polygon'.length;
   for (const c of project.coas ?? []) {
     let base = codeOf(c.name);
-    if (c.layer) { if (/^(COA|ORBAT)(_|$)/.test(base)) base = `L_${base}`; } else if (!/^COA(_|$)/.test(base)) base = `COA_${base}`;
+    if (c.layer) { if (/^(COA|ORBAT|TM)(_|$)/.test(base)) base = `L_${base}`; } else if (!/^COA(_|$)/.test(base)) base = `COA_${base}`;
     claim(c.id, base, longest);
   }
   for (const o of project.orbats ?? []) claim(o.id, `ORBAT_${codeOf(o.name).replace(/^ORBAT_/, '')}`, SHEET_NAME_MAX);
+  for (const m of project.threatModels ?? []) claim(m.id, `TM_${codeOf(m.name).replace(/^TM_/, '')}`, SHEET_NAME_MAX - '_zones'.length);
   return codes;
 }
 
@@ -102,6 +109,8 @@ export function readSheetName(name) {
   const reserved = Object.values(TABS).find((t) => t.toLowerCase() === n.toLowerCase());
   if (reserved) return { kind: 'reserved', code: reserved };
   if (/^orbat_./i.test(n)) return { kind: 'orbat', code: codeOf(n) };
+  const tm = /^(tm_.+)_(units|zones)$/i.exec(n);
+  if (tm) return { kind: 'threat', code: codeOf(tm[1]), type: tm[2].toLowerCase() };
   const m = /^(.+)_(units|line|polygon|point|ring)$/i.exec(n);
   if (m) return { kind: 'items', code: codeOf(m[1]), type: m[2].toLowerCase() };
   return { kind: 'unknown', code: codeOf(n) };
@@ -116,6 +125,22 @@ const pointText = (p) => mgrsOf(p) ?? `${p.lat} ${p.lng}`;
 export function orbatRow(u) {
   const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', type: u.template ?? '', equipment: equipmentText(u.details?.equipment), id: u.id };
   return ORBAT_COLUMNS.map((c) => cells[c] ?? '');
+}
+/** A grid's zones then lanes, one row per leaf (a part names the band it is part of). */
+export function zoneRows(grid) {
+  return ['zones', 'lanes'].flatMap((axis) => grid[axis].flatMap((b) => (b.parts?.length
+    ? b.parts.map((p) => [axis === 'zones' ? 'zone' : 'lane', p.name, p.size, b.name, p.id])
+    : [[axis === 'zones' ? 'zone' : 'lane', b.name, b.size, '', b.id]])));
+}
+/** A template's units, cell by cell in the grid's order (row order is the order in the cell), then those in no cell. */
+export function threatUnitRows(template) {
+  const grid = template.grid;
+  const zs = grid ? leaves(grid.zones) : []; const ls = grid ? leaves(grid.lanes) : [];
+  const order = new Map(zs.flatMap((z, i) => ls.map((l, j) => [cellKey(z.id, l.id), i * 1000 + j])));
+  const rank = (u) => (u.cell ? order.get(cellKey(u.cell.zone, u.cell.lane)) ?? 1e9 : 1e9 + 1);
+  const name = (list, id) => { const leaf = list.find((x) => x.id === id); return leaf ? leafName(leaf) : ''; };
+  return template.units.map((u, i) => ({ u, i })).sort((a, b) => rank(a.u) - rank(b.u) || (a.u.cell?.slot ?? 0) - (b.u.cell?.slot ?? 0) || a.i - b.i)
+    .map(({ u }) => [u.label ?? '', u.sidc, u.cell ? name(zs, u.cell.zone) : '', u.cell ? name(ls, u.cell.lane) : '', u.task ?? '', u.purpose ?? '', u.hvt ? 'X' : '', u.cell ? '' : u.x, u.cell ? '' : u.y, u.id]);
 }
 export const typeRow = (t) => [t.name, t.sidc, equipmentText(t.details?.equipment), t.hvt ? 'X' : '', t.id];
 export function unitRow(s) {
@@ -145,6 +170,12 @@ export function workbookTabs(project) {
   tabs[TABS.ao] = [AO_COLUMNS, ...aoRows(project.settings?.ao)];
   tabs[TABS.types] = [TYPE_COLUMNS, ...(project.unitTemplates ?? []).map(typeRow)];
   for (const o of project.orbats ?? []) tabs[codes.get(o.id)] = [ORBAT_COLUMNS, ...o.units.map(orbatRow)];
+  const models = project.threatModels ?? [];
+  tabs[TABS.threats] = [THREAT_COLUMNS, ...models.map((m) => [m.name, codes.get(m.id), m.description ?? '', m.formation.grid?.facing ?? '', m.formation.units.length, m.id])];
+  for (const m of models) {
+    if (m.formation.grid) tabs[`${codes.get(m.id)}_zones`] = [ZONE_COLUMNS, ...zoneRows(m.formation.grid)];
+    tabs[`${codes.get(m.id)}_units`] = [TM_UNIT_COLUMNS, ...threatUnitRows(m.formation)];
+  }
   for (const c of [...coas.filter((x) => !x.layer), ...coas.filter((x) => x.layer)]) {
     const code = codes.get(c.id);
     if (!c.layer || c.symbols.length) tabs[`${code}_units`] = [UNIT_COLUMNS, ...c.symbols.map(unitRow)]; // a COA's, always: a place to paste ORBAT rows
@@ -182,6 +213,9 @@ export function workbookSheets(project, { savedAt }) {
     [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one.'],
     [TABS.ao, 'The area of operations: one row per corner, in order (a grid, or lat and lng). No rows: none.'],
     [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
+    [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
+    ['TM_<NAME>_zones', 'A threat model\'s zones (front to back) and lanes (left to right): axis (zone or lane), name, size in metres; "part of" names the zone or lane a part belongs to.'],
+    ['TM_<NAME>_units', 'Its units: the name of an order-of-battle unit (its symbol is filled in), the zone and lane it is in (row order is the order in the cell), its task and purpose. No zone: x and y in metres.'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
     ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol code, name, text, then the grid (mgrs) or lat and lng.'],
     ['<NAME>_line', 'Lines. Kind: PL BDY AXIS RTE LN; side F H N U; points: grids separated by ;'],
@@ -192,7 +226,7 @@ export function workbookSheets(project, { savedAt }) {
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
     [],
     ['A sheet named this way that is not in the workbook yet adds what it names: COA_3_units adds COA 3, EVENT_TEMP_polygon a layer EVENT TEMP, ORBAT_21_APC an order of battle.'],
-    ['Threat models, critical values and slide settings are in the file too (in _data): edit them in the app.'],
+    ['Threat COAs (the plays), a template\'s lines and areas, critical values and slide settings are in the file too (in _data): edit them in the app.'],
   ];
   const sheet = (name, rows) => {
     const columns = rows[0] ?? [];
@@ -337,7 +371,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
   const notes = [];
   let data;
   try { data = readData(sheets.find((s) => s.name === TABS.data)); } catch (e) {
-    return { project: null, edited: [], coas: [], orbats: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
+    return { project: null, edited: [], coas: [], orbats: [], threatModels: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
   }
   const project = data?.project ?? emptyProject(sheets, fileName);
   if (!data) notes.push('This workbook has no _data sheet: everything in its sheets is added as new.');
@@ -557,6 +591,137 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     orbats.push({ id: o?.id ?? null, name: o?.name ?? nameOfCode(code.replace(/^ORBAT_/, '')), before: o ?? null, after: { name: o?.name ?? nameOfCode(code.replace(/^ORBAT_/, '')), units } });
   }
 
+  // Threat models (D67): the Threats index, and each model's TM_<NAME>_zones and TM_<NAME>_units.
+  // The formation is rebuilt from the rows: a unit is in the zone and lane it names, in row order.
+  const threatModels = [];
+  {
+    const modelsBefore = project.threatModels ?? [];
+    const tmByCode = new Map(modelsBefore.map((m) => [codes.get(m.id), { id: m.id, before: m, code: codes.get(m.id), name: m.name, description: m.description ?? '', facing: undefined }]));
+    const tmIndex = byName(TABS.threats) ? readSheet(byName(TABS.threats), problems) : null;
+    if (tmIndex && isEdited(tmIndex)) {
+      edited.push(TABS.threats);
+      for (const { line, cells } of tmIndex.rows) {
+        const where = { tab: TABS.threats, row: line };
+        let e = cells.id ? [...tmByCode.values()].find((x) => x.id === cells.id) : null;
+        if (cells.id && !e) { problems.push({ ...where, column: 'id', reason: 'is not a threat model in this workbook (leave it empty for a new one)' }); continue; }
+        if (!e) {
+          if (!cells.name) { problems.push({ ...where, column: 'name', reason: 'is required for a new threat model' }); continue; }
+          let code = codeOf(cells.sheet || `TM_${codeOf(cells.name).replace(/^TM_/, '')}`);
+          if (!/^TM_./.test(code)) code = `TM_${code}`;
+          if (tmByCode.has(code)) { problems.push({ ...where, column: 'sheet', reason: `${code} is the sheet name of another threat model` }); continue; }
+          e = { id: null, before: null, code, name: cells.name, description: '', facing: undefined };
+          tmByCode.set(code, e);
+        }
+        if (cells.name) e.name = cells.name;
+        if (tmIndex.columns.includes('description')) e.description = cells.description ?? '';
+        if ((cells.facing ?? '') !== '') {
+          const f = Number(cells.facing);
+          if (!(f >= 0 && f < 360)) { problems.push({ ...where, column: 'facing', reason: 'must be degrees from 0 to less than 360 (0: the front faces up)' }); continue; }
+          e.facing = f;
+        }
+      }
+    }
+    const tmSheets = sheets.map((x) => ({ sheet: x, name: readSheetName(x.name) })).filter((x) => x.name.kind === 'threat');
+    for (const { name: { code } } of tmSheets) if (!tmByCode.has(code)) tmByCode.set(code, { id: null, before: null, code, name: nameOfCode(code.replace(/^TM_/, '')), description: '', facing: undefined });
+    const orbatUnits = new Map(); // by label: the units a threat model's rows may name
+    for (const o of project.orbats ?? []) for (const u of (orbats.find((x) => x.id === o.id)?.after.units ?? o.units)) if (u.label && !orbatUnits.has(u.label.toLowerCase())) orbatUnits.set(u.label.toLowerCase(), u);
+    for (const o of orbats.filter((x) => !x.id)) for (const u of o.after.units) if (u.label && !orbatUnits.has(u.label.toLowerCase())) orbatUnits.set(u.label.toLowerCase(), u);
+
+    for (const e of tmByCode.values()) {
+      const was = e.before?.formation ?? { units: [], graphics: [] };
+      const find = (type) => { const x = tmSheets.find((y) => y.name.code === e.code && y.name.type === type); return x ? readSheet(x.sheet, problems) : null; };
+      const zoneTab = find('zones'); const unitTab = find('units');
+      const zonesEdited = zoneTab && isEdited(zoneTab); const unitsEdited = unitTab && isEdited(unitTab);
+      if (zonesEdited) edited.push(zoneTab.name);
+      if (unitsEdited) edited.push(unitTab.name);
+      const before = problems.length;
+      // The grid: from the zones sheet when it was edited, else as it was.
+      let grid = was.grid ?? null;
+      if (zonesEdited) {
+        const known = new Map(grid ? ['zones', 'lanes'].flatMap((a) => grid[a].flatMap((b) => [b, ...(b.parts ?? [])]).map((b) => [b.id, a])) : []);
+        const axes = { zones: [], lanes: [] };
+        const used = new Set();
+        for (const { line, cells } of zoneTab.rows) {
+          const where = { tab: zoneTab.name, row: line };
+          const axis = { zone: 'zones', zones: 'zones', lane: 'lanes', lanes: 'lanes' }[(cells.axis ?? '').toLowerCase()];
+          if (!axis) { problems.push({ ...where, column: 'axis', reason: 'must be zone or lane' }); continue; }
+          if (cells.id && (known.get(cells.id) !== axis || used.has(cells.id))) { problems.push({ ...where, column: 'id', reason: used.has(cells.id) ? 'appears twice (copy a row without its id for a new one)' : `is not a ${axis === 'zones' ? 'zone' : 'lane'} of this threat model (leave it empty for a new one)` }); continue; }
+          if (cells.id) used.add(cells.id);
+          const size = Number(cells.size);
+          if (!(size > 0)) { problems.push({ ...where, column: 'size', reason: 'must be its size in metres' }); continue; }
+          const leaf = { id: cells.id || newId(axis === 'zones' ? 'z' : 'l'), name: cells.name ?? '', size };
+          const parent = (cells['part of'] ?? '').trim();
+          if (!parent) { axes[axis].push(leaf); continue; }
+          const last = axes[axis].at(-1);
+          if (last?.parts && last.name.toLowerCase() === parent.toLowerCase()) { last.parts.push(leaf); continue; }
+          const old = grid?.[axis].find((b) => b.parts?.length && b.name.toLowerCase() === parent.toLowerCase() && !used.has(b.id));
+          if (old) used.add(old.id);
+          axes[axis].push({ id: old?.id ?? newId(axis === 'zones' ? 'z' : 'l'), name: parent, parts: [leaf] });
+        }
+        if (problems.length === before) {
+          const keys = new Set(leaves(axes.zones).flatMap((z) => leaves(axes.lanes).map((l) => cellKey(z.id, l.id))));
+          const cellsKept = Object.fromEntries(Object.entries(grid?.cells ?? {}).filter(([k]) => keys.has(k)));
+          const parsed = parseGrid({ facing: grid?.facing ?? 0, zones: axes.zones, lanes: axes.lanes, ...(Object.keys(cellsKept).length ? { cells: cellsKept } : {}) });
+          if (parsed.problems.length) problems.push(...parsed.problems.map((q) => ({ tab: zoneTab.name, row: 0, column: '', reason: `${q.field.replace(/^grid\.?/, '')} ${q.reason}`.trim() })));
+          else grid = parsed.value;
+        }
+      }
+      if (e.facing !== undefined) {
+        if (grid) grid = { ...grid, facing: e.facing };
+      }
+      if (problems.length > before) continue;
+      // The units: from the units sheet when it was edited, else as they were (leaving cells that are gone).
+      let template = grid === (was.grid ?? null) ? was : withGrid({ ...was, grid: was.grid ?? grid }, () => grid);
+      const lines = [];
+      if (unitsEdited) {
+        const zs = grid ? leaves(grid.zones) : []; const ls = grid ? leaves(grid.lanes) : [];
+        const pick = (list, text) => { const t = text.trim().toLowerCase(); const hits = list.filter((x) => leafName(x).toLowerCase() === t); return hits.length === 1 ? hits[0] : (list.filter((x) => x.name.toLowerCase() === t).length === 1 ? list.find((x) => x.name.toLowerCase() === t) : null); };
+        const wasUnits = new Map(was.units.map((u) => [u.id, u]));
+        const seenIds = new Set();
+        const slots = new Map();
+        const units = [];
+        for (const { line, cells } of unitTab.rows) {
+          const where = { tab: unitTab.name, row: line };
+          const original = cells.id ? wasUnits.get(cells.id) : null;
+          if (cells.id && (!original || seenIds.has(cells.id))) { problems.push({ ...where, column: 'id', reason: original ? 'appears twice (copy a row without its id for a new unit)' : 'is not a unit of this threat model (leave it empty for a new one)' }); continue; }
+          if (cells.id) seenIds.add(cells.id);
+          const named = !original ? orbatUnits.get((cells.label ?? '').toLowerCase()) : null;
+          const sidc = cells.sidc || original?.sidc || named?.sidc;
+          if (!sidc) { problems.push({ ...where, column: 'sidc', reason: 'is required (or, in label, the name of a unit of an order of battle)' }); continue; }
+          const { cell: _c, task: _t, purpose: _p, ...kept } = original ?? {};
+          const u = { ...kept, sidc, label: cells.label ?? '', x: original?.x ?? 0, y: original?.y ?? 0, hvt: unitTab.columns.includes('hvt') ? (BOOL[(cells.hvt ?? '').toLowerCase()] ?? cells.hvt) : (original?.hvt ?? named?.hvt ?? false),
+            ...(named?.modifiers && Object.keys(named.modifiers).length ? { modifiers: named.modifiers } : {}),
+            ...(cells.task ? { task: cells.task } : {}), ...(cells.purpose ? { purpose: cells.purpose } : {}) };
+          if (cells.zone || cells.lane) {
+            if (!grid) { problems.push({ ...where, column: 'zone', reason: `needs zones and lanes: a ${e.code}_zones sheet` }); continue; }
+            const z = pick(zs, cells.zone ?? ''); const l = pick(ls, cells.lane ?? '');
+            if (!z) { problems.push({ ...where, column: 'zone', reason: `"${cells.zone ?? ''}" is not one zone of this threat model (${zs.map(leafName).join(', ')})` }); continue; }
+            if (!l) { problems.push({ ...where, column: 'lane', reason: `"${cells.lane ?? ''}" is not one lane of this threat model (${ls.map(leafName).join(', ')})` }); continue; }
+            const k = cellKey(z.id, l.id);
+            slots.set(k, (slots.get(k) ?? -1) + 1);
+            u.cell = { zone: z.id, lane: l.id, slot: slots.get(k) };
+          } else {
+            for (const c of ['x', 'y']) if ((cells[c] ?? '') !== '') { if (NUMERIC.test(cells[c])) u[c] = Number(cells[c]); else problems.push({ ...where, column: c, reason: 'must be metres from the reference point' }); }
+          }
+          units.push(u); lines.push(line);
+        }
+        template = { ...template, units };
+      }
+      if (problems.length > before) continue;
+      if (!e.before || unitsEdited || zonesEdited || template !== was) {
+        const parsed = parseTemplate({ units: template.units, graphics: template.graphics, ...(grid ? { grid } : {}) }, { newId });
+        if (parsed.problems.length) {
+          problems.push(...parsed.problems.map((q) => { const m = /^template\.units\[(\d+)\]\.?(.*)$/.exec(q.field); return { tab: m ? unitTab?.name ?? e.code : zoneTab?.name ?? e.code, row: m ? lines[Number(m[1])] ?? 0 : 0, column: m ? m[2].replace(/^cell.*/, 'zone') : '', reason: m ? q.reason : `${q.field.replace(/^template\.?/, '')} ${q.reason}`.trim() }; }));
+          continue;
+        }
+        template = parsed.value;
+      }
+      const templateChanged = !e.before || !jsonEqual(template, was);
+      const metaChanged = !e.before || e.name !== e.before.name || e.description !== (e.before.description ?? '');
+      if (templateChanged || metaChanged) threatModels.push({ id: e.id, name: e.name, description: e.description, before: e.before, metaChanged, ...(templateChanged ? { template } : {}) });
+    }
+  }
+
   // Weather: a forecast whose rows changed is replaced by them; a new name is a new forecast.
   const forecasts = new Map();
   const existing = new Map((project.weatherForecasts ?? []).map((f) => [f.name.toLowerCase(), f]));
@@ -618,7 +783,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });

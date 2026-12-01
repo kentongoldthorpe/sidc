@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -132,5 +132,75 @@ describe('unit types in the workbook (D66)', () => {
     assert.deepEqual(o.result.problems, []);
     assert.deepEqual(okValue(await o.h.query('unit-template.list')), []);
     assert.equal(okValue(await o.h.query('orbat.list'))[0].units[0].template, undefined);
+  });
+});
+
+describe('threat models in the workbook (D67)', () => {
+  const APC = '10061000151211005851';
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  const col = (c) => TM_UNIT_COLUMNS.indexOf(c);
+  async function model() {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    okValue(await h.dispatch('orbat.create', { name: '21', units: [{ id: 'o1', sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' } }, { id: 'o2', sidc: APC, label: '2/2-21' }, { id: 'o3', sidc: APC, label: '3/2-21' }] }));
+    const m = okValue(await h.dispatch('threat-model.create', { name: 'Area defense' }));
+    const grid = { facing: 0, zones: [{ id: 'z1', name: 'Disruption zone', size: 4000 }, { id: 'z2', name: 'Battle zone', size: 6000 }], lanes: [{ id: 'l1', name: 'North', size: 3000 }, { id: 'l2', name: 'South', size: 3000 }] };
+    const set = okValue(await h.dispatch('threat-model.set-template', { modelId: m.id, expectedRevision: 1, target: 'formation', template: { grid, graphics: [],
+      units: [{ id: 'u1', sidc: APC, label: '1/2-21', x: 0, y: 0, cell: { zone: 'z2', lane: 'l1', slot: 0 }, task: 'Block', purpose: 'Deny the northern approach' }, { id: 'u2', sidc: APC, label: '2/2-21', x: 0, y: 0, cell: { zone: 'z2', lane: 'l1', slot: 1 } }] } }));
+    return { h, m: set, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-01T10:00:00Z' }) };
+  }
+
+  it('writes the index, the zones and lanes, and each unit by its zone and lane, with task and purpose', async () => {
+    const { bytes, m } = await model();
+    const { sheets } = await readXlsx(bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.threats)[1], ['Area defense', 'TM_AREA_DEFENSE', '', 0, 2, m.id]);
+    assert.deepEqual(rowsOf(sheets, 'TM_AREA_DEFENSE_zones').slice(1).map((r) => r.slice(0, 3)), [['zone', 'Disruption zone', 4000], ['zone', 'Battle zone', 6000], ['lane', 'North', 3000], ['lane', 'South', 3000]]);
+    assert.deepEqual(rowsOf(sheets, 'TM_AREA_DEFENSE_units').slice(1).map((r) => r.slice(0, 6)), [['1/2-21', APC, 'Battle zone', 'North', 'Block', 'Deny the northern approach'], ['2/2-21', APC, 'Battle zone', 'North', '', '']]);
+    const o = await open(bytes);
+    assert.deepEqual([o.result.applied, o.preview.threatModels], [[], []], 'untouched: nothing to apply');
+  });
+
+  it('typing a zone moves a unit, a name of an order-of-battle unit adds it, a task is set; the app lays them out', async () => {
+    const s = await model();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const units = rowsOf(sheets, 'TM_AREA_DEFENSE_units');
+      units[2][col('zone')] = 'disruption zone'; units[2][col('lane')] = 'South'; units[2][col('task')] = 'Screen';
+      units.push(['3/2-21', '', 'Battle zone', 'South', 'Defend']);
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.threatModels.map((m) => [m.name, m.added, m.moved, m.removed]), [['Area defense', ['3/2-21'], ['2/2-21'], []]]);
+    assert.deepEqual(o.result.problems, []);
+    const [m] = okValue(await o.h.query('threat-model.list'));
+    const f = okValue(await o.h.query('threat-model.get', { modelId: m.id })).formation;
+    const by = Object.fromEntries(f.units.map((u) => [u.label, u]));
+    assert.deepEqual([by['2/2-21'].cell.zone, by['2/2-21'].cell.lane, by['2/2-21'].task], ['z1', 'l2', 'Screen']);
+    assert.deepEqual([by['3/2-21'].sidc, by['3/2-21'].cell.zone, by['3/2-21'].task], [APC, 'z2', 'Defend']);
+    assert.ok(by['2/2-21'].y > by['1/2-21'].y, 'the disruption zone is in front of the battle zone');
+    assert.equal(by['1/2-21'].purpose, 'Deny the northern approach');
+  });
+
+  it('zones resized, split and added in the sheet; a new model from sheets alone; problems name the row', async () => {
+    const s = await model();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const zones = rowsOf(sheets, 'TM_AREA_DEFENSE_zones');
+      zones[2][2] = 8000;
+      zones.splice(3, 0, ['zone', 'Forward', 2000, 'Support zone'], ['zone', 'Rear', 3000, 'Support zone']);
+      rowsOf(sheets, TABS.threats)[1][3] = 90;
+      sheets.splice(4, 0, { name: 'TM_ATTACK_zones', rows: [ZONE_COLUMNS, ['zone', 'Assault', 2000], ['lane', 'Axis 1', 2000]] },
+        { name: 'TM_ATTACK_units', rows: [TM_UNIT_COLUMNS, ['1/2-21', '', 'Assault', 'Axis 1', 'Seize', 'OBJ CAT']] });
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.result.problems, []);
+    const models = okValue(await o.h.query('threat-model.list'));
+    const get = async (name) => okValue(await o.h.query('threat-model.get', { modelId: models.find((m) => m.name === name).id })).formation;
+    const a = await get('Area defense');
+    assert.deepEqual([a.grid.facing, a.grid.zones.map((z) => [z.name, z.size, z.parts?.length ?? 0])], [90, [['Disruption zone', 4000, 0], ['Battle zone', 8000, 0], ['Support zone', 5000, 2]]]);
+    assert.equal(a.units.length, 2, 'its units stay in their cells');
+    const b = await get('ATTACK');
+    assert.deepEqual(b.units.map((u) => [u.label, u.task, u.modifiers?.higherFormation]), [['1/2-21', 'Seize', '2-21']]);
+
+    const bad = await open(await edit(s.bytes, (sheets) => { const u = rowsOf(sheets, 'TM_AREA_DEFENSE_units'); u[1][col('zone')] = 'Rear area'; u.push(['Nobody', '', 'Battle zone', 'North']); }));
+    assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['TM_AREA_DEFENSE_units', 2, 'zone'], ['TM_AREA_DEFENSE_units', 4, 'sidc']]);
   });
 });

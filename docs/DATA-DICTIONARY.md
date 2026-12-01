@@ -212,6 +212,8 @@ is a COA and goes out as one.
 | `end` | `{ x, y }` | in a COA's play: where the unit moves to (D26) |
 | `modifiers` | object | as a unit's (Modifiers above); its `higherFormation` says which unit it is under, so a unit can be attached elsewhere (D60) |
 | `cell` | `{ zone, lane, slot }` | in a zone grid's cell (D59): leaf zone and lane ids, its order in the cell; `x`, `y` and `facing` then come from the grid |
+| `task` | text ≤ 60 | what it does there (D67): block, screen, defend…; the workbook's `TM_<NAME>_units` sheet has it as a column |
+| `purpose` | text ≤ 160 | why (D67) |
 
 ### Zone grid
 

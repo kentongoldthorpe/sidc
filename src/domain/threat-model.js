@@ -2,7 +2,7 @@
 //
 //   ThreatModel { id, revision, name, description, createdAt, updatedAt, formation: Template, coas: [] }
 //   Template    { units: TemplateUnit[], graphics: TemplateGraphic[], grid?: ZoneGrid (zone-grid.js, D59) }
-//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y }, cell?: { zone, lane, slot } }
+//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y }, cell?: { zone, lane, slot }, task?, purpose? (D67) }
 //   TemplateGraphic { id, kind, side, label, annotation? (lines), color?, points: {x,y}[] | center: {x,y}, radius }
 //
 // Template space is metres: (0, 0) is the reference point and +y is the direction of attack, so a
@@ -25,7 +25,9 @@ export const MAX_TEMPLATE_UNITS = 500;
 export const MAX_TEMPLATE_GRAPHICS = 500;
 export const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
-export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell', 'modifiers']);
+export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell', 'modifiers', 'task', 'purpose']);
+export const TASK_MAX = 60;
+export const PURPOSE_MAX = 160;
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
 const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
 const MAX_POINTS_OF = Object.freeze({ point: 1 });
@@ -115,8 +117,12 @@ export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById 
     // Its modifiers, as a unit's: the higher formation says who it is attached to (D60).
     const mods = u.modifiers === undefined ? null : parseSymbolFields({ modifiers: u.modifiers });
     if (mods?.problems.length) problems.push(...mods.problems.map((p) => ({ ...p, field: `${at}.${p.field}` })));
+    // What it does there and why (D67): the threat model's own layer over the order of battle.
+    problems.push(...checkText(`${at}.task`, u.task ?? '', TASK_MAX, false), ...checkText(`${at}.purpose`, u.purpose ?? '', PURPOSE_MAX, false));
     if (problems.length > before) return null;
     return {
+      ...(typeof u.task === 'string' && u.task.trim() ? { task: u.task.trim() } : {}),
+      ...(typeof u.purpose === 'string' && u.purpose.trim() ? { purpose: u.purpose.trim() } : {}),
       id, sidc: sidc.value, label: (u.label ?? '').trim(), x: u.x, y: u.y, facing, weapons: [...weapons.value, ...fromSystems].slice(0, MAX_UNIT_WEAPONS), hvt: u.hvt ?? false,
       ...(Object.keys(details.value).length ? { details: details.value } : {}),
       ...(end ? { end: end.value } : {}),
