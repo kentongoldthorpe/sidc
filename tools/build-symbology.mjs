@@ -22,6 +22,9 @@ export const SETS = Object.freeze([
   ['54', 'Signals intelligence: subsurface', 'Signals intelligence'], ['60', 'Cyberspace', 'Cyberspace'],
 ]);
 
+/** Codes milsymbol draws that the Change 1 tables mark reserved: 2525D's own (before Change 1). */
+const RESTORED = Object.freeze({ 'Land unit': [['163400', 'Supply (2525D; reserved in Change 1)', 1, 'Sustainment']] });
+
 function tsv(name) {
   let text;
   try { text = readFileSync(join(TABLES, `${name}.tsv`), 'utf8'); } catch { return null; }
@@ -43,6 +46,10 @@ function entities(name) {
     const label = r.Entity ? entity : r['Entity Type'] ? type : subtype;
     if (!label || /reserved for future use/i.test(label)) continue;
     out.push([r.Code, label, r.Entity ? 0 : r['Entity Type'] ? 1 : 2, entity]); // [code, name, depth, group]
+  }
+  for (const extra of RESTORED[name] ?? []) {
+    const at = out.findIndex((e) => e[0] > extra[0]);
+    out.splice(at < 0 ? out.length : at, 0, extra);
   }
   return out;
 }

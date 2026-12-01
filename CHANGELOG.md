@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The 21 MECH APC BDE order of battle (`docs/orbats`) checked symbol by symbol against the battle book's chart: the HQ (with its top bar) is directly under the brigade, supply is the plain bar, AD guns and missiles and CML's C as drawn there. The picker lists Supply (163400, D58).
 - **Search in every dropdown** (D57): click a dropdown or start typing in it, and a search box narrows the list by fuzzy matching ("air def", initials like "fa", a group like "fires", or a code like "121100"); arrow keys and Enter choose.
 - **Import ORBAT…** (D56) in Orders of battle: adds the orders of battle from any workbook (its `ORBAT_` sheets) or a CSV to the open project, each shown as new or replacing the one of the same name.
 - **Equipment roll-up** (D55): each unit holds only its own equipment (an `equipment` column in ORBAT and units sheets, `ZBL-08 IFV x14; QW-18 x6`, and a field in the unit and ORBAT editors). Orders of battle show each unit's total with the units under it; on a COA a unit counts the units under it that are not placed themselves, so placing a company takes it off its battalion. Exports to other systems carry the totals.

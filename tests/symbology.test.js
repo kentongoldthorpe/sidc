@@ -59,3 +59,13 @@ describe('SIDC parts', () => {
     }
   });
 });
+
+describe('codes restored from 2525D (D58)', () => {
+  it('lists Supply (163400): 2525D’s, reserved in Change 1, drawn by milsymbol as the plain bar', () => {
+    const land = set('10');
+    const i = land.entities.findIndex((e) => e[0] === '163400');
+    assert.deepEqual(land.entities[i], ['163400', 'Supply (2525D; reserved in Change 1)', 1, 'Sustainment']);
+    assert.ok(land.entities[i - 1][0] < '163400' && land.entities[i + 1][0] > '163400', 'in code order');
+    assert.ok(new ms.Symbol('10061000151634000000').isValid());
+  });
+});

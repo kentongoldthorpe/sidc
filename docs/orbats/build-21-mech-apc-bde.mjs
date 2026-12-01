@@ -32,10 +32,12 @@ const SYM = {
   fireSpt: (e) => sidc(e, '130300', '00', '00', '+C:120400+C:130100'), recon: (e) => sidc(e, '121300', '58', W),
   miRadar: (e) => sidc(e, '151000', '50'), uas: (e) => sidc(e, '121900'), ss: (e) => sidc(e, '000000', '00', '00', '+T:SS'),
   os: (e) => sidc(e, '000000', '00', '00', '+T:OS'), fa: (e) => sidc(e, '130300'), faWh: (e) => sidc(e, '130300', '00', W),
-  mrl: (e) => sidc(e, '130300', '41', W), ta: (e) => sidc(e, '130300', '67'), adMsl: (e) => sidc(e, '130100', '34'),
-  adGunWh: (e) => sidc(e, '130100', '00', W), adMslWh: (e) => sidc(e, '130100', '34', W), c2: (e) => sidc(e, '110000'),
-  supply: (e) => sidc(e, '161700'), maint: (e) => sidc(e, '161100'), med: (e) => sidc(e, '161300'),
-  engCbt: (e) => sidc(e, '140700', '09'), ew: (e) => sidc(e, '150500'), cbrn: (e) => sidc(e, '140100'),
+  mrl: (e) => sidc(e, '130300', '41', W), ta: (e) => sidc(e, '130300', '67'), adMsl: (e) => sidc(e, '130102'),
+  // As on the chart (p.52): guns and missiles in the AD dome; HQ with its top bar (modifier 1 98: headquarters
+  // element); supply the plain bar (163400: Supply in 2525D, reserved in its Change 1, drawn by milsymbol).
+  adGunWh: (e) => sidc(e, '130101', '00', W), adMslWh: (e) => sidc(e, '130102', '00', W), hq: (e) => sidc(e, '110000', '98'),
+  supply: (e) => sidc(e, '163400'), maint: (e) => sidc(e, '161100'), med: (e) => sidc(e, '161300'),
+  engCbt: (e) => sidc(e, '140700', '09'), ew: (e) => sidc(e, '150500'), cbrn: (e) => sidc(e, '140100', '07'), // modifier 1: chemical (the C)
   signal: (e) => sidc(e, '111000'), security: (e) => sidc(e, '141700'),
 };
 const BDE = '21 MECH APC BDE';
@@ -48,10 +50,10 @@ const add = (label, code, higher, info, own = '', strength = '', ref = '', notes
 const BB = (p) => `Olvana Battle Book (AY25) p.${p}`;
 
 add(BDE, SYM.mechInf('bde'), '', 'MEDIUM CA BDE (714)', '', '', BB('52, 114'), 'Brigade totals are the sum of its units (the roll-up). Battle book p.114 totals list AG 51 and MTR 18, which count three battalions, not four: the four-battalion totals are AG 65 and MTR 24.');
+add('HQ/21 MECH APC BDE', SYM.hq('coy'), BDE, 'BDE HQ', '', '', BB('52'), 'Under the brigade (p.52: HQ CA-Bde), drawn in the SSB column.');
 
 // 1-21 Service Support Battalion
 add('1-21 SSB', SYM.ss('bn'), BDE, 'SERVICE SPT BN', '', '', BB('52, 71, 114'));
-add('HQ/1-21', SYM.c2('coy'), '1-21 SSB', 'BDE HQ', '', '', BB('52, 71'));
 add('SPLY/1-21', SYM.supply('coy'), '1-21 SSB', 'SUPPLY COY', '', '', BB('71'));
 add('MNT/1-21', SYM.maint('coy'), '1-21 SSB', 'MAINT COY', '', '', BB('71'));
 add('MED/1-21', SYM.med('coy'), '1-21 SSB', 'MEDICAL COY', '', '', BB('71'));

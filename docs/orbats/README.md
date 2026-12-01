@@ -15,10 +15,23 @@ Each unit holds only its own equipment; the app adds up the units under it (D55,
 The battle book's 714 Combined Arms Brigade (Medium) (Olvana Ground Forces Battle Book, AY25: the
 brigade p.52 and p.114, its battalions pp.64-71, companies and batteries pp.74-108). Battalions are
 numbered left to right from the brigade chart: 1-21 SSB, 2-21 to 5-21 CA BN, 6-21 REC BN, 7-21 FA BN,
-8-21 AD BN, 9-21 OSB; companies `N/B-21`. Symbols are 2525D with the app's extension where the
+8-21 AD BN, 9-21 OSB; companies `N/B-21`. The brigade HQ (`HQ/21 MECH APC BDE`) is directly under the
+brigade (p.52: "HQ CA-Bde", drawn in the SSB column). Symbols are 2525D with the app's extension where the
 standard has no code (D54): the firepower companies combine artillery, anti-tank and air defence; the
 service support units are a frame with SS (OS for the OSB). Mechanized infantry is infantry with
 modifier 1 Armored and modifier 2 Wheeled (`…1211005851`).
+
+Every symbol was checked against the chart on p.52. As there:
+
+- the HQ is the frame with its top bar (command and control, modifier 1 98 *headquarters element*);
+- supply is the plain bar (`163400`, Supply in 2525D; Change 1 reserves the code, milsymbol draws it);
+- the AD battalion and its SHORAD battery are the missile in the dome (`130102`); the SPAAG batteries
+  the main gun system (`130101`), all with wheels where the chart has them;
+- CML is CBRN with modifier 1 Chemical (the C).
+
+Two draw a little differently from the chart, as 2525D and milsymbol draw them: the SPAAG batteries'
+gun mark (a line at the left, not a small double bar in the middle), and the TAP's TA (above the dot,
+where 2525D puts modifier 1, not below it).
 
 Where the battle book disagrees with itself, the choice made is in the unit's notes:
 
