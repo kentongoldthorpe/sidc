@@ -47,9 +47,18 @@ export function placePlay(model, { play, anchor, bearing, positions }) {
   const at = (u) => (positions === 'start' || !u.end ? u : u.end);
 
   // Each unit takes its weapons, HVT tag and details with it (D28); its facing becomes a true bearing.
+  // Its task and purpose go with it (D68): the task beside the symbol (staff comments, when it has
+  // none and the task fits), both at the head of its notes.
+  const tasked = (u) => {
+    const line = [u.task ? `Task: ${u.task}.` : '', u.purpose ? `Purpose: ${u.purpose}.` : ''].filter(Boolean).join(' ');
+    if (!line) return { modifiers: u.modifiers ?? {}, details: u.details ?? {} };
+    const notes = [line, u.details?.notes ?? ''].filter(Boolean).join('\n').slice(0, 1000);
+    const beside = u.task && u.task.length <= 50 && !u.modifiers?.staffComments ? { staffComments: u.task } : {};
+    return { modifiers: { ...(u.modifiers ?? {}), ...beside }, details: { ...(u.details ?? {}), notes } };
+  };
   const symbols = template.units.map((u) => ({
-    sidc: u.sidc, position: toMap(at(u)), label: u.label, modifiers: u.modifiers ?? {},
-    facing: norm(bearing + (u.facing ?? 0)), hvt: u.hvt ?? false, weapons: u.weapons ?? [], details: u.details ?? {},
+    sidc: u.sidc, position: toMap(at(u)), label: u.label, ...tasked(u),
+    facing: norm(bearing + (u.facing ?? 0)), hvt: u.hvt ?? false, weapons: u.weapons ?? [],
     link: { key: `unit:${u.id}` }, // stays linked to the play (D30)
   }));
   const graphics = template.graphics.map((g) => {

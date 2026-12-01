@@ -7038,9 +7038,18 @@ function placePlay(model, { play, anchor, bearing, positions }) {
   const at = (u) => (positions === 'start' || !u.end ? u : u.end);
 
   // Each unit takes its weapons, HVT tag and details with it (D28); its facing becomes a true bearing.
+  // Its task and purpose go with it (D68): the task beside the symbol (staff comments, when it has
+  // none and the task fits), both at the head of its notes.
+  const tasked = (u) => {
+    const line = [u.task ? `Task: ${u.task}.` : '', u.purpose ? `Purpose: ${u.purpose}.` : ''].filter(Boolean).join(' ');
+    if (!line) return { modifiers: u.modifiers ?? {}, details: u.details ?? {} };
+    const notes = [line, u.details?.notes ?? ''].filter(Boolean).join('\n').slice(0, 1000);
+    const beside = u.task && u.task.length <= 50 && !u.modifiers?.staffComments ? { staffComments: u.task } : {};
+    return { modifiers: { ...(u.modifiers ?? {}), ...beside }, details: { ...(u.details ?? {}), notes } };
+  };
   const symbols = template.units.map((u) => ({
-    sidc: u.sidc, position: toMap(at(u)), label: u.label, modifiers: u.modifiers ?? {},
-    facing: norm(bearing + (u.facing ?? 0)), hvt: u.hvt ?? false, weapons: u.weapons ?? [], details: u.details ?? {},
+    sidc: u.sidc, position: toMap(at(u)), label: u.label, ...tasked(u),
+    facing: norm(bearing + (u.facing ?? 0)), hvt: u.hvt ?? false, weapons: u.weapons ?? [],
     link: { key: `unit:${u.id}` }, // stays linked to the play (D30)
   }));
   const graphics = template.graphics.map((g) => {
@@ -14904,7 +14913,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -14925,6 +14934,8 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
         ...(p.threatModels ?? []).map((m) => el('tr', { class: 'change-change', dataset: { change: 'threat-model' } },
           el('td', { class: 'change-action', text: m.isNew ? 'Add' : 'Change' }), el('td', { text: `Threat model ${m.name}` }),
           el('td', { text: [m.renamed ? 'name or description' : '', m.zones ? 'zones and lanes' : '', ...[['added', m.added], ['moved', m.moved], ['changed', m.changed], ['removed', m.removed]].filter(([, l]) => l.length).map(([w, l]) => `${l.length} ${w} (${l.slice(0, 4).join(', ')}${l.length > 4 ? ', …' : ''})`)].filter(Boolean).join('; ') }))),
+        ...(p.sittemps ?? []).map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: 'sittemp' } },
+          el('td', { class: 'change-action', text: x.action === 'add' ? 'Place' : 'Change' }), el('td', { text: `Situation template ${x.name}` }), el('td', { text: x.detail }))),
         ...p.forecasts.map((f) => el('tr', { class: 'change-change', dataset: { change: 'weather' } },
           el('td', { class: 'change-action', text: f.isNew ? 'Add' : 'Replace' }), el('td', { text: `Forecast ${f.name}` }),
           el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') }))),
@@ -19821,12 +19832,13 @@ const GRAPHIC_COLUMNS = Object.freeze({
 const THREAT_COLUMNS = Object.freeze(['name', 'sheet', 'description', 'facing', 'units', 'id']);
 const ZONE_COLUMNS = Object.freeze(['axis', 'name', 'size', 'part of', 'id']);
 const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'x', 'y', 'id']);
-const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'id']);
+/** The last five before `id` make a COA a situation template (D68): a threat model laid on the map at an anchor and a bearing. */
+const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'threat model', 'play', 'anchor', 'bearing', 'positions', 'id']);
 const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -19923,12 +19935,21 @@ const lightRows = (f) => csvRows(writeLightCsv(f)).slice(1).map((r) => [f.name, 
 const aoRows = (ao) => (ao ? ao.points.map((p, i) => [ao.name ?? '', i + 1, mgrsOf(p) ?? '', p.lat, p.lng]) : []);
 const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 
+/** A situation template's threat model, play, anchor, bearing and positions (blank for any other COA). */
+function sourceCells(c, project) {
+  const src = c.source;
+  const model = src ? (project.threatModels ?? []).find((m) => m.id === src.threatModelId) : null;
+  if (!src) return ['', '', '', '', ''];
+  const play = src.play === 'formation' ? 'formation' : model?.coas.find((x) => x.id === src.play)?.name ?? src.play;
+  return [model?.name ?? '(deleted)', play, mgrsOf(src.anchor) ?? `${src.anchor.lat} ${src.anchor.lng}`, src.bearing, src.positions];
+}
+
 /** Every sheet's rows (header first) as written for a project: { sheetName: rows }, in order. */
 function workbookTabs(project) {
   const codes = sheetCodes(project);
   const coas = project.coas ?? [];
   const tabs = {};
-  tabs[TABS.coas] = [COA_COLUMNS, ...coas.map((c) => [c.name, codes.get(c.id), c.layer ? 'layer' : 'COA', c.layer ? (c.layer.slides === false ? 'no' : 'yes') : '', c.description ?? '', coaFingerprint(c), c.symbols.length, c.graphics.length, c.id])];
+  tabs[TABS.coas] = [COA_COLUMNS, ...coas.map((c) => [c.name, codes.get(c.id), c.layer ? 'layer' : 'COA', c.layer ? (c.layer.slides === false ? 'no' : 'yes') : '', c.description ?? '', coaFingerprint(c), c.symbols.length, c.graphics.length, ...sourceCells(c, project), c.id])];
   tabs[TABS.ao] = [AO_COLUMNS, ...aoRows(project.settings?.ao)];
   tabs[TABS.types] = [TYPE_COLUMNS, ...(project.unitTemplates ?? []).map(typeRow)];
   for (const o of project.orbats ?? []) tabs[codes.get(o.id)] = [ORBAT_COLUMNS, ...o.units.map(orbatRow)];
@@ -19972,7 +19993,7 @@ function workbookSheets(project, { savedAt }) {
     ['Do not change the id column. The hidden _data sheet is the project itself: do not edit it.'],
     [],
     ['Sheet', 'Holds'],
-    [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one.'],
+    [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one. A situation template also has its threat model, play (formation, or a threat COA), anchor (the grid its centre is on), bearing (degrees the front faces) and positions: change the anchor or bearing to move or turn it whole; a new row with a threat model and an anchor places one.'],
     [TABS.ao, 'The area of operations: one row per corner, in order (a grid, or lat and lng). No rows: none.'],
     [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
     [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
@@ -20133,7 +20154,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
   const notes = [];
   let data;
   try { data = readData(sheets.find((s) => s.name === TABS.data)); } catch (e) {
-    return { project: null, edited: [], coas: [], orbats: [], threatModels: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
+    return { project: null, edited: [], coas: [], orbats: [], threatModels: [], placements: [], replaces: [], forecasts: [], problems: [{ tab: TABS.data, row: 1, column: '', reason: e.message }], notes };
   }
   const project = data?.project ?? emptyProject(sheets, fileName);
   if (!data) notes.push('This workbook has no _data sheet: everything in its sheets is added as new.');
@@ -20213,10 +20234,53 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   // The index: names, descriptions, types, slides; a new row adds a COA or layer.
   const index = byName(TABS.coas) ? readSheet(byName(TABS.coas), problems) : null;
+  const placements = []; // new situation templates: a threat model laid on the map (D68)
+  const replaces = []; // situation templates moved or turned as one piece
+  const SOURCE_COLUMNS = ['threat model', 'play', 'anchor', 'bearing', 'positions'];
+  const writtenIndex = new Map((written[TABS.coas] ?? []).slice(1).map((r) => [cellText(r.at(-1)), Object.fromEntries(COA_COLUMNS.map((c, i) => [c, cellText(r[i])]))]));
+  /** The anchor, bearing and positions typed in a row: { georef } or { problem }. Blank cells are left out. */
+  const georefOf = (cells, only = SOURCE_COLUMNS) => {
+    const georef = {};
+    if (only.includes('anchor') && cells.anchor) {
+      const read = readTypedPoints(cells.anchor);
+      if (read.problem || read.points.length !== 1) return { problem: { column: 'anchor', reason: read.problem?.reason ?? 'needs one point: a grid' } };
+      georef.anchor = read.points[0];
+    }
+    if (only.includes('bearing') && (cells.bearing ?? '') !== '') {
+      const b = Number(cells.bearing);
+      if (!(b >= 0 && b < 360)) return { problem: { column: 'bearing', reason: 'must be degrees from true north, 0 to less than 360 (the way the template\'s front faces)' } };
+      georef.bearing = b;
+    }
+    if (only.includes('positions') && cells.positions) {
+      const pos = { start: 'start', end: 'end', endwithmoves: 'endWithMoves' }[cells.positions.toLowerCase()];
+      if (!pos) return { problem: { column: 'positions', reason: 'must be start, end or endWithMoves' } };
+      georef.positions = pos;
+    }
+    return { georef };
+  };
   if (index && isEdited(index)) {
     edited.push(TABS.coas);
     for (const { line, cells } of index.rows) {
       const where = { tab: TABS.coas, row: line };
+      if (!cells.id && cells['threat model']) { // a new situation template: placed when applied
+        if (!cells.name) { problems.push({ ...where, column: 'name', reason: 'is required for a new situation template' }); continue; }
+        if (!cells.anchor) { problems.push({ ...where, column: 'anchor', reason: 'is required: the grid the threat model\'s centre goes on' }); continue; }
+        const g = georefOf(cells);
+        if (g.problem) { problems.push({ ...where, ...g.problem }); continue; }
+        placements.push({ name: cells.name.trim(), model: cells['threat model'].trim(), play: (cells.play ?? '').trim() || 'formation', bearing: 0, positions: 'start', ...g.georef, line });
+        continue;
+      }
+      if (cells.id && writtenIndex.has(cells.id)) {
+        const was = writtenIndex.get(cells.id);
+        const changedSource = SOURCE_COLUMNS.filter((c) => index.columns.includes(c) && (cells[c] ?? '') !== was[c]);
+        const fixed = changedSource.filter((c) => c === 'threat model' || c === 'play' || !was['threat model']);
+        if (fixed.length) { problems.push({ ...where, column: fixed[0], reason: was['threat model'] ? 'cannot be changed here: add a new row to place another threat model or play' : 'is for a situation template: add a new row (no id) to place a threat model' }); continue; }
+        if (changedSource.length) {
+          const g = georefOf(cells, changedSource);
+          if (g.problem) { problems.push({ ...where, ...g.problem }); continue; }
+          if (Object.keys(g.georef).length) replaces.push({ id: cells.id, name: cells.name || was.name, georef: g.georef });
+        }
+      }
       let e = cells.id ? entries.get(cells.id) : null;
       if (cells.id && !e) { problems.push({ ...where, column: 'id', reason: 'is not a COA or layer in this workbook (leave it empty for a new one)' }); continue; }
       const type = (cells.type ?? '').toLowerCase();
@@ -20282,7 +20346,9 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
         const parsed = parseSymbolFields({ ...base, ...fields });
         if (parsed.problems.length) { problems.push(...parsed.problems.map((p) => ({ ...where, column: unitColumn(p.field), reason: p.reason }))); continue; }
         const { id: _id, link, ...rest } = original ?? {};
-        item = { ...rest, ...parsed.value, ...(link ? { link } : {}) };
+        // A unit of a situation template given a grid here is fitted to the ground: template updates keep it there (D30, D68).
+        const fitted = link && 'position' in fields ? { ...link, moved: true } : link;
+        item = { ...rest, ...parsed.value, ...(fitted ? { link: fitted } : {}) };
         for (const k of ['facing', 'hvt']) if (item[k] === null || item[k] === false) delete item[k];
       } else {
         const f = graphicFields(cells, changed, type);
@@ -20545,7 +20611,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
@@ -22801,9 +22867,22 @@ function previewPlan(plan) {
         changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
     }),
+    // Situation templates (D68): placed new, moved or turned whole, or following their threat model's change.
+    sittemps: [
+      ...(plan.placements ?? []).map((x) => ({ action: 'add', name: x.name, detail: `${x.model}${x.play === 'formation' ? '' : `, ${x.play}`} at ${mgrsOf(x.anchor)}, facing ${x.bearing}°` })),
+      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
+      ...followers(plan).map((c) => ({ action: 'change', name: c.name, detail: 'follows its threat model (units given a grid of their own stay)' })),
+    ],
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
+}
+
+/** The situation templates of the threat models whose formation the plan changes (not those it moves anyway). */
+function followers(plan) {
+  const changed = new Set((plan.threatModels ?? []).filter((m) => m.id && m.template).map((m) => m.id));
+  const moved = new Set((plan.replaces ?? []).map((x) => x.id));
+  return (plan.project?.coas ?? []).filter((c) => c.source && c.source.play === 'formation' && changed.has(c.source.threatModelId) && !moved.has(c.id));
 }
 
 /**
@@ -22870,6 +22949,35 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
     }
     if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
     applied.push(`threat model ${m.name}`);
+  }
+  // Situation templates (D68), after the threat models they are laid from.
+  const sittempFail = (name, r, column = '') => problems.push(...(r.error.details?.problems ?? [{ field: column, reason: r.error.message }]).map((q) => ({ tab: 'COAs', row: 0, column: q.field ?? column, reason: `${name}: ${q.reason}` })));
+  for (const c of followers(plan)) {
+    const got = await client.ask('coa.get', { coaId: c.id });
+    const r = got.ok ? await client.send('coa.update-from-template', { coaId: c.id, expectedRevision: got.value.revision }) : got;
+    if (r.ok) applied.push(`${c.name} (from its threat model)`); else sittempFail(c.name, r);
+  }
+  for (const x of plan.replaces ?? []) {
+    const got = await client.ask('coa.get', { coaId: x.id });
+    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...x.georef }) : got;
+    if (r.ok) applied.push(`${x.name} (moved)`); else sittempFail(x.name, r);
+  }
+  if (plan.placements?.length) {
+    const listed = await client.ask('threat-model.list');
+    for (const x of plan.placements) {
+      const where = { tab: 'COAs', row: x.line ?? 0 };
+      const summary = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === x.model.toLowerCase());
+      if (!summary) { problems.push({ ...where, column: 'threat model', reason: `"${x.model}" is not a threat model in this workbook (see the Threats sheet)` }); continue; }
+      let play = 'formation';
+      if (x.play.toLowerCase() !== 'formation') {
+        const model = await client.ask('threat-model.get', { modelId: summary.id });
+        const coa = model.ok ? model.value.coas.find((k) => k.name.toLowerCase() === x.play.toLowerCase()) : null;
+        if (!coa) { problems.push({ ...where, column: 'play', reason: `"${x.play}" is not a threat COA of ${summary.name} (or leave it empty for the formation)` }); continue; }
+        play = coa.id;
+      }
+      const r = await client.send('threat-coa.place', { modelId: summary.id, play, anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
+      if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
+    }
   }
   for (const f of plan.forecasts) {
     let forecast;

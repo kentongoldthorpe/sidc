@@ -55,7 +55,7 @@ Excel by that name adds what it names when the workbook is opened.
 | Sheet | Holds | Edit in Excel? |
 |---|---|---|
 | `README` | What the file is, the marking, when it was saved, the convention | No |
-| `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, `id` | Name, description, type, slides; a new row adds a COA or layer |
+| `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, then for a situation template `threat model`, `play`, `anchor`, `bearing`, `positions` (D68), `id` | Name, description, type, slides; anchor, bearing, positions; a new row adds a COA or layer, or places a situation template |
 | `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
 | `Types` | Unit types (D66): `name`, `sidc`, `equipment`, `hvt`, `id`. A unit of an order of battle naming one in its `type` column has its equipment | Yes; a new row adds a type, a deleted row removes it |
 | `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `type`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
@@ -144,6 +144,28 @@ A threat model's laydown is typed, not drawn. In `TM_<NAME>_units`, each row is 
 - `TM_<NAME>_zones` lists the zones front to back, then the lanes left to right, each with its size
   in metres. Rows that share a `part of` name are parts of that zone. Resize, rename, reorder, add.
 - New sheets `TM_ATTACK_zones` and `TM_ATTACK_units` add a threat model ATTACK; so does a row in `Threats`.
+
+### Situation templates (D68)
+
+A situation template is a threat model laid on the map. In the `COAs` sheet it is one row:
+
+| name | threat model | play | anchor | bearing | positions |
+|---|---|---|---|---|---|
+| SITTEMP 1 | Area defense | formation | 18S UJ 2500 0900 | 270 | start |
+
+- **Place one**: add a row (no `id`) with a name, the threat model's name and the `anchor`, the grid
+  its centre goes on. `bearing` is the way its front faces, in degrees from north (default 0);
+  `play` is `formation` or a threat COA's name; `positions` is `start`, `end` or `endWithMoves`.
+- **Move or turn it whole**: change `anchor` or `bearing`. Every unit and zone follows.
+- **Fit a unit to the ground**: type its grid in the situation template's units sheet. That unit
+  stays there when the template is moved, turned or changed; the others follow the template.
+- **Change the threat model** (a unit's zone, its task, a zone's size, in its `TM_…` sheets): the
+  situation templates laid from it follow when the workbook is opened; the list of changes says so.
+- A unit's task is shown beside its symbol; its task and purpose are in its notes.
+
+Other cells of a linked unit's row (its name, its symbol) are the template's: change them in the
+threat model or the order of battle, or the next update puts them back. To take a unit out of a
+situation template for good, remove it in the app (a row deleted here comes back with the next update).
 
 ### Equipment and the roll-up (D55)
 

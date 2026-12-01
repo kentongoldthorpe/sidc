@@ -82,9 +82,22 @@ export function previewPlan(plan) {
         changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
     }),
+    // Situation templates (D68): placed new, moved or turned whole, or following their threat model's change.
+    sittemps: [
+      ...(plan.placements ?? []).map((x) => ({ action: 'add', name: x.name, detail: `${x.model}${x.play === 'formation' ? '' : `, ${x.play}`} at ${mgrsOf(x.anchor)}, facing ${x.bearing}°` })),
+      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
+      ...followers(plan).map((c) => ({ action: 'change', name: c.name, detail: 'follows its threat model (units given a grid of their own stay)' })),
+    ],
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
+}
+
+/** The situation templates of the threat models whose formation the plan changes (not those it moves anyway). */
+function followers(plan) {
+  const changed = new Set((plan.threatModels ?? []).filter((m) => m.id && m.template).map((m) => m.id));
+  const moved = new Set((plan.replaces ?? []).map((x) => x.id));
+  return (plan.project?.coas ?? []).filter((c) => c.source && c.source.play === 'formation' && changed.has(c.source.threatModelId) && !moved.has(c.id));
 }
 
 /**
@@ -151,6 +164,35 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
     }
     if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
     applied.push(`threat model ${m.name}`);
+  }
+  // Situation templates (D68), after the threat models they are laid from.
+  const sittempFail = (name, r, column = '') => problems.push(...(r.error.details?.problems ?? [{ field: column, reason: r.error.message }]).map((q) => ({ tab: 'COAs', row: 0, column: q.field ?? column, reason: `${name}: ${q.reason}` })));
+  for (const c of followers(plan)) {
+    const got = await client.ask('coa.get', { coaId: c.id });
+    const r = got.ok ? await client.send('coa.update-from-template', { coaId: c.id, expectedRevision: got.value.revision }) : got;
+    if (r.ok) applied.push(`${c.name} (from its threat model)`); else sittempFail(c.name, r);
+  }
+  for (const x of plan.replaces ?? []) {
+    const got = await client.ask('coa.get', { coaId: x.id });
+    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...x.georef }) : got;
+    if (r.ok) applied.push(`${x.name} (moved)`); else sittempFail(x.name, r);
+  }
+  if (plan.placements?.length) {
+    const listed = await client.ask('threat-model.list');
+    for (const x of plan.placements) {
+      const where = { tab: 'COAs', row: x.line ?? 0 };
+      const summary = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === x.model.toLowerCase());
+      if (!summary) { problems.push({ ...where, column: 'threat model', reason: `"${x.model}" is not a threat model in this workbook (see the Threats sheet)` }); continue; }
+      let play = 'formation';
+      if (x.play.toLowerCase() !== 'formation') {
+        const model = await client.ask('threat-model.get', { modelId: summary.id });
+        const coa = model.ok ? model.value.coas.find((k) => k.name.toLowerCase() === x.play.toLowerCase()) : null;
+        if (!coa) { problems.push({ ...where, column: 'play', reason: `"${x.play}" is not a threat COA of ${summary.name} (or leave it empty for the formation)` }); continue; }
+        play = coa.id;
+      }
+      const r = await client.send('threat-coa.place', { modelId: summary.id, play, anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
+      if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
+    }
   }
   for (const f of plan.forecasts) {
     let forecast;

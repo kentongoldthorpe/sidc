@@ -204,3 +204,83 @@ describe('threat models in the workbook (D67)', () => {
     assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['TM_AREA_DEFENSE_units', 2, 'zone'], ['TM_AREA_DEFENSE_units', 4, 'sidc']]);
   });
 });
+
+describe('situation templates in the workbook (D68)', () => {
+  const APC = '10061000151211005851';
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  const ANCHOR = { lat: 38.9, lng: -77.0 };
+  async function placed() {
+    const h = createHarness();
+    const m = okValue(await h.dispatch('threat-model.create', { name: 'Area defense' }));
+    const grid = { facing: 0, zones: [{ id: 'z1', name: 'Disruption zone', size: 4000 }, { id: 'z2', name: 'Battle zone', size: 6000 }], lanes: [{ id: 'l1', name: 'North', size: 3000 }, { id: 'l2', name: 'South', size: 3000 }] };
+    okValue(await h.dispatch('threat-model.set-template', { modelId: m.id, expectedRevision: 1, target: 'formation', template: { grid, graphics: [],
+      units: [{ id: 'u1', sidc: APC, label: '1/2-21', x: 0, y: 0, cell: { zone: 'z2', lane: 'l1', slot: 0 }, task: 'Block', purpose: 'Deny the northern approach' }, { id: 'u2', sidc: APC, label: '2/2-21', x: 0, y: 0, cell: { zone: 'z2', lane: 'l2', slot: 0 } }] } }));
+    const coa = okValue(await h.dispatch('threat-coa.place', { modelId: m.id, play: 'formation', anchor: ANCHOR, bearing: 90, positions: 'start', name: 'SITTEMP 1' }));
+    return { h, m, coa, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-01T10:00:00Z' }) };
+  }
+  const index = (sheets) => { const [head, ...rows] = rowsOf(sheets, TABS.coas); return { col: (c) => head.indexOf(c), rows }; };
+
+  it('a placed unit carries its task beside it and its task and purpose in its notes', async () => {
+    const { coa } = await placed();
+    const u = coa.symbols.find((s) => s.label === '1/2-21');
+    assert.equal(u.modifiers.staffComments, 'Block');
+    assert.equal(u.details.notes, 'Task: Block. Purpose: Deny the northern approach.');
+    assert.equal(coa.symbols.find((s) => s.label === '2/2-21').details, undefined);
+  });
+
+  it('the COAs sheet says what it is laid from, where and which way; untouched, nothing changes', async () => {
+    const { bytes } = await placed();
+    const { sheets } = await readXlsx(bytes);
+    const i = index(sheets);
+    assert.deepEqual(['threat model', 'play', 'bearing', 'positions'].map((c) => i.rows[0][i.col(c)]), ['Area defense', 'formation', 90, 'start']);
+    assert.match(String(i.rows[0][i.col('anchor')]), /^18S /);
+    const o = await open(bytes);
+    assert.deepEqual([o.result.applied, o.preview.sittemps], [[], []]);
+  });
+
+  it('a new anchor and bearing move it whole; a grid typed for a unit stays through that and through a change to the threat model', async () => {
+    const s = await placed();
+    const own = '18S UJ 3000 0800';
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const i = index(sheets);
+      i.rows[0][i.col('bearing')] = 180;
+      const units = rowsOf(sheets, 'COA_SITTEMP_1_units');
+      units.find((r) => r[0] === '2/2-21')[UNIT_COLUMNS.indexOf('mgrs')] = own;
+      // The threat model: the first company goes forward, and gets a new task.
+      const tm = rowsOf(sheets, 'TM_AREA_DEFENSE_units');
+      tm[1][2] = 'Disruption zone'; tm[1][4] = 'Screen';
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.sittemps.map((x) => [x.action, x.name, x.detail]), [['change', 'SITTEMP 1', 'turned to 180°']]);
+    assert.deepEqual(o.result.problems, []);
+    const coa = okValue(await o.h.query('coa.get', { coaId: s.coa.id }));
+    const by = Object.fromEntries(coa.symbols.map((u) => [u.label, u]));
+    assert.equal(coa.source.bearing, 180);
+    assert.equal(by['2/2-21'].link.moved, true);
+    const mine = okValue(await o.h.query('coa.get', { coaId: s.coa.id })).symbols.find((u) => u.label === '2/2-21').position;
+    assert.ok(Math.abs(mine.lat - 38.88) < 0.2 && by['2/2-21'].position.lat === mine.lat, 'where it was typed');
+    assert.equal(by['1/2-21'].modifiers.staffComments, 'Screen', 'the task follows the threat model');
+    assert.ok(by['1/2-21'].position.lat < ANCHOR.lat, 'facing south (180°), the forward zone is south of the anchor');
+  });
+
+  it('a new row with a threat model and an anchor places a situation template; a model that is not there is named', async () => {
+    const s = await placed();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const i = index(sheets); const row = []; row[i.col('name')] = 'SITTEMP 2'; row[i.col('threat model')] = 'area defense'; row[i.col('anchor')] = '18S UJ 2500 0900'; row[i.col('bearing')] = 45;
+      rowsOf(sheets, TABS.coas).push(Array.from(row, (v) => v ?? ''));
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.sittemps.map((x) => [x.action, x.name]), [['add', 'SITTEMP 2']]);
+    assert.deepEqual(o.result.problems, []);
+    const coas = okValue(await o.h.query('coa.list'));
+    const made = okValue(await o.h.query('coa.get', { coaId: coas.find((c) => c.name === 'SITTEMP 2').id }));
+    assert.deepEqual([made.source.bearing, made.symbols.length, made.symbols.every((u) => u.link)], [45, 2, true]);
+
+    const bad = await open(await edit(s.bytes, (sheets) => {
+      const i = index(sheets); const row = []; row[i.col('name')] = 'X'; row[i.col('threat model')] = 'Nope'; row[i.col('anchor')] = '18S UJ 2500 0900';
+      rowsOf(sheets, TABS.coas).push(Array.from(row, (v) => v ?? ''));
+    }));
+    assert.deepEqual(bad.result.problems.map((p) => [p.tab, p.column]), [['COAs', 'threat model']]);
+  });
+});
