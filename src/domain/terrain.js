@@ -62,20 +62,40 @@ export function coarsen(classes, cols, rows, factor, share = 0.5) {
   return { classes: out, cols: C, rows: R };
 }
 
-/** The colours of the drafted areas: what says which class an area is (they carry no label). */
-export const TERRAIN_COLORS = Object.freeze({ 1: '#2e7d32', 2: '#8a4b08' });
-export const TERRAIN_WORDS = Object.freeze({ 1: 'Restricted terrain', 2: 'Severely restricted terrain' });
+/**
+ * What the app drafts into the MCOO layer (D71, D72), by colour: the drafted lines and areas carry no
+ * label, so the colour is what says what each is, with the legend. `on`: drafted unless turned off.
+ */
+export const DRAFT_CLASSES = Object.freeze([
+  { id: 'restricted', shape: 'area', kind: 'area', color: '#2e7d32', text: 'Restricted terrain' },
+  { id: 'severe', shape: 'area', kind: 'area', color: '#8a4b08', text: 'Severely restricted terrain' },
+  { id: 'water', shape: 'area', kind: 'area', color: '#1565c0', text: 'Water body', on: true },
+  { id: 'dryLake', shape: 'area', kind: 'area', color: '#c2a14a', text: 'Dry lake or wash (seasonal)', on: true },
+  { id: 'stream', shape: 'line', kind: 'line', color: '#1976d2', text: 'Stream or canal (perennial)', on: true },
+  { id: 'wash', shape: 'line', kind: 'line', color: '#64b5f6', text: 'Wash (intermittent)', on: false },
+  { id: 'roadMain', shape: 'line', kind: 'route', color: '#212121', text: 'Highway or connecting road', on: true },
+  { id: 'roadLocal', shape: 'line', kind: 'route', color: '#757575', text: 'Local road', on: false },
+  { id: 'track', shape: 'line', kind: 'route', color: '#a1887f', text: 'Track (4WD)', on: false },
+].map(Object.freeze));
+export const TERRAIN_COLORS = Object.freeze({ 1: DRAFT_CLASSES[0].color, 2: DRAFT_CLASSES[1].color });
 const EARLIER_LABELS = new Set(['R', 'SR', 'RESTRICTED', 'SEVERELY RESTRICTED']); // drafts made before the legend
-/** The class (1 or 2) of an area the app drafted: one of its colours, and no label of your own; else 0. */
-export function draftedLevel(g) {
-  if (g.kind !== 'area' || (g.label && !EARLIER_LABELS.has(g.label))) return 0;
+const LINE_KINDS = new Set(['line', 'route']);
+/** The class of a line or area the app drafted: one of its colours for that shape, and no label of your own; else null. */
+export function draftedClass(g) {
+  if (g.label && !EARLIER_LABELS.has(g.label)) return null;
+  const shape = g.kind === 'area' ? 'area' : LINE_KINDS.has(g.kind) ? 'line' : null;
   const color = (g.color ?? '').toLowerCase();
-  return color === TERRAIN_COLORS[1] ? 1 : color === TERRAIN_COLORS[2] ? 2 : 0;
+  return DRAFT_CLASSES.find((c) => c.shape === shape && c.kind === g.kind && c.color === color) ?? null;
 }
-/** The legend entries a map, slide or overlay needs for these graphics: [{ level, color, text }], none without drafted terrain. */
+/** The slope class (1 or 2) of a drafted area; else 0. */
+export function draftedLevel(g) {
+  const id = draftedClass(g)?.id;
+  return id === 'restricted' ? 1 : id === 'severe' ? 2 : 0;
+}
+/** The legend entries a map, slide or overlay needs for these graphics: [{ id, color, text, line }], none without drafted items. */
 export function terrainLegend(graphics = []) {
-  const present = new Set(graphics.map(draftedLevel));
-  return [1, 2].filter((l) => present.has(l)).map((level) => ({ level, color: TERRAIN_COLORS[level], text: TERRAIN_WORDS[level] }));
+  const present = new Set(graphics.map((g) => draftedClass(g)?.id));
+  return DRAFT_CLASSES.filter((c) => present.has(c.id)).map((c) => ({ id: c.id, level: c.id === 'restricted' ? 1 : c.id === 'severe' ? 2 : 0, color: c.color, text: c.text, line: c.shape === 'line' }));
 }
 
 const ringArea = (ring) => { let a = 0; for (let i = 0; i < ring.length; i += 1) { const p = ring[i]; const q = ring[(i + 1) % ring.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };

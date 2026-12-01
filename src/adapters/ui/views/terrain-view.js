@@ -5,13 +5,17 @@
 // elevation is held while the app is open; the layer is what is kept.
 import { el, describeError } from './dom.js';
 import { readGeoTiff, GeoTiffError } from '../../files/geotiff.js';
-import { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, draftedLevel } from '../../../domain/terrain.js';
+import { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } from '../../../domain/terrain.js';
+import { readTopoZip, ShapefileError, sheetFile, sheetUrl } from '../../files/shapefile.js';
+import { draftFeatures } from '../../../domain/map-features.js';
 
 export const MCOO_LAYER = 'MCOO';
 /** Drafted areas carry no label: their colour says what they are, with the legend (domain/terrain.js). */
 export const MCOO_COLORS = TERRAIN_COLORS;
 const CLASS_WORDS = Object.freeze({ 1: 'Restricted', 2: 'Severely restricted' });
-export const isDrafted = (g) => draftedLevel(g) > 0;
+export const isDrafted = (g) => draftedClass(g) !== null;
+const SLOPE_IDS = Object.freeze(['restricted', 'severe']);
+const FEATURE_CLASSES = DRAFT_CLASSES.filter((c) => !SLOPE_IDS.includes(c.id));
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
 export function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
@@ -20,7 +24,8 @@ export function mountTerrainView({ client, root, L, map, aoStore, summary = null
   let grid = null;
   let draft = null; // mcooAreas(grid, options)
   let overlay = null;
-  let hasDraft = false; // the MCOO layer holds drafted areas
+  let drafted = []; // the legend entries of what the MCOO layer holds
+  const sheets = new Map(); // map sheets read, by name (D72)
 
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
   const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { terrainStatus: '' } });
@@ -32,7 +37,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, summary = null
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
   const fromAo = el('button', { class: 'link', attrs: { type: 'button' }, text: 'Use the area of operations', on: { click: () => { useAo(); analyse(); } } });
-  const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft MCOO layer', on: { click: writeLayer } });
+  const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft MCOO layer', on: { click: writeSlope } });
 
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'Read an elevation file (USGS 1 arc-second DEM, GeoTIFF) for an area. The ground is classed by slope for mechanized and armored forces (ATP 2-01.3: restricted from 30 %, severely restricted from 45 %) and drafted into a layer as areas to correct by hand. Slope is all elevation says: add water, vegetation and built-up areas yourself.' }),
@@ -112,17 +117,21 @@ export function mountTerrainView({ client, root, L, map, aoStore, summary = null
   legend.onAdd = () => {
     const box = L.DomUtil.create('div', 'terrain-legend leaflet-bar');
     box.setAttribute('aria-label', 'Terrain legend');
-    for (const level of [1, 2]) {
+    // What the layer holds, and the slope classes while their picture is shown.
+    const slope = overlay ? DRAFT_CLASSES.filter((c) => SLOPE_IDS.includes(c.id)).map((c) => ({ id: c.id, color: c.color, text: c.text, line: false })) : [];
+    const entries = [...slope, ...drafted.filter((d) => !slope.some((x) => x.id === d.id))];
+    for (const e of DRAFT_CLASSES.map((c) => entries.find((x) => x.id === c.id)).filter(Boolean)) {
       const row = L.DomUtil.create('div', 'terrain-legend-row', box);
-      const swatch = L.DomUtil.create('span', 'terrain-swatch', row);
-      swatch.style.background = MCOO_COLORS[level];
-      L.DomUtil.create('span', '', row).textContent = `${CLASS_WORDS[level]} (slope ${level === 1 ? `${value(opts.restricted)} to ${value(opts.severe)}` : `over ${value(opts.severe)}`} %)`;
+      const swatch = L.DomUtil.create('span', e.line ? 'terrain-swatch is-line' : 'terrain-swatch', row);
+      swatch.style.background = e.color;
+      const range = !grid ? '' : e.id === 'restricted' ? ` (slope ${value(opts.restricted)} to ${value(opts.severe)} %)` : e.id === 'severe' ? ` (slope over ${value(opts.severe)} %)` : '';
+      L.DomUtil.create('span', '', row).textContent = `${e.text}${range}`;
     }
     return box;
   };
   let legendShown = false;
   function showLegend() {
-    const want = hasDraft || Boolean(overlay);
+    const want = drafted.length > 0 || Boolean(overlay);
     if (legendShown) legend.remove();
     if (want) legend.addTo(map);
     legendShown = want;
@@ -133,7 +142,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, summary = null
     const layer = listed.ok && Array.isArray(listed.value) ? listed.value.find((c) => c.layer && c.name.toLowerCase() === MCOO_LAYER.toLowerCase()) : null;
     const got = layer ? await client.ask('coa.get', { coaId: layer.id }) : null;
     if (destroyed) return;
-    hasDraft = Boolean(got?.ok && got.value.graphics.some(isDrafted));
+    drafted = got?.ok ? terrainLegend(got.value.graphics) : [];
     showLegend();
   }
 
@@ -159,33 +168,124 @@ export function mountTerrainView({ client, root, L, map, aoStore, summary = null
     showLegend();
   }
 
-  /** The draft into the MCOO layer: its earlier drafted areas are replaced; anything else in it stays. */
-  async function writeLayer() {
-    if (!draft) return;
-    draftButton.disabled = true;
+  /**
+   * Drafted items into the MCOO layer: the layer's earlier drafted items of those classes are replaced;
+   * the other classes and anything of your own stay.
+   * @returns {Promise<{ kept: number }|null>} null when it could not be written (said in the alert)
+   */
+  async function writeLayer(classIds, items, note) {
     const listed = await client.ask('coa.list');
-    if (destroyed) return;
-    if (!listed.ok) { alert.textContent = describeError(listed.error); draftButton.disabled = false; return; }
+    if (destroyed) return null;
+    if (!listed.ok) { alert.textContent = describeError(listed.error); return null; }
     let layer = listed.value.find((c) => c.layer && c.name.toLowerCase() === MCOO_LAYER.toLowerCase());
     if (!layer) {
       const made = await client.send('coa.create', { name: MCOO_LAYER, layer: { slides: true } });
-      if (!made.ok) { alert.textContent = describeError(made.error); draftButton.disabled = false; return; }
+      if (!made.ok) { alert.textContent = describeError(made.error); return null; }
       layer = made.value;
     }
     const got = await client.ask('coa.get', { coaId: layer.id });
-    if (destroyed) return;
-    if (!got.ok) { alert.textContent = describeError(got.error); draftButton.disabled = false; return; }
+    if (destroyed) return null;
+    if (!got.ok) { alert.textContent = describeError(got.error); return null; }
     const coa = got.value;
-    const kept = coa.graphics.filter((g) => !isDrafted(g));
-    const areas = draft.areas.map((a) => ({ id: newId(), kind: 'area', side: 'neutral', label: '', color: MCOO_COLORS[a.level], points: a.points }));
+    const kept = coa.graphics.filter((g) => !classIds.includes(draftedClass(g)?.id));
+    const graphics = items.map((i) => ({ id: newId(), kind: i.kind, side: 'neutral', label: '', color: i.color, points: i.points }));
+    const description = [coa.description, note].filter(Boolean).filter((x, i, all) => all.indexOf(x) === i).join(' ').slice(0, 2000);
     const r = await client.send('coa.restore', { coaId: coa.id, expectedRevision: coa.revision,
-      content: { name: coa.name, description: coa.description || `Drafted from ${file.name} by slope (restricted from ${value(opts.restricted)} %, severely restricted from ${value(opts.severe)} %). Slope only: water, vegetation and built-up areas are not in it.`, ...(coa.frame ? { frame: coa.frame } : {}), symbols: coa.symbols, graphics: [...kept, ...areas] } });
-    if (destroyed) return;
-    draftButton.disabled = false;
-    if (!r.ok) { alert.textContent = (r.error.details?.problems ?? []).slice(0, 3).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(r.error); return; }
-    show.checked = false; drawOverlay();
-    status.textContent = `Drafted ${areas.length} areas into the layer ${MCOO_LAYER}${kept.length ? ` (${kept.length} of your own kept)` : ''}. Correct them like any area (give one a label and it is yours: drafting again leaves it); draft again to replace the rest.`;
+      content: { name: coa.name, description, ...(coa.frame ? { frame: coa.frame } : {}), symbols: coa.symbols, graphics: [...kept, ...graphics] } });
+    if (destroyed) return null;
+    if (!r.ok) { alert.textContent = (r.error.details?.problems ?? []).slice(0, 3).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(r.error); return null; }
+    alert.textContent = '';
+    return { kept: kept.filter((g) => !isDrafted(g)).length };
   }
+
+  async function writeSlope() {
+    if (!draft) return;
+    draftButton.disabled = true;
+    const areas = draft.areas.map((a) => ({ kind: 'area', color: MCOO_COLORS[a.level], points: a.points }));
+    const done = await writeLayer(SLOPE_IDS, areas, `Slope from ${file.name} (restricted from ${value(opts.restricted)} %, severely restricted from ${value(opts.severe)} %).`);
+    draftButton.disabled = false;
+    if (!done) return;
+    show.checked = false; drawOverlay();
+    status.textContent = `Drafted ${areas.length} areas into the layer ${MCOO_LAYER}${done.kept ? ` (${done.kept} of your own kept)` : ''}. Correct them like any area (give one a label and it is yours: drafting again leaves it); draft again to replace the rest.`;
+  }
+
+  // ---- water and roads (D72): the USGS topo map vector zips, one per 7.5-minute sheet ----
+  const typedBox = () => { const b = { north: value(box.north), west: value(box.west), south: value(box.south), east: value(box.east) }; return Object.values(b).every(Number.isFinite) && b.north > b.south && b.east > b.west ? b : null; };
+  /** The area features are drafted for: the one typed, else what the sheets read cover. */
+  function featureBox() {
+    const typed = typedBox();
+    if (typed || !sheets.size) return typed;
+    const own = [...sheets.values()].map((t) => t.sheet).filter(Boolean);
+    return { west: Math.min(...own.map((c) => c.west)), south: Math.min(...own.map((c) => c.south)), east: Math.max(...own.map((c) => c.east)), north: Math.max(...own.map((c) => c.north)) };
+  }
+  const chosen = () => FEATURE_CLASSES.filter((c) => featureChecks[c.id].checked).map((c) => c.id);
+  function features() {
+    const all = { roads: [], flowlines: [], waterbodies: [], waterAreas: [] };
+    for (const t of sheets.values()) for (const k of Object.keys(all)) all[k].push(...t[k]);
+    const bbox = featureBox();
+    return bbox ? draftFeatures(all, { bbox, classes: chosen() }) : null;
+  }
+  function renderFeatures() {
+    featureButton.disabled = sheets.size === 0;
+    if (!sheets.size) { featureStats.textContent = ''; missing.hidden = true; return; }
+    const d = features();
+    const bbox = featureBox();
+    // The sheets of the area that have not been read: each sheet names its neighbours.
+    const E = 1e-6;
+    const known = new Map();
+    for (const t of sheets.values()) for (const c of t.cells) if (c.west < bbox.east - E && c.east > bbox.west + E && c.south < bbox.north - E && c.north > bbox.south + E) known.set(c.name, c);
+    const need = [...known.values()].filter((c) => !sheets.has(c.name)).sort((a, b) => a.name.localeCompare(b.name));
+    featureStats.textContent = `${sheets.size} map sheet${sheets.size === 1 ? '' : 's'} read. In the area: ${FEATURE_CLASSES.map((c) => `${d.counts[c.id].found.toLocaleString('en-US')} ${c.text.toLowerCase().replace(/ \(.*/, '')}${featureChecks[c.id].checked ? ` (${d.counts[c.id].drafted} to draft)` : ''}`).join(', ')}.${d.dropped ? ` ${d.dropped} of the shortest and smallest left out.` : ''}`;
+    missing.hidden = need.length === 0;
+    missingText.textContent = need.length ? `${need.length} more sheet${need.length === 1 ? '' : 's'} of this area not read yet: ${need.map((c) => c.name).join(', ')}. To download ${need.length === 1 ? 'it' : 'them'} (Terminal):` : '';
+    missingCommands.value = need.map((c) => `curl -O ${sheetUrl(c)}`).join('\n');
+    missingCommands.rows = Math.min(6, Math.max(2, need.length));
+  }
+  async function onSheets() {
+    const files = [...(sheetInput.files ?? [])];
+    sheetInput.value = '';
+    if (!files.length) return;
+    const failed = [];
+    for (const f of files) {
+      status.textContent = `Reading ${f.name}…`;
+      try {
+        const t = await readTopoZip(new Uint8Array(await f.arrayBuffer()));
+        sheets.set(t.sheet?.name ?? f.name, t);
+      } catch (e) {
+        if (!(e instanceof ShapefileError)) throw e;
+        failed.push(`${f.name} ${e.message}`);
+      }
+      if (destroyed) return;
+    }
+    alert.textContent = failed.join('; ');
+    status.textContent = `Read ${files.length - failed.length} map sheet${files.length - failed.length === 1 ? '' : 's'}.`;
+    renderFeatures();
+  }
+  async function writeFeatures() {
+    const d = features();
+    if (!d) return;
+    featureButton.disabled = true;
+    const done = await writeLayer(FEATURE_CLASSES.map((c) => c.id), d.items, 'Water and roads from the USGS topo map data.');
+    featureButton.disabled = false;
+    if (!done) return;
+    status.textContent = `Drafted ${d.items.length} lines and areas of water and roads into the layer ${MCOO_LAYER}${done.kept ? ` (${done.kept} of your own kept)` : ''}.`;
+  }
+  const sheetInput = el('input', { attrs: { type: 'file', hidden: true, multiple: true, accept: '.zip,application/zip', 'aria-label': 'Topo map vector zips', tabindex: '-1' }, on: { change: onSheets } });
+  const featureChecks = Object.fromEntries(FEATURE_CLASSES.map((c) => [c.id, el('input', { attrs: { type: 'checkbox', name: `terrain-class-${c.id}`, ...(c.on ? { checked: true } : {}) } })]));
+  for (const i of Object.values(featureChecks)) i.addEventListener('change', () => renderFeatures());
+  for (const i of Object.values(box)) i.addEventListener('change', () => renderFeatures());
+  const featureStats = el('p', { class: 'hint', dataset: { featureStats: '' } });
+  const missingText = el('p', { class: 'hint is-warning' });
+  const missingCommands = el('textarea', { attrs: { name: 'terrain-missing', readonly: true, rows: 2, spellcheck: 'false', 'aria-label': 'Download commands for the sheets not read yet' } });
+  const missing = el('div', { class: 'stack', dataset: { missingSheets: '' } }, missingText, missingCommands);
+  missing.hidden = true;
+  const featureButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftFeatures: '' }, text: 'Draft water and roads', on: { click: writeFeatures } });
+  root.firstElementChild.insertBefore(el('fieldset', { class: 'group', dataset: { terrainFeatures: '' } }, el('legend', { text: 'Water and roads' }),
+    el('p', { class: 'hint', text: 'From the USGS topo map data: one zip per 7.5-minute map sheet (US Topo Map Vector, Shapefile; about 1 MB each). Load one and the section lists the others your area needs.' }),
+    el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { loadSheets: '' }, text: 'Load map sheets…', on: { click: () => sheetInput.click() } }), sheetInput),
+    el('div', { class: 'stack feature-classes' }, ...FEATURE_CLASSES.map((c) => el('label', { class: 'check' }, featureChecks[c.id], el('span', { class: c.shape === 'line' ? 'terrain-swatch is-line' : 'terrain-swatch', attrs: { style: `background:${c.color}` } }), el('span', { text: c.text })))),
+    featureStats, missing,
+    el('div', { class: 'actions' }, featureButton)), status);
 
   const offs = ['coa.*', 'graphic.*', 'project.*'].map((t) => client.subscribe(t, () => findDraft()));
   return { ready: findDraft(), state: () => ({ grid, draft }), destroy() { destroyed = true; offs.forEach((off) => off()); if (overlay) overlay.remove(); if (legendShown) legend.remove(); } };

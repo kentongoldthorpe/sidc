@@ -1,4 +1,4 @@
-# Terrain: a draft MCOO from elevation
+# Terrain: a draft MCOO from elevation, water and roads
 
 Decision D71. For an area you give, the app reads an elevation file, classes the ground by slope and
 drafts the restricted and severely restricted terrain into a layer, as the start of a modified
@@ -37,6 +37,41 @@ the data.
 | Severely from | 45 % | slope at which it is severely restricted |
 | Block | 150 m | posts are grouped in blocks; a block is an obstacle when half its posts are |
 | Smallest area | 0.5 km² | smaller areas are left out |
+
+## Water and roads (D72)
+
+The USGS **US Topo Map Vector** data: one zip of shapefiles per 7.5-minute map sheet, about 1 MB,
+holding that sheet's streams, water bodies and roads. A half-degree square is about 16 to 26 sheets.
+
+```bash
+curl -O https://prd-tnm.s3.amazonaws.com/StagedProducts/TopoMapVector/CA/Shape/VECTOR_Fort_Irwin_CA_7_5_Min_Shape.zip
+```
+
+A sheet is named after its map (`VECTOR_<Name>_<State>_7_5_Min_Shape.zip`). You only need to know one:
+**Map › Terrain › Water and roads › Load map sheets…** reads it (several at once is fine) and lists
+the sheets of your area it has not been given yet, as download commands to copy. Load those and it
+lists any further ones, until none is missing.
+
+Tick what to draft, then **Draft water and roads**. It goes into the same `MCOO` layer, beside the
+slope areas, in its own colours (the legend names them); drafting again replaces only the water and
+roads.
+
+| Drafted | From | By default |
+|---|---|---|
+| Water body | lakes, ponds, reservoirs, marsh | yes |
+| Dry lake or wash (seasonal) | playas, wash areas, intermittent lakes | yes |
+| Stream or canal (perennial) | perennial streams, canals and ditches | yes |
+| Wash (intermittent) | intermittent and ephemeral streams, 3 km or longer | no: a desert has thousands |
+| Highway or connecting road | controlled-access and secondary highways, connecting roads, ramps | yes |
+| Local road | local roads | no |
+| Track (4WD) | four-wheel-drive roads | no |
+
+Segments are joined into one line where two meet end to end, lines and outlines are thinned (to
+within 25 m), cut at the edge of the area, and short lines (under 500 m) and small areas (under
+0.05 km²) are left out. At most 600 are drafted: beyond that the longest and largest are kept.
+
+The data says where water and roads are, not what they do to movement: a stream has no width or
+depth here, a dry lake no season. Decide which are obstacles; delete the rest.
 
 ## What it is not
 

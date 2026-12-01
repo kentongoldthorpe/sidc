@@ -599,3 +599,7 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .terrain-legend { background: #fff; padding: 6px 8px; font-size: 0.8125rem; line-height: 1.5; }
 .terrain-legend-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .terrain-swatch { width: 14px; height: 14px; border: 1px solid rgba(0, 0, 0, 0.4); display: inline-block; opacity: 0.8; }
+.terrain-swatch.is-line { height: 4px; border: 0; opacity: 1; align-self: center; }
+.feature-classes .check { gap: 6px; }
+.feature-classes .terrain-swatch { flex: none; }
+textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; white-space: pre; }
