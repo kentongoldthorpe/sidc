@@ -1,0 +1,18 @@
+﻿Equipment System,Type,Date of Intro,Main Weapon,Max Range,Crew,Passengers,Radar Capability,Battle book pages,Check
+"IFV, ZBL-08",Infantry Fighting Vehicle,2009,30mm Autocannon,"4,000m",2,7–10,NA,"144, 158","Matches (2009, 30mm, 4,000m, crew 2, 7-10 passengers). Radar: not stated in the book. Note p.158's range chart mislabels it '(105mm)'."
+"ACV, ZBL-08C",Armored Command Vehicle,2009,Comms/Battle Mgmt,NA,4,4–6,Battle Management System,114 (count only),NOT IN THE BOOK OR POSTER: no system card. Every value here is unverified.
+"AG, ZTL-11 (105mm)",Assault Gun / Tank Carrier,2008,105mm Rifled Gun,"2,000m",4,NA,Laser Range Finder,"145, 158","Matches (2008, 105mm rifled tank gun, 2,000m, crew 4). Type 'Tank Carrier' is not in the book (it is an assault gun / tank destroyer); 'Laser Range Finder' is not in the book."
+"REC, ZBL-08R",Reconnaissance Vehicle,2009,Comms/Electro-Optics,NA,3,4,Thermal / Electro-Optical,114 (count only),NOT IN THE BOOK OR POSTER: no system card. Every value here is unverified.
+"APC, ZSL-08",Armored Personnel Carrier,2009,12.7mm Machine Gun,"1,500m",2,10,NA,"86, 114 (counts only)",NOT IN THE BOOK OR POSTER: no system card. Every value here is unverified.
+"MTR, PLL-05 (120mm)",Self-Propelled Mortar,2003,120mm Mortar,9.5km–13.5km,4,NA,NA,146,"Matches (2003, 120mm, HE 9.5km / RAP 13.5km, crew 4). The book adds a 12.7mm HMG."
+"SPG, PLL-09 (122mm)",Self-Propelled Howitzer,2009,122mm Howitzer,18km–27km,4,NA,Laser Range Finder,"147, 159","Matches (2009, 122mm, HE 18km / RAP 27km, crew 4). 'Laser Range Finder' is not in the book; it adds a 12.7mm HMG."
+"MRL, Type-90B (122mm)",Multiple Rocket Launcher,2004,122mm Rockets,40km,5,NA,FDC Link,"148, 159","Matches (2004, 40km, crew 5). 'FDC Link' is not in the book."
+"AA, ZBL-08AA",Self-Propelled AA Gun,2009,35mm AA Gun,"4,000m",5,NA,Target Radar: Yes / Search: No,"149, 160","Matches (2009, 35mm, 4,000m, crew 5, target radar yes, search radar no)."
+"SHORAD, HQ-17A",Short Range Air Defense,2018,9M330 SAM Missile,12km,5,NA,Tracking & Search Radar,"150, 160","Matches (2018, 9M330, 12km, crew 5, tracking and search radar)."
+"MANPAD, QW-18",Man-Portable Air Defense,NA,IR-seeking Missile,"5,000m",1–2,NA,Optical/Thermal,"86, 101, 114 (counts only)",NOT IN THE BOOK OR POSTER: no system card. Every value here is unverified.
+"Hunter, SHH100",Anti-Drone Jamming System,NA,Precision RF Jammer,NA,1,NA,Passive scanner,150,"Matches the book's note (RF and GNSS jamming of drones). The book's own type line says 'Laser Air Defense System', which looks copied from the Low Altitude Guard beside it. Crew and 'passive scanner' are not in the book."
+"UAV, CH-91",Reconnaissance Drone,2018,NA,150 km,2,NA,EO/IR & Targeting sensors,153,"Matches (2018, 150km). Crew 2 and the sensors are not in the book (it gives 120-150 kph, 5 hours endurance)."
+"UAV, DJI Matrice",Reconnaissance Drone,2021,NA,10 km,1,NA,Electro-optical sensor,153,"Matches (2021, 10km range). Crew and sensor are not in the book (it gives 23 m/s, 55 minutes)."
+"UAV, H16-V12",Multi-Role Tactical Drone,2020,Grenades/Missiles,65 kph (speed),1,NA,EO/IR / 25kg Payload,153,"Matches (2020, 65 kph, 25kg payload, grenades and small missiles). Crew is not in the book. The book names it 'Tomahawk H16-V12'."
+"RDR, SLC-2E",Artillery Locating Radar,1994,Locating Radar Array,Arty: 35k / Rkts: 50k,5,NA,Active 3D Phased Array,"148, 159","Matches p.148 (1994, artillery 35km, rockets 50km, crew 5). The range chart p.159 shows artillery 27km instead. 'Active 3D phased array' is not in the book."
+"RDR, BS 903A",Ground Surveillance Radar,NA,Microstrip antenna,Varies,2,NA,GSR / Low visibility tracking,156,"Matches (ground surveillance radar, microstrip antenna, low visibility). Crew 2 is not in the book."

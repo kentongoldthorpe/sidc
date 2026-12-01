@@ -1,0 +1,38 @@
+# Orders of battle
+
+Ready-made orders of battle to bring into the app with **Orders of battle › Import ORBAT…** (D56).
+Each unit holds only its own equipment; the app adds up the units under it (D55, `docs/WORKBOOK.md`).
+
+| File | What |
+|---|---|
+| `21_MECH_APC_BDE_master.xlsx` | 21 MECH APC BDE as an app workbook: 67 units with their own equipment, strength, battle book page and notes |
+| `ORBAT_21_MECH_APC_BDE.csv` | The same order of battle as CSV (the ORBAT columns, no strength, page or notes). Use it when a download unpacks the `.xlsx` into a folder of XML files. Import it as it is: opening it in Excel and saving turns the 20-digit symbol codes into numbers |
+| `olvana-equipment-table-checked.csv` | The equipment table, each row checked against the battle book (`Battle book pages`, `Check`) |
+| `build-21-mech-apc-bde.mjs` | Builds the workbook and the CSV: `node docs/orbats/build-21-mech-apc-bde.mjs` |
+
+## 21 MECH APC BDE
+
+The battle book's 714 Combined Arms Brigade (Medium) (Olvana Ground Forces Battle Book, AY25: the
+brigade p.52 and p.114, its battalions pp.64-71, companies and batteries pp.74-108). Battalions are
+numbered left to right from the brigade chart: 1-21 SSB, 2-21 to 5-21 CA BN, 6-21 REC BN, 7-21 FA BN,
+8-21 AD BN, 9-21 OSB; companies `N/B-21`. Symbols are 2525D with the app's extension where the
+standard has no code (D54): the firepower companies combine artillery, anti-tank and air defence; the
+service support units are a frame with SS (OS for the OSB). Mechanized infantry is infantry with
+modifier 1 Armored and modifier 2 Wheeled (`…1211005851`).
+
+Where the battle book disagrees with itself, the choice made is in the unit's notes:
+
+- p.114's brigade totals count three CA battalions for assault guns and mortars (AG 51, MTR 18);
+  with four they are 65 and 24. Its ZBL-08 family total (249) is one more than its units hold (248).
+- Hunter SHH100 ×2 and DJI Matrice ×3 per CA battalion are on p.114 but on no company page: they
+  are the battalion's own here (the 714 spreadsheet gave them to the firepower company).
+- The target acquisition platoon has 2 SLC-2E (p.114); p.68 says 1.
+- SPAAG batteries have 6 guns each (the battalion's 18 in 3 batteries, p.69 and p.114); the battery
+  page (p.101) shows 18 guns and 6 QW-18 per battery.
+- The EW company's equipment is the OSB page's (p.70); the generic EW company page (p.108) differs.
+- The two recon troops split the battalion's 20 ZBL-08R evenly (the book gives the battalion total).
+
+The equipment table: 13 of its 17 systems match the book where it gives a value. The ZBL-08C, ZBL-08R,
+ZSL-08 and QW-18 have no system card in the book or the equipment poster (the poster is the same
+material as the book's pp.143-160), so their rows are unverified; details such as laser range finders
+and drone crews are not in the book. See the `Check` column.

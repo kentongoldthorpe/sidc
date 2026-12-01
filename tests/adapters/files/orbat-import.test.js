@@ -70,3 +70,23 @@ describe('importing them into the open project', () => {
     assert.deepEqual(list[0].units[0].details, UNITS[0].details);
   });
 });
+
+describe('the orders of battle in docs/orbats (D56)', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { createRequire } = await import('node:module');
+  const { MilsymbolRenderer } = await import('../../../src/adapters/rendering/milsymbol-renderer.js');
+  const ms = createRequire(import.meta.url)('../../../vendor/milsymbol/milsymbol.js');
+  for (const file of ['21_MECH_APC_BDE_master.xlsx', 'ORBAT_21_MECH_APC_BDE.csv']) {
+    it(`${file} imports as 21 MECH APC BDE, 67 units, every symbol one the app draws`, async () => {
+      const bytes = readFileSync(new URL(`../../../docs/orbats/${file}`, import.meta.url));
+      const read = await readOrbatFile(bytes, { fileName: file, newId });
+      assert.deepEqual(read.problems, []);
+      const h = createHarness({ symbolRenderer: new MilsymbolRenderer(ms) });
+      const r = await importOrbats(client(h), importPlan(read.orbats, []));
+      assert.deepEqual(r, { ok: true, imported: ['21 MECH APC BDE'], problems: [] });
+      const [o] = okValue(await h.query('orbat.list'));
+      assert.equal(o.units.length, 67);
+      assert.equal(o.units.find((u) => u.label === '1/2-21').details.equipment[0].count, 14);
+    });
+  }
+});
