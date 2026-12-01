@@ -4,6 +4,8 @@ import { defineMessage, checkId, checkRevision, validationFailed } from '../mess
 import { createOrbat, updateOrbat, readOrbat } from '../../domain/orbat.js';
 import { coaStrength } from '../../domain/equipment.js';
 import { taskOrganisation } from '../../domain/task-org.js';
+import { withTypes } from '../../domain/unit-type.js';
+import { listTemplates } from './unit-template-commands.js';
 import { ok, err } from '../../shared/result.js';
 import { ErrorCode } from '../../shared/errors.js';
 
@@ -75,10 +77,21 @@ export const deleteOrbatMessage = defineMessage({
   },
 });
 
-/** orbat.list {} → ok(Orbat[]) by name (whole: they are small). */
+/** The orders of battle with each unit given what its type gives it (D66): what is shown, never what is saved. */
+export async function listResolvedOrbats(documents) {
+  const [orbats, types] = await Promise.all([listOrbats(documents), listTemplates(documents)]);
+  if (!orbats.ok) return orbats;
+  return ok(withTypes(orbats.value, types.ok ? types.value : []));
+}
+
+/**
+ * orbat.list { resolved? } → ok(Orbat[]) by name (whole: they are small). With `resolved: true`, each
+ * unit of a type (its `template`) has the type's equipment, details and weapons where it gives none
+ * itself (D66): for showing and working out. Without, the units as stored: for editing and saving.
+ */
 export const listOrbatsMessage = defineMessage({
-  kind: 'query', type: 'orbat.list', v: 1,
-  handle: ({ ports: { documentRepository } }) => listOrbats(documentRepository),
+  kind: 'query', type: 'orbat.list', v: 1, optional: ['resolved'],
+  handle: ({ payload, ports: { documentRepository } }) => (payload?.resolved === true ? listResolvedOrbats(documentRepository) : listOrbats(documentRepository)),
 });
 
 /** orbat.get { orbatId } → ok(Orbat). */
@@ -103,7 +116,7 @@ export const orbatStrengthMessage = defineMessage({
     if (problems.length) return validationFailed('Invalid orbat.strength payload', problems);
     const coa = await coaStore.get(coaId);
     if (!coa.ok) return coa;
-    const orbats = await listOrbats(documentRepository);
+    const orbats = await listResolvedOrbats(documentRepository);
     if (!orbats.ok) return orbats;
     const strength = coaStrength(coa.value, orbats.value);
     const org = taskOrganisation(coa.value.symbols, orbats.value); // D60

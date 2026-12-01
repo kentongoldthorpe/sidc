@@ -145,7 +145,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -158,6 +158,8 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
           ...c.changes.map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: x.action } },
             el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: x.kind === 'coa' ? `${x.name} (heading)` : `${x.what ?? KIND[x.kind]} ${x.name || '(no name)'}` }), el('td', { text: x.detail }))),
         ]),
+        ...(p.types ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'type' } },
+          el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `Unit type ${t.name}` }), el('td', { text: t.detail }))),
         ...p.orbats.map((o) => el('tr', { class: 'change-change', dataset: { change: 'orbat' } },
           el('td', { class: 'change-action', text: o.isNew ? 'Add' : 'Change' }), el('td', { text: `Order of battle ${o.name}` }),
           el('td', { text: [o.added.length ? `${o.added.length} added (${o.added.slice(0, 4).join(', ')}${o.added.length > 4 ? ', …' : ''})` : '', o.changed.length ? `${o.changed.length} changed` : '', o.removed.length ? `${o.removed.length} removed (${o.removed.slice(0, 4).join(', ')})` : ''].filter(Boolean).join('; ') || 'no unit changes' }))),

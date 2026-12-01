@@ -41,7 +41,7 @@ describe('the sheet convention', () => {
   it('names sheets NAME_type, COAs COA_…, ORBATs ORBAT_…, within 31 characters, unique', async () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
-    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'ORBAT_21_APC', 'COA_1_units', 'COA_1_line', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Weapons', 'Forecast', 'Light', '_data']);
+    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'Types', 'ORBAT_21_APC', 'COA_1_units', 'COA_1_line', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Weapons', 'Forecast', 'Light', '_data']);
     assert.equal(sheets.at(-1).hidden, true);
     assert.deepEqual(readSheetName('EVENT_TEMP_polygon'), { kind: 'items', code: 'EVENT_TEMP', type: 'polygon' });
     assert.deepEqual(readSheetName('orbat_21_apc'), { kind: 'orbat', code: 'ORBAT_21_APC' });
@@ -97,7 +97,7 @@ describe('the workbook', () => {
     const plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.problems, []);
     assert.deepEqual(plan.coas.map((c) => [c.name, c.before ? 'changed' : 'new', c.layer.after ? 'layer' : 'COA', c.after.symbols.length + c.after.graphics.length]), [['COA 2', 'new', 'COA', 1], ['OBSTACLES', 'new', 'layer', 1]]);
-    assert.deepEqual(plan.orbats.map((o) => [o.name, o.id, o.after.units.map((u) => [u.label, u.sidc, u.template ?? '', u.weapons?.length ?? 0])]), [['3 MRB', null, [['1/3', APC, '', 0], ['2/3', APC, 'BMP-2 Coy', 1]]]]);
+    assert.deepEqual(plan.orbats.map((o) => [o.name, o.id, o.after.units.map((u) => [u.label, u.sidc, u.template ?? '', u.weapons?.length ?? 0])]), [['3 MRB', null, [['1/3', APC, '', 0], ['2/3', APC, 'BMP-2 Coy', 0]]]], 'a unit of a type: its symbol filled in, its weapons and equipment looked up, not copied (D66)');
   });
 
   it('ORBAT rows pasted into a units sheet, with grids filled in, become units', async () => {
@@ -127,7 +127,7 @@ describe('the workbook', () => {
     sheet(sheets, 'COA_1_line').rows[1][1] = 'OBJ';
     sheet(sheets, 'COA_1_units').rows.push(['X', '', '', '', '', '', '', 'Nope', '', '18S UJ 2348 0648']);
     plan = planWorkbook(sheets, { newId });
-    assert.deepEqual(plan.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'mgrs'], ['COA_1_units', 4, 'template'], ['COA_1_line', 2, 'kind']]);
+    assert.deepEqual(plan.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'mgrs'], ['COA_1_units', 4, 'type'], ['COA_1_line', 2, 'kind']]);
     assert.match(plan.problems[2].reason, /put it on a _polygon sheet/);
   });
 

@@ -117,12 +117,15 @@ export function matchOrbatUnits(symbols = [], orbats = []) {
 export function coaStrength(coa, orbats = []) {
   const symbols = matchOrbatUnits(coa?.symbols ?? [], orbats).units; // by orbatRef, else label (D62)
   const placed = new Set(symbols.map((s) => key(s.label)).filter(Boolean));
-  const ownOnCoa = new Map(symbols.filter((s) => key(s.label)).map((s) => [key(s.label), s.details?.equipment ?? []]));
-  // A unit on the COA counts its own equipment as the COA has it (edits there count).
+  // A unit on the COA counts its own equipment as the COA has it (edits there count); with none there,
+  // its order-of-battle unit's (which may be its type's, D66).
+  const ownOnCoa = new Map(symbols.filter((s) => key(s.label) && s.details?.equipment?.length).map((s) => [key(s.label), s.details.equipment]));
+  const inOrbat = new Map();
+  for (const o of orbats) for (const u of o.units) if (key(u.label) && !inOrbat.has(key(u.label))) inOrbat.set(key(u.label), u.details?.equipment ?? []);
   const tables = orbats.map((o) => ({ orbat: o, totals: rollUp(o.units, { placed, own: (u) => ownOnCoa.get(key(u.label)) ?? u.details?.equipment ?? [] }), labels: new Set(o.units.map((u) => key(u.label))) }));
   const out = new Map();
   for (const s of symbols) {
-    const own = s.details?.equipment ?? [];
+    const own = ownOnCoa.get(key(s.label)) ?? (s.details?.equipment?.length ? s.details.equipment : inOrbat.get(key(s.label)) ?? []);
     const found = tables.find((t) => t.labels.has(key(s.label)));
     if (!found) { out.set(s.id, { own, total: own, includes: [], orbat: null }); continue; }
     const t = found.totals.get(key(s.label));

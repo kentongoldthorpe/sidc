@@ -26,6 +26,7 @@ import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { mgrsOf } from '../../domain/mgrs.js';
 import { parseSymbolFields, MODIFIER_NAMES } from '../../domain/map-symbol.js';
 import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
+import { parseTemplateFields } from '../../domain/unit-template.js';
 import { parseNewGraphic, shapeOf } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
@@ -34,14 +35,16 @@ import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 2;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 export const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
 const SHEET_NAME_MAX = 31;
 const CHUNK = 30000; // characters per _data cell (Excel's limit is 32 767)
 
-export const ORBAT_COLUMNS = Object.freeze(['label', 'sidc', 'higherFormation', 'additionalInformation', 'staffComments', 'quantity', 'hvt', 'template', 'equipment', 'id']);
+export const ORBAT_COLUMNS = Object.freeze(['label', 'sidc', 'higherFormation', 'additionalInformation', 'staffComments', 'quantity', 'hvt', 'type', 'equipment', 'id']);
+/** Unit types (D66): what the units of a type are; a unit names one in its `type` column. */
+export const TYPE_COLUMNS = Object.freeze(['name', 'sidc', 'equipment', 'hvt', 'id']);
 /** A units sheet starts with an ORBAT's columns (in the same order: copy rows across), then the rest. */
 export const UNIT_COLUMNS = Object.freeze([...ORBAT_COLUMNS.slice(0, -1), 'mgrs', 'lat', 'lng', 'facing', 'direction', 'dtg', 'id']);
 export const GRAPHIC_COLUMNS = Object.freeze({
@@ -55,7 +58,7 @@ export const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'template', 'equipment', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -111,11 +114,12 @@ const CODE_OF = Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k
 const pointText = (p) => mgrsOf(p) ?? `${p.lat} ${p.lng}`;
 
 export function orbatRow(u) {
-  const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', template: u.template ?? '', equipment: equipmentText(u.details?.equipment), id: u.id };
+  const cells = { label: u.label ?? '', sidc: u.sidc, ...u.modifiers, hvt: u.hvt ? 'X' : '', type: u.template ?? '', equipment: equipmentText(u.details?.equipment), id: u.id };
   return ORBAT_COLUMNS.map((c) => cells[c] ?? '');
 }
+export const typeRow = (t) => [t.name, t.sidc, equipmentText(t.details?.equipment), t.hvt ? 'X' : '', t.id];
 export function unitRow(s) {
-  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', template: '', equipment: equipmentText(s.details?.equipment), mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
+  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', type: '', equipment: equipmentText(s.details?.equipment), mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
   return UNIT_COLUMNS.map((c) => cells[c] ?? '');
 }
 export function graphicRow(g) {
@@ -139,6 +143,7 @@ export function workbookTabs(project) {
   const tabs = {};
   tabs[TABS.coas] = [COA_COLUMNS, ...coas.map((c) => [c.name, codes.get(c.id), c.layer ? 'layer' : 'COA', c.layer ? (c.layer.slides === false ? 'no' : 'yes') : '', c.description ?? '', coaFingerprint(c), c.symbols.length, c.graphics.length, c.id])];
   tabs[TABS.ao] = [AO_COLUMNS, ...aoRows(project.settings?.ao)];
+  tabs[TABS.types] = [TYPE_COLUMNS, ...(project.unitTemplates ?? []).map(typeRow)];
   for (const o of project.orbats ?? []) tabs[codes.get(o.id)] = [ORBAT_COLUMNS, ...o.units.map(orbatRow)];
   for (const c of [...coas.filter((x) => !x.layer), ...coas.filter((x) => x.layer)]) {
     const code = codes.get(c.id);
@@ -176,6 +181,7 @@ export function workbookSheets(project, { savedAt }) {
     ['Sheet', 'Holds'],
     [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one.'],
     [TABS.ao, 'The area of operations: one row per corner, in order (a grid, or lat and lng). No rows: none.'],
+    [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
     ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol code, name, text, then the grid (mgrs) or lat and lng.'],
     ['<NAME>_line', 'Lines. Kind: PL BDY AXIS RTE LN; side F H N U; points: grids separated by ;'],
@@ -186,7 +192,7 @@ export function workbookSheets(project, { savedAt }) {
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
     [],
     ['A sheet named this way that is not in the workbook yet adds what it names: COA_3_units adds COA 3, EVENT_TEMP_polygon a layer EVENT TEMP, ORBAT_21_APC an order of battle.'],
-    ['Threat models, unit templates, critical values and slide settings are in the file too (in _data): edit them in the app.'],
+    ['Threat models, critical values and slide settings are in the file too (in _data): edit them in the app.'],
   ];
   const sheet = (name, rows) => {
     const columns = rows[0] ?? [];
@@ -229,7 +235,9 @@ const TIME_COLUMNS = ['bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset'
 /** A sheet as { name, columns, rows: [{ line, cells: { column: text } }], hash }. */
 function readSheet(sheet, problems) {
   const [head = [], ...body] = sheet.rows;
-  const columns = head.map((h) => cellText(h));
+  const asWritten = head.map((h) => cellText(h));
+  let columns = asWritten;
+  if (columns.includes('template') && !columns.includes('type')) columns = columns.map((c) => (c === 'template' ? 'type' : c)); // the column's name before D66
   const rows = [];
   body.forEach((r, i) => {
     if (!r.some((v) => cellText(v) !== '')) return;
@@ -242,7 +250,7 @@ function readSheet(sheet, problems) {
     if (r.length > columns.length && r.slice(columns.length).some((v) => cellText(v) !== '')) problems.push({ tab: sheet.name, row: i + 2, column: '', reason: 'has cells past the last column' });
     rows.push({ line: i + 2, cells });
   });
-  return { name: sheet.name, columns, rows, hash: hashRows([columns, ...body]) };
+  return { name: sheet.name, columns, rows, hash: hashRows([asWritten, ...body]) };
 }
 
 const BOOL = { x: true, '✓': true, true: true, yes: true, y: true, 1: true, '': false, false: false, no: false, n: false, 0: false };
@@ -257,8 +265,12 @@ function positionFrom(cells, changed) {
   return undefined;
 }
 
-/** A unit's (or ORBAT unit's) fields from a row's changed cells. A template fills what the row leaves blank. */
-function unitFields(cells, changed, original, templates) {
+/**
+ * A unit's (or ORBAT unit's) fields from a row's changed cells. Its type fills the symbol the row
+ * leaves blank. An ORBAT unit (`reference`) then IS one of the type: its equipment is looked up, not
+ * copied (D66); a COA unit has no type of its own, so the type's weapons and details are copied.
+ */
+function unitFields(cells, changed, original, templates, { reference = false } = {}) {
   const f = {};
   const has = (c) => changed.includes(c);
   if (has('sidc')) f.sidc = cells.sidc;
@@ -272,16 +284,16 @@ function unitFields(cells, changed, original, templates) {
   }
   if (has('facing')) f.facing = cells.facing === '' ? null : numberOrText(cells.facing);
   if (has('hvt')) f.hvt = BOOL[(cells.hvt ?? '').toLowerCase()] ?? cells.hvt;
-  if (has('template') && cells.template) {
-    const t = templates.find((x) => x.name.toLowerCase() === cells.template.toLowerCase());
-    if (!t) return { problem: { field: 'template', reason: `"${cells.template}" is not a unit template in this workbook (check its name in the app)` } };
-    if (!f.sidc) f.sidc = t.sidc;
+  if (has('type') && cells.type) {
+    const t = templates.find((x) => x.name.toLowerCase() === cells.type.toLowerCase());
+    if (!t) return { problem: { field: 'type', reason: `"${cells.type}" is not a unit type in this workbook (see the ${TABS.types} sheet)` } };
+    if (!f.sidc && !(reference && original?.sidc)) f.sidc = t.sidc;
     if (!f.label && !original?.label && t.label) f.label = t.label;
     if (!has('hvt') && t.hvt) f.hvt = true;
-    for (const k of ['weapons', 'details']) if (t[k]) f[k] = t[k];
+    if (!reference) for (const k of ['weapons', 'details']) if (t[k]) f[k] = t[k];
     if (t.facing !== undefined && !has('facing')) f.facing = t.facing;
     f.template = t.name;
-  }
+  } else if (has('type') && reference) f.template = undefined; // the type cleared: no longer one of it
   if (has('equipment')) { // the unit's own equipment, "NAME xN; …" (D55): replaces the list, keeps the other details
     const { equipment: _old, ...rest } = f.details ?? original?.details ?? {};
     const equipment = readEquipmentText(cells.equipment);
@@ -342,7 +354,53 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
   };
   const edited = [];
   const byName = (name) => sheets.find((s) => s.name.trim().toLowerCase() === name.toLowerCase());
-  const templates = project.unitTemplates ?? [];
+
+  // Unit types (D66): the Types sheet. A row with no id adds a type; a row gone removes it.
+  const typesBefore = project.unitTemplates ?? [];
+  let types = null;
+  const typeSheet = byName(TABS.types);
+  const typeTab = typeSheet ? readSheet(typeSheet, problems) : null;
+  if (typeTab && isEdited(typeTab)) {
+    edited.push(TABS.types);
+    const writtenRows = new Map(typesBefore.map((t) => [t.id, Object.fromEntries(TYPE_COLUMNS.map((c, i) => [c, cellText(typeRow(t)[i])]))]));
+    types = { added: [], changed: [], removed: [] };
+    const seen = new Set();
+    const names = new Map();
+    for (const { line, cells } of typeTab.rows) {
+      const where = { tab: TABS.types, row: line };
+      const original = cells.id ? typesBefore.find((t) => t.id === cells.id) : null;
+      if (cells.id && !original) { problems.push({ ...where, column: 'id', reason: 'is not a unit type in this workbook (leave it empty for a new one)' }); continue; }
+      const name = (cells.name ?? '').trim();
+      if (names.has(name.toLowerCase())) { problems.push({ ...where, column: 'name', reason: `is the name of another type (row ${names.get(name.toLowerCase())}): names must differ` }); continue; }
+      names.set(name.toLowerCase(), line);
+      if (original) seen.add(original.id);
+      const before = original ? writtenRows.get(original.id) : null;
+      const changedCols = TYPE_COLUMNS.filter((c) => c !== 'id' && typeTab.columns.includes(c) && (cells[c] ?? '') !== (before ? before[c] : ''));
+      if (original && !changedCols.length) continue;
+      const fields = {};
+      if (changedCols.includes('name')) fields.name = name;
+      if (changedCols.includes('sidc')) fields.sidc = cells.sidc ?? '';
+      if (changedCols.includes('hvt')) fields.hvt = BOOL[(cells.hvt ?? '').toLowerCase()] ?? cells.hvt;
+      if (changedCols.includes('equipment')) {
+        const { equipment: _old, ...rest } = original?.details ?? {};
+        const equipment = readEquipmentText(cells.equipment ?? '');
+        fields.details = { ...rest, ...(equipment.length ? { equipment } : {}) };
+      }
+      if (!original) for (const need of ['name', 'sidc']) if (!fields[need]) { problems.push({ ...where, column: need, reason: 'is required for a new type' }); }
+      if (!original && !(fields.name && fields.sidc)) continue;
+      const checked = parseTemplateFields(fields);
+      if (checked.problems.length) { problems.push(...checked.problems.map((q) => ({ ...where, column: q.field.startsWith('details') ? 'equipment' : q.field, reason: q.reason }))); continue; }
+      (original ? types.changed : types.added).push({ id: original?.id ?? null, name: fields.name ?? original.name, fields, line });
+    }
+    if (data) types.removed = typesBefore.filter((t) => !seen.has(t.id)).map((t) => ({ id: t.id, name: t.name }));
+    if (!types.added.length && !types.changed.length && !types.removed.length) types = null;
+  }
+  // The types as they will be: what a unit's type column is checked against.
+  const gone = new Set((types?.removed ?? []).map((t) => t.id));
+  const templates = [
+    ...typesBefore.filter((t) => !gone.has(t.id)).map((t) => { const c = types?.changed.find((x) => x.id === t.id); return c ? { ...t, ...c.fields } : t; }),
+    ...(types?.added ?? []).map((t) => ({ ...t.fields })),
+  ];
 
   // Every COA and layer, by id and by sheet code.
   const codes = sheetCodes(project);
@@ -484,11 +542,12 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
       const before = original ? writtenRows.get(cells.id) : null;
       const changed = original ? t.columns.filter((c) => ORBAT_COLUMNS.includes(c) && c !== 'id' && cells[c] !== before[c]) : t.columns.filter((c) => ORBAT_COLUMNS.includes(c) && c !== 'id' && (cells[c] ?? '') !== '');
       if (original && !changed.length) { units.push(original); continue; }
-      const f = unitFields(cells, changed, original, templates);
+      const f = unitFields(cells, changed, original, templates, { reference: true });
       if (f.problem) { problems.push({ ...where, column: f.problem.field, reason: f.problem.reason }); continue; }
       const { position, facing, ...fields } = f.fields;
       const merged = { ...(original ?? {}), ...fields };
-      if (!merged.sidc) { problems.push({ ...where, column: 'sidc', reason: 'is required (or a template)' }); continue; }
+      if (merged.template === undefined) delete merged.template;
+      if (!merged.sidc) { problems.push({ ...where, column: 'sidc', reason: 'is required (or a type)' }); continue; }
       const parsed = parseSymbolFields({ sidc: merged.sidc, label: merged.label ?? '', modifiers: merged.modifiers ?? {}, ...(merged.hvt !== undefined ? { hvt: merged.hvt } : {}) });
       if (parsed.problems.length) { problems.push(...parsed.problems.map((p) => ({ ...where, column: unitColumn(p.field), reason: p.reason }))); continue; }
       const unit = { ...merged, ...parsed.value };
@@ -559,7 +618,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });

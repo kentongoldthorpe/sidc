@@ -4,7 +4,7 @@
 import { el, describeError } from './dom.js';
 import { readBook, buildOrbat, unitKey } from '../../../domain/battle-book.js';
 import { dictionaryFor } from '../../../domain/battle-book-symbols.js';
-import { importPlan, importOrbats } from '../../files/orbat-import.js';
+import { importPlan, importOrbats, importTypes } from '../../files/orbat-import.js';
 import { readPdfPages } from '../../files/pdf-text.js';
 
 const SAVED = 'battleBookSymbols';
@@ -87,11 +87,12 @@ export function mountBattleBookImport({ client, root, prefs = null, readPages = 
       if (built.unknown.length) { status.textContent = `Set a symbol for: ${built.unknown.join(', ')}.`; return; }
       prefs?.set(SAVED, { ...saved, [entry.type]: { ...(saved[entry.type] ?? {}), ...set } }); // remembered for the next chart of this kind
       const existing = await client.ask('orbat.list');
-      const r = await importOrbats(client, importPlan([{ name, units: built.units }], existing.ok ? existing.value : []));
+      const types = await importTypes(client, built.types); // each equipment page a unit type (D66), before the units that name them
+      const r = types.problems.length ? { ok: false, problems: types.problems } : await importOrbats(client, importPlan([{ name, units: built.units }], existing.ok ? existing.value : []));
       if (destroyed) return;
       if (!r.ok) { status.textContent = `Not imported: ${r.problems.slice(0, 6).map((p) => `${p.column ? `${p.column} ` : ''}${p.reason}${p.row ? ` (unit ${p.row - 1})` : ''}`).join('; ')}`; return; }
       panel.replaceChildren();
-      status.textContent = `Imported ${name}: ${built.units.length} units from p.${entry.page}.`;
+      status.textContent = `Imported ${name}: ${built.units.length} units of ${built.types.length} unit types from p.${entry.page}.`;
     }
   }
 

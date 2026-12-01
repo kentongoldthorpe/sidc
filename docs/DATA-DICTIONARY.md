@@ -230,7 +230,7 @@ A **band** is `{ id, name (≤ 40), size }` (metres, 10 to 100 000) or `{ id, na
 
 ## Unit template
 
-A ready-made unit (D29). Carried in: the unit template file (`docs/UNIT-TEMPLATES.md`), the
+A ready-made unit (D29), and a **unit type** (D66): an order-of-battle unit naming it is one of it (see its `template`). Carried in: the workbook's `Types` sheet (name, symbol, equipment, HVT), the unit template file (`docs/UNIT-TEMPLATES.md`), the
 project file.
 
 | Field | Type | Notes |
@@ -381,5 +381,5 @@ an order of battle). Carried in: the project file (`orbats`); the workbook (an `
 | `hvt` | boolean | a high-value target |
 | `weapons` | list | as on a unit |
 | `details` | object | as on a unit |
-| `template` | text | the unit template it came from (its name), if any |
+| `template` | text | its unit type (a unit template's name), if any (D66): the unit is one of that type, and has the type's `details` (equipment…) and `weapons` where it gives none itself, looked up when shown, not copied. The workbook column is `type` |
 

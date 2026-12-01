@@ -221,7 +221,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   /** Render one COA as a PNG slide with `frame`. @returns {Promise<{ ok: true, png: Blob, fileName: string } | { ok: false, message: string }>} */
   async function renderSlide(coaOnly, frame, dtg) {
     // The project's layers under the COA (Epic 8); its units as task-organised (D60).
-    const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+    const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
     const target = withLayers(orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly, layers?.get() ?? []);
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
     const size = Math.round(SLIDE_SYMBOL_SIZE * k);
@@ -305,7 +305,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     // Other systems get each unit as task-organised ((-), (+), HQ: D60) with its equipment and the units
     // under it that are not on the map (D55); the app's own files (JSON, CSV) keep each unit as stored.
     if (!['json', 'csv', 'weapons'].includes(dataFormat)) {
-      const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+      const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
       if (orbats.ok) coas.splice(0, coas.length, ...coas.map((c) => coaAsShown(c, orbats.value, { totals: true, systems: systems.ok ? systems.value : [] })));
     }
     const format = EXPORT_FORMATS[dataFormat];

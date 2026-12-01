@@ -32,11 +32,14 @@ describe('battle book import', () => {
     const tap = host.querySelector('[data-book-key="TAP|FA-Bn"]');
     type(tap, '10061000141303000000');
     host.querySelector('[data-book-go]').click();
-    await waitFor(() => /Imported 21 MECH APC BDE: 67 units from p\.52/.test(host.querySelector('[data-book-status]').textContent), { timeout: 4000 });
+    await waitFor(() => /Imported 21 MECH APC BDE: 67 units of \d+ unit types from p\.52/.test(host.querySelector('[data-book-status]').textContent), { timeout: 4000 });
     const [o] = (await client.ask('orbat.list')).value;
     const by = Object.fromEntries(o.units.map((u) => [u.label, u]));
     assert.equal(by['TAP/7-21'].sidc, '10061000141303000000');
-    assert.equal(by['1/2-21'].details.equipment[0].count, 14);
+    assert.equal(by['1/2-21'].details, undefined, 'a unit of a type carries no equipment of its own (D66)');
+    const [shown] = (await client.ask('orbat.list', { resolved: true })).value;
+    assert.equal(shown.units.find((u) => u.label === '1/2-21').details.equipment[0].count, 14);
+    assert.ok((await client.ask('unit-template.list')).value.some((t) => t.name === by['1/2-21'].template));
     assert.equal(prefs.get('battleBookSymbols')['Medium CA-Bde']['TAP|FA-Bn'].sidc, '10061000141303000000');
   });
 });

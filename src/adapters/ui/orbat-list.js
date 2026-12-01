@@ -8,13 +8,13 @@ export function createOrbatList(client) {
   let destroyed = false;
   const listeners = new Set();
   async function load() {
-    const [r, s] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+    const [r, s] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
     if (destroyed) return;
     if (r.ok) list = r.value;
     if (s.ok) systems = s.value;
     [...listeners].forEach((fn) => fn(list));
   }
-  const offs = [client.subscribe('orbat.*', () => load()), client.subscribe('system.*', () => load())];
+  const offs = [client.subscribe('orbat.*', () => load()), client.subscribe('system.*', () => load()), client.subscribe('unit-template.*', () => load())];
   const off = () => offs.forEach((f) => f());
   return {
     get: () => list,

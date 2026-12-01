@@ -26,7 +26,7 @@ export async function readOrbatFile(bytes, { fileName = 'orbat.xlsx', newId }) {
     sheets = [{ name: `ORBAT_${name.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}`.slice(0, 31), rows: read.rows.map((r) => r.cells.map(undefuse)) }];
     const plan = planWorkbook(sheets, { newId, fileName });
     const problems = plan.problems.filter((p) => isOrbatTab(p.tab)).map((p) => ({ ...p, tab: fileName }));
-    return { orbats: plan.orbats.map((o) => ({ name, units: o.after.units })), problems, notes: [] };
+    return { orbats: plan.orbats.map((o) => ({ name, units: o.after.units })), types: [], problems, notes: [] };
   }
   try { ({ sheets } = await readXlsx(bytes)); } catch (e) {
     if (e instanceof XlsxError) return fail(`is not a workbook (${e.message})`);
@@ -41,7 +41,35 @@ export async function readOrbatFile(bytes, { fileName = 'orbat.xlsx', newId }) {
     ...plan.orbats.filter((o) => !o.id).map((o) => ({ name: o.after.name, units: o.after.units })),
   ];
   const notes = orbats.length ? [] : [`${fileName} has no order of battle: a sheet named ORBAT_<NAME> (or a CSV file in its columns).`];
-  return { orbats, problems, notes };
+  return { orbats, types: typesNamed(orbats, plan.typesAfter ?? []), problems, notes };
+}
+
+/** The unit types the orders of battle name, of those a file has (D66): what must come with them. */
+export function typesNamed(orbats, types = []) {
+  const named = new Set(orbats.flatMap((o) => o.units.map((u) => (u.template ?? '').trim().toLowerCase())).filter(Boolean));
+  return types.filter((t) => named.has(t.name.trim().toLowerCase()));
+}
+
+/**
+ * Bring unit types in by name: a new name is added, a known one is made the same (so every unit of it
+ * here follows). @returns {Promise<{ added: string[], updated: string[], problems: object[] }>}
+ */
+export async function importTypes(client, types = []) {
+  const out = { added: [], updated: [], problems: [] };
+  if (!types.length) return out;
+  const listed = await client.ask('unit-template.list');
+  const here = new Map((listed.ok ? listed.value : []).map((t) => [t.name.trim().toLowerCase(), t]));
+  for (const { id: _id, revision: _r, ...t } of types) {
+    const known = here.get(t.name.trim().toLowerCase());
+    const same = known && ['sidc', 'hvt', 'details', 'weapons'].every((k) => JSON.stringify(known[k] ?? null) === JSON.stringify(t[k] ?? null));
+    if (same) continue;
+    const r = known
+      ? await client.send('unit-template.update', { templateId: known.id, expectedRevision: known.revision, sidc: t.sidc, details: t.details ?? {}, weapons: t.weapons ?? [], hvt: t.hvt === true })
+      : await client.send('unit-template.create', t);
+    if (r.ok) (known ? out.updated : out.added).push(t.name);
+    else out.problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((p) => ({ tab: 'Types', row: 0, column: p.field, reason: `${t.name}: ${p.reason}` })));
+  }
+  return out;
 }
 
 /** What importing does here: each one added, or replacing the order of battle of the same name. */

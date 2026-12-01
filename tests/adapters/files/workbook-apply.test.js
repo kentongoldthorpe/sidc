@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -84,5 +84,53 @@ describe('opening and saving a workbook', () => {
     sheets.find((x) => x.name === 'COA_1_units').rows[1][UNIT_COLUMNS.indexOf('sidc')] = 'nope';
     const o = await open(await writeXlsx(sheets));
     assert.deepEqual(o.read.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'sidc']]);
+  });
+});
+
+describe('unit types in the workbook (D66)', () => {
+  const APC = '10061000151211005851';
+  async function typed() {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    const type = okValue(await h.dispatch('unit-template.create', { name: 'Mech company', sidc: APC, details: { equipment: [{ name: 'IFV, ZBL-08', count: 14 }] } }));
+    okValue(await h.dispatch('orbat.create', { name: '21', units: [{ id: 'u-a', sidc: APC, label: '1/2-21', template: 'Mech company' }, { id: 'u-b', sidc: APC, label: '2/2-21', template: 'Mech company', details: { equipment: [{ name: 'IFV, ZBL-08', count: 9 }] } }] }));
+    return { h, type, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-01T10:00:00Z' }) };
+  }
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+
+  it('writes a Types sheet, and each unit’s type with only its own equipment', async () => {
+    const { bytes, type } = await typed();
+    const { sheets } = await readXlsx(bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.types), [TYPE_COLUMNS, ['Mech company', APC, 'IFV, ZBL-08 x14', '', type.id]]);
+    const units = rowsOf(sheets, 'ORBAT_21').slice(1).map((r) => [r[0], r[ORBAT_COLUMNS.indexOf('type')], r[ORBAT_COLUMNS.indexOf('equipment')] ?? '']);
+    assert.deepEqual(units, [['1/2-21', 'Mech company', ''], ['2/2-21', 'Mech company', 'IFV, ZBL-08 x9']]);
+  });
+
+  it('an edit to a type changes every unit of it; a new type and a unit of it are added together', async () => {
+    const s = await typed();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      rowsOf(sheets, TABS.types)[1][2] = 'IFV, ZBL-08 x10; MANPAD, QW-18 x6';
+      rowsOf(sheets, TABS.types).push(['Tank company', '10061000151205000000', 'MBT, ZTZ-99 x10']);
+      rowsOf(sheets, 'ORBAT_21').push(['3/2-21', '', '', '', '', '', '', 'tank company']);
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.types.map((t) => [t.action, t.name, t.detail]), [['add', 'Tank company', 'new type'], ['change', 'Mech company', 'equipment']]);
+    assert.deepEqual(o.result.problems, []);
+    const [orbat] = okValue(await o.h.query('orbat.list', { resolved: true }));
+    assert.deepEqual(orbat.units.map((u) => [u.label, u.sidc, u.details.equipment.map((e) => `${e.name} x${e.count}`).join('; ')]), [
+      ['1/2-21', APC, 'IFV, ZBL-08 x10; MANPAD, QW-18 x6'], ['2/2-21', APC, 'IFV, ZBL-08 x9'], ['3/2-21', '10061000151205000000', 'MBT, ZTZ-99 x10']]);
+    const [stored] = okValue(await o.h.query('orbat.list'));
+    assert.deepEqual(stored.units.map((u) => [u.template, u.details?.equipment?.length ?? 0]), [['Mech company', 0], ['Mech company', 1], ['Tank company', 0]], 'stored by reference: nothing copied');
+  });
+
+  it('names a type that is not there, and removes a type whose row is deleted', async () => {
+    const s = await typed();
+    const bad = await open(await edit(s.bytes, (sheets) => { rowsOf(sheets, 'ORBAT_21')[1][ORBAT_COLUMNS.indexOf('type')] = 'Mech coy'; }));
+    assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['ORBAT_21', 2, 'type']]);
+    const o = await open(await edit(s.bytes, (sheets) => { rowsOf(sheets, TABS.types).splice(1, 1); rowsOf(sheets, 'ORBAT_21')[1][ORBAT_COLUMNS.indexOf('type')] = ''; }));
+    assert.deepEqual(o.result.problems, []);
+    assert.deepEqual(okValue(await o.h.query('unit-template.list')), []);
+    assert.equal(okValue(await o.h.query('orbat.list'))[0].units[0].template, undefined);
   });
 });

@@ -104,7 +104,7 @@ export function mountSystemsView({ client, root, summary = null }) {
   }
 
   async function load() {
-    const [s, o] = await Promise.all([client.ask('system.list'), client.ask('orbat.list')]);
+    const [s, o] = await Promise.all([client.ask('system.list'), client.ask('orbat.list', { resolved: true })]);
     if (destroyed) return;
     systems = s.ok ? s.value : [];
     orbats = o.ok ? o.value : [];

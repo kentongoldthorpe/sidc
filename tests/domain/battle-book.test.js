@@ -35,7 +35,7 @@ describe('reading the pages', () => {
 
 describe('an order of battle from the brigade chart', () => {
   const chart = book.charts[0].chart;
-  const { units, unknown } = buildOrbat(chart, { name: '21 MECH APC BDE', number: '21', dictionary: dictionaryFor('Medium CA-Bde'), toes: book.toes });
+  const { units, types, unknown } = buildOrbat(chart, { name: '21 MECH APC BDE', number: '21', dictionary: dictionaryFor('Medium CA-Bde'), toes: book.toes });
   const byLabel = Object.fromEntries(units.map((u) => [u.label, u]));
   it('names battalions left to right and their units after them; the HQ under the brigade', () => {
     assert.equal(units.length, 67);
@@ -49,9 +49,16 @@ describe('an order of battle from the brigade chart', () => {
     assert.equal(byLabel['1/2-21'].sidc, '10061000151211005851');
     assert.equal(byLabel['REC/2-21'].sidc.slice(8, 10), '14', 'a platoon');
     assert.equal(byLabel['2-21 CA BN'].sidc.slice(8, 10), '16');
-    assert.deepEqual(byLabel['1/2-21'].details.equipment[0], { name: 'IFV, ZBL-08', count: 14 });
-    assert.equal(byLabel['1/2-21'].details.strength, '181 pers');
-    assert.equal(byLabel['5/7-21'].details.equipment[0].name, 'AG, ZTL-11 (105mm)');
+    // Each equipment page is a unit type (D66): its units name it and carry no equipment of their own.
+    const typeOf = (label) => types.find((t) => t.name === byLabel[label].template);
+    assert.equal(byLabel['1/2-21'].details, undefined);
+    assert.deepEqual(typeOf('1/2-21').details.equipment[0], { name: 'IFV, ZBL-08', count: 14 });
+    assert.equal(typeOf('1/2-21').details.strength, '181 pers');
+    assert.equal(typeOf('5/7-21').details.equipment[0].name, 'AG, ZTL-11 (105mm)');
+    assert.equal(byLabel['1/2-21'].template, byLabel['2/2-21'].template, 'the companies of a battalion are of one type');
+    assert.equal(byLabel['1/2-21'].template, byLabel['1/3-21'].template, 'and of the next battalion');
+    assert.equal(new Set(types.map((t) => t.name)).size, types.length);
+    assert.ok(types.length < units.length / 2, `${types.length} types for ${units.length} units`);
   });
   it('lists the labels it has no symbol for', () => {
     const r = buildOrbat(chart, { name: 'X', number: '9', dictionary: {}, toes: {} });

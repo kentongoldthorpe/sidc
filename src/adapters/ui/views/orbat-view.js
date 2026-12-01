@@ -7,8 +7,9 @@ import { mountSymbolPicker } from './symbol-picker.js';
 import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } from '../../../domain/equipment.js';
 import { taskOrganisation } from '../../../domain/task-org.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
+import { withTypes, typesByName } from '../../../domain/unit-type.js';
 import { mountBattleBookImport } from './battle-book-view.js';
-import { readOrbatFile, importPlan, importOrbats } from '../../files/orbat-import.js';
+import { readOrbatFile, importPlan, importOrbats, importTypes } from '../../files/orbat-import.js';
 
 const DEFAULT_SIDC = '10061000001211000000';
 const THUMB = 28;
@@ -93,10 +94,14 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       return `✓ placed${t?.state === 'hq' ? ' (HQ only)' : ''}${t?.amplifier ? ` ${t.amplifier}` : ''}`;
     };
     // Each unit's equipment: its own, and with every unit under it (D55; the master view: nothing placed).
-    const totals = rollUp(o.units);
+    // A unit of a type has the type's equipment unless it gives its own (D66).
+    const resolved = new Map(withTypes([o], templates)[0].units.map((x) => [x.id, x]));
+    const types = typesByName(templates);
+    const typeText = (u) => (!u.template ? '' : !types.has(u.template.trim().toLowerCase()) ? `type ${u.template} (not found)` : u.details?.equipment?.length && types.get(u.template.trim().toLowerCase()).details?.equipment?.length ? `${u.template}, its own equipment` : u.template);
+    const totals = rollUp([...resolved.values()]);
     const under = orbatTree(o.units).children;
     const equipmentLine = (u) => {
-      const own = equipmentText(u.details?.equipment);
+      const own = equipmentText(resolved.get(u.id)?.details?.equipment);
       const k = u.label.trim().toLowerCase();
       if (!under.has(k)) return own;
       return `${equipmentText(totals.get(k)?.equipment) || 'none listed'} with its ${under.get(k).length} unit${under.get(k).length === 1 ? '' : 's'}${own ? ` (its own: ${own})` : ''}`;
@@ -105,7 +110,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       el('div', { class: 'list-row' },
         thumb(u.sidc),
         el('span', { class: 'unit-label', text: `${u.label || '(no name)'}${u.hvt ? ' · HVT' : ''}` }),
-        el('span', { class: 'system-meta', dataset: { orbatTrack: rowOf.get(u.label)?.status ?? '' }, text: [u.modifiers.higherFormation, u.modifiers.quantity ? `×${u.modifiers.quantity}` : '', statusText(u)].filter(Boolean).join(' · ') }),
+        el('span', { class: 'system-meta', dataset: { orbatTrack: rowOf.get(u.label)?.status ?? '' }, text: [typeText(u), u.modifiers.higherFormation, u.modifiers.quantity ? `×${u.modifiers.quantity}` : '', statusText(u)].filter(Boolean).join(' · ') }),
         el('span', { class: 'actions' },
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Place ${u.label} on the map` }, dataset: { placeUnit: '' }, text: 'Place', on: { click: () => place(u) } }),
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
@@ -129,7 +134,8 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     if (!read.orbats.length) { alert.textContent = read.notes[0] ?? `${file.name} has no order of battle.`; return; }
     const plan = importPlan(read.orbats, orbats);
     const confirm = async () => {
-      const r = await importOrbats(client, plan);
+      const types = await importTypes(client, read.types ?? []); // the unit types its units name come with it (D66)
+      const r = types.problems.length ? { ok: false, imported: [], problems: types.problems } : await importOrbats(client, plan);
       if (destroyed) return;
       if (!r.ok) { importPanel.replaceChildren(el('p', { class: 'alert', attrs: { role: 'alert' }, text: `Imported ${r.imported.length ? r.imported.join(', ') : 'nothing'}; these were not:` }), problemList(r.problems)); return; }
       importPanel.replaceChildren();
@@ -139,6 +145,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       status.textContent = `Imported ${r.imported.join(', ')} from ${file.name}.`;
     };
     importPanel.replaceChildren(el('fieldset', { class: 'group' }, el('legend', { text: `Import from ${file.name}` }),
+      (read.types ?? []).length ? el('p', { class: 'hint', dataset: { importTypes: '' }, text: `With ${read.types.length} unit type${read.types.length === 1 ? '' : 's'} its units name (${read.types.slice(0, 4).map((t) => t.name).join(', ')}${read.types.length > 4 ? ', …' : ''}): a type of the same name here is made the same.` }) : null,
       el('ul', { class: 'plain' }, ...plan.map((o) => el('li', { dataset: { importRow: o.name }, text: `${o.name}: ${o.units.length} unit${o.units.length === 1 ? '' : 's'}${o.replaces ? ` (replaces the ${o.name} here, ${o.replaces.units} unit${o.replaces.units === 1 ? '' : 's'})` : ' (new)'}` }))),
       el('div', { class: 'actions' },
         el('button', { class: 'primary', attrs: { type: 'button' }, text: plan.length === 1 ? 'Import it' : `Import all ${plan.length}`, on: { click: confirm } }),
@@ -205,10 +212,13 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       showSidc(t.sidc);
       if (!label.value) label.value = t.label ?? '';
       hvt.checked = t.hvt === true;
-      weapons = t.weapons ?? [];
-      details = t.details ?? {};
-      equipment.value = equipmentText(details.equipment);
+      showTypeEquipment(); // the unit is one of the type: its equipment is looked up, not copied (D66)
     });
+    const showTypeEquipment = () => {
+      const t = templates.find((x) => x.name === fromTemplate.value);
+      const text = equipmentText(t?.details?.equipment);
+      equipment.placeholder = text ? `from its type: ${text}` : 'e.g. ZBL-08 IFV x14 (its own, not its sub-units\u2019)';
+    };
     showSidc(u?.sidc ?? DEFAULT_SIDC);
     label.value = u?.label ?? '';
     higher.value = u?.modifiers.higherFormation ?? (o.units[0]?.modifiers.higherFormation ?? '');
@@ -217,6 +227,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     hvt.checked = u?.hvt === true;
     fromTemplate.value = u?.template ?? '';
     equipment.value = equipmentText(details.equipment);
+    showTypeEquipment();
 
     async function onSave() {
       const own = readEquipmentText(equipment.value); // the unit's own (D55): its sub-units' are theirs
@@ -231,12 +242,12 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     }
     editing = { index };
     editor.replaceChildren(el('fieldset', { class: 'group', dataset: { orbatEditor: '' } }, el('legend', { text: u ? `Edit ${u.label || 'unit'}` : `Add a unit to ${o.name}` }),
-      field('From unit template (optional)', fromTemplate),
+      field('Unit type (optional): gives the unit its equipment', fromTemplate),
       symbol.element,
       el('div', { class: 'preview-row' }, field('SIDC', sidc), preview),
       el('div', { class: 'position' }, field('Name', label), field('Higher formation', higher)),
       el('div', { class: 'position' }, field('Quantity', quantity), field('Staff comments', comments)),
-      field('Equipment, its own', equipment),
+      field('Equipment, its own (empty: its type\u2019s)', equipment),
       el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })),
       el('div', { class: 'actions' },
         el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Save', on: { click: onSave } }),

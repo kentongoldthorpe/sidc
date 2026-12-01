@@ -18,7 +18,8 @@ const AXIS_WORDS = Object.freeze({ zones: { one: 'zone', title: 'Zones, front to
 /** @param {{ client: object, root: HTMLElement, store: object, cellSelection: object, summary?: HTMLElement|null }} options */
 export function mountZoneGridView({ client, root, store, cellSelection, summary = null }) {
   let destroyed = false;
-  let orbats = [];
+  let orbats = []; // as stored: what a unit added to a cell is copied from
+  let shownOrbats = []; // with what each unit's type gives it (D66): what is worked out from
   let systems = [];
   let ids = 0;
   const newId = (p) => `${p}${Date.now().toString(36)}${(ids += 1)}`;
@@ -117,7 +118,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
 
   /** Every order-of-battle unit with a unit in the template: placed, inside a placed one, or missing (D60). */
   function accounting(t) {
-    const { accounting: rows } = taskOrganisation(t.units, orbats);
+    const { accounting: rows } = taskOrganisation(t.units, shownOrbats);
     if (!rows.length) return null;
     return el('div', { class: 'stack', dataset: { gridAccounting: '' } }, ...rows.map((a) => {
       const count = (s) => a.rows.filter((r) => r.status === s);
@@ -132,7 +133,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
    * Worked out on the units as shown, with the rings their equipment gives them (D63).
    */
   function coverage(t) {
-    const shown = templateAsShown(t, orbats, { systems });
+    const shown = templateAsShown(t, shownOrbats, { systems });
     const r = coverageChecks(shown);
     const movers = shown.units.filter(isSupportByFire);
     const anyRings = shown.units.some((u) => (u.weapons ?? []).some((w) => w.role === 'airDefence' || w.role === 'indirect'));
@@ -160,7 +161,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
   function placeAll() {
     let moved = [];
     change((x) => {
-      const result = placeAllForCoverage(templateAsShown(x, orbats, { systems }));
+      const result = placeAllForCoverage(templateAsShown(x, shownOrbats, { systems }));
       moved = result.moved;
       const cellOf = new Map(result.template.units.map((u) => [u.id, u.cell]));
       return withGrid({ ...x, units: x.units.map((u) => (cellOf.get(u.id) ? { ...u, cell: cellOf.get(u.id) } : u)) }, (g) => g);
@@ -176,7 +177,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     pick.value = key;
     pick.addEventListener('change', () => cellSelection.set(pick.value));
     const inCell = cellUnits(t, cell.zone.id, cell.lane.id);
-    const org = taskOrganisation(t.units, orbats); // D60: (-), (+), HQ
+    const org = taskOrganisation(t.units, shownOrbats); // D60: (-), (+), HQ
     const shape = arrangementOf(grid, key, inCell.length, cell.width, cell.depth);
     const set = grid.cells?.[key]; // what was asked for; rows grow to fit more units
     const auto = el('input', { attrs: { type: 'checkbox', name: 'grid-auto', ...(shape.auto ? { checked: true } : {}) } });
@@ -265,9 +266,10 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
   }
 
   async function loadOrbats() {
-    const [r, s] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+    const [r, s, shown] = await Promise.all([client.ask('orbat.list'), client.ask('system.list'), client.ask('orbat.list', { resolved: true })]);
     if (destroyed) return;
     orbats = r.ok ? r.value : [];
+    shownOrbats = shown.ok ? shown.value : orbats;
     systems = s.ok ? s.value : [];
     render();
   }
@@ -277,6 +279,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     cellSelection.subscribe(() => render()),
     client.subscribe('orbat.*', () => loadOrbats()),
     client.subscribe('system.*', () => loadOrbats()),
+    client.subscribe('unit-template.*', () => loadOrbats()),
   ];
   return { ready: store.ready.then(loadOrbats), destroy() { destroyed = true; offs.forEach((off) => off()); } };
 }

@@ -17,7 +17,7 @@ export async function exportTemplateSlide({ client, model, play, saveFile, doc, 
   const aspect = settings.value.frame?.aspect ?? '16:9';
   const size = Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080));
   // Units as task-organised (D60), with the rings their equipment brings (D63).
-  const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+  const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
   const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;
   const units = template.units;
   const shownModel = play === 'formation' ? { ...model, formation: template } : { ...model, coas: model.coas.map((c) => (c.id === play ? { ...c, template } : c)) };

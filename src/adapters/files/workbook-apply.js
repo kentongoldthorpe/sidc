@@ -68,6 +68,9 @@ export function previewPlan(plan) {
         changed: o.after.units.filter((u) => u.id && was.has(u.id) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !now.has(u.id)).map((u) => u.label) };
     }),
+    types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
+      ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
+      ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
@@ -96,6 +99,21 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       if (!r.ok) { problems.push({ tab: 'COAs', row: 0, column: 'type', reason: `${c.name}: ${r.error.message}` }); continue; }
     }
     applied.push(c.name);
+  }
+  if (plan.types) { // unit types (D66), before the orders of battle that name them
+    const listed = await client.ask('unit-template.list');
+    const now = new Map((listed.ok ? listed.value : []).map((t) => [t.id, t]));
+    const fail = (t, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Types', row: t.line ?? 0, column: q.field.startsWith('details') ? 'equipment' : q.field, reason: `${t.name}: ${q.reason}` })));
+    for (const t of plan.types.added) { const r = await client.send('unit-template.create', t.fields); if (r.ok) applied.push(`type ${t.name}`); else fail(t, r); }
+    for (const t of plan.types.changed) {
+      const r = now.has(t.id) ? await client.send('unit-template.update', { templateId: t.id, expectedRevision: now.get(t.id).revision, ...t.fields }) : { ok: false, error: { message: 'is no longer in the project' } };
+      if (r.ok) applied.push(`type ${t.name}`); else fail(t, r);
+    }
+    for (const t of plan.types.removed) {
+      if (!now.has(t.id)) continue;
+      const r = await client.send('unit-template.delete', { templateId: t.id, expectedRevision: now.get(t.id).revision });
+      if (r.ok) applied.push(`type ${t.name} (removed)`); else fail(t, r);
+    }
   }
   for (const o of plan.orbats ?? []) { // orders of battle (Epic 8)
     const units = o.after.units;

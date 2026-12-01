@@ -6,7 +6,7 @@ import { createHarness, okValue } from '../../support/app-harness.js';
 import { writeXlsx } from '../../../src/adapters/files/xlsx.js';
 import { workbookSheets, ORBAT_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { writeCsv } from '../../../src/adapters/files/csv.js';
-import { readOrbatFile, importPlan, importOrbats } from '../../../src/adapters/files/orbat-import.js';
+import { readOrbatFile, importPlan, importOrbats, importTypes } from '../../../src/adapters/files/orbat-import.js';
 
 const APC = '10061000001211020000';
 let n = 0;
@@ -89,4 +89,27 @@ describe('the orders of battle in docs/orbats (D56)', async () => {
       assert.equal(o.units.find((u) => u.label === '1/2-21').details.equipment[0].count, 14);
     });
   }
+});
+
+describe('a library workbook: orders of battle come with the unit types they name (D66)', () => {
+  it('brings the types named, makes a type of the same name here the same, and leaves the others', async () => {
+    const lib = createHarness();
+    const eq = (count) => ({ equipment: [{ name: 'IFV, ZBL-08', count }] });
+    okValue(await lib.dispatch('unit-template.create', { name: 'Mech company', sidc: APC, details: eq(14) }));
+    okValue(await lib.dispatch('unit-template.create', { name: 'Not used', sidc: APC }));
+    okValue(await lib.dispatch('orbat.create', { name: '21 BDE', units: [{ sidc: APC, label: '1/2-21', template: 'Mech company' }] }));
+    const bytes = await writeXlsx(workbookSheets(okValue(await lib.query('project.export')), { savedAt: '2026-12-01T00:00:00Z' }));
+    const read = await readOrbatFile(bytes, { fileName: 'library.xlsx', newId });
+    assert.deepEqual(read.problems, []);
+    assert.deepEqual(read.types.map((t) => t.name), ['Mech company']);
+
+    const here = createHarness();
+    okValue(await here.dispatch('unit-template.create', { name: 'mech company', sidc: APC, details: eq(9) })); // an older copy
+    const types = await importTypes(client(here), read.types);
+    assert.deepEqual([types.added, types.updated, types.problems], [[], ['Mech company'], []]);
+    assert.equal((await importOrbats(client(here), importPlan(read.orbats, []))).ok, true);
+    const [o] = okValue(await here.query('orbat.list', { resolved: true }));
+    assert.equal(o.units[0].details.equipment[0].count, 14);
+    assert.deepEqual((await importTypes(client(here), read.types)).updated, [], 'again: nothing to do');
+  });
 });

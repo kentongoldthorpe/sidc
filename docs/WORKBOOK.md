@@ -57,7 +57,8 @@ Excel by that name adds what it names when the workbook is opened.
 | `README` | What the file is, the marking, when it was saved, the convention | No |
 | `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, `id` | Name, description, type, slides; a new row adds a COA or layer |
 | `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
-| `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `template`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
+| `Types` | Unit types (D66): `name`, `sidc`, `equipment`, `hvt`, `id`. A unit of an order of battle naming one in its `type` column has its equipment | Yes; a new row adds a type, a deleted row removes it |
+| `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `type`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
 | `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
 | `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
@@ -74,7 +75,7 @@ the project's own graphics drawn under every COA (`EVENT_TEMP_polygon`, `EVENT_T
 always has a `_units` sheet (to paste into); the other sheets are written when there is something on
 them, and you can add them.
 
-Threat models, unit templates, critical values and slide settings travel in `_data`: edit them in the
+Threat models, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the
 app. Every sheet is printed with the marking at the top and bottom of each page.
 
 ### Symbols the standard has no code for
@@ -103,6 +104,23 @@ file in the ORBAT columns (one order of battle, named after the file: `ORBAT_9_T
 `9 TK BN`). The app lists what it will do, each one **new** or **replaces** the order of battle of the
 same name here, and imports on **Import**. Nothing else in the file is taken; problems are named by
 sheet, row and column and nothing is imported.
+
+### Unit types (D66)
+
+Say what a kind of unit is once, in the `Types` sheet: a name, its symbol, its equipment
+(`IFV, ZBL-08 x14; MANPAD, QW-18 x6`). In an order of battle, put that name in a unit's `type` column
+and leave its `equipment` empty: the unit **is one of that type**. Its equipment is looked up from the
+type whenever it is shown, added up or drawn, never copied, so:
+
+- change the type's row and every unit of it, in every order of battle, on every COA and template, follows;
+- a unit that differs (9 vehicles, not 14) gets its own `equipment`: that unit keeps it, the others follow the type;
+- a blank `sidc` on a new row takes the type's symbol.
+
+Range rings follow too, through the systems catalogue (D63). **Import ORBAT…** from another workbook
+brings the types its units name with them (a type of the same name here is made the same): keep the
+types and orders of battle that rarely change in one library workbook and import from it. The battle
+book import (D64) makes one type per equipment page. In the app they are under **Unit types**. A sheet
+saved before D66 calls the column `template`: it is read the same.
 
 ### Equipment and the roll-up (D55)
 
@@ -140,8 +158,8 @@ threat template's zone grid panel.
 The first nine columns of an `ORBAT_…` sheet are the first nine of every `…_units` sheet. So: build
 the order of battle in the app (its symbol picker makes the codes, modifiers included), save, then in Excel select the
 ORBAT's rows (columns A to I), paste them into a COA's units sheet, and type the grids in the `mgrs`
-column. Open the workbook: the new units are shown, then added. A unit's `template` names a unit
-template in the project; it fills in the symbol (when `sidc` is blank) and copies the weapons and
+column. Open the workbook: the new units are shown, then added. A unit's `type` names a unit
+type in the project; in a COA's units sheet it fills in the symbol (when `sidc` is blank) and copies the weapons and
 details.
 
 In the app, **Orders of battle** shows the selected COA's progress: "9 of 12 placed in COA 1; not yet:
@@ -153,7 +171,7 @@ battle. **Place** puts an ORBAT unit on the selected COA with one click on the m
 - **Change a cell**: only the cells you change are applied. A unit whose name you change keeps its
   exact position, weapons and details. A grid you type is placed at the centre of its square, as
   anywhere in the app.
-- **Add a row**: leave its `id` empty. A unit needs `sidc` (or a `template`) and a grid (`mgrs`) or
+- **Add a row**: leave its `id` empty. A unit needs `sidc` (or a `type`) and a grid (`mgrs`) or
   `lat` and `lng`.
 - **Delete a row**: the item is removed. A sheet you delete is left alone (its items are kept).
 - **Add a sheet** named by the convention: `COA_3_units` adds COA 3, `MCOO_polygon` a layer MCOO,

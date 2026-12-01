@@ -7,7 +7,7 @@
 //
 //   parseOrgChart(items)  → { title, top, units: [{ name, parent, echelon, x, y }] } | null
 //   parseToePage(items)   → { title, equipment: [{ name, count }], personnel } | null
-//   buildOrbat(chart, { name, number, dictionary, toes }) → { units, unknown }
+//   buildOrbat(chart, { name, number, dictionary, toes }) → { units, types, unknown }
 
 export const ECHELON_MARKS = Object.freeze({ XX: 'div', X: 'bde', '|||': 'rgt', '||': 'bn', '|': 'coy', '•••': 'plt', '••': 'sec', '•': 'sqd', Ø: 'team' });
 export const ECHELON_CODES = Object.freeze({ team: '11', sqd: '12', sec: '13', plt: '14', coy: '15', bn: '16', rgt: '17', bde: '18', div: '21' });
@@ -79,7 +79,8 @@ const shortType = (t) => t.replace(/-/g, ' ').toUpperCase();
  * ("2-21 CA BN"), their units "<name>/<battalion>-<number>" ("4/2-21"), a unit whose parent is the
  * chart's own unit (the HQ) "<name>/<order of battle name>".
  * @param {{ name: string, number: string, dictionary: Record<string, { sidc?: string, toe?: string }>, toes?: Record<string, { equipment, personnel }> }} o
- * @returns {{ units: object[], unknown: string[] }} unknown: dictionary keys with no symbol
+ * @returns {{ units: object[], types: object[], unknown: string[] }} types: the unit types its units name (one per equipment page, D66);
+ *   unknown: dictionary keys with no symbol
  */
 export function buildOrbat(chart, { name, number, dictionary = {}, toes = {} }) {
   const { top } = chart;
@@ -92,12 +93,19 @@ export function buildOrbat(chart, { name, number, dictionary = {}, toes = {} }) 
     const code = ECHELON_CODES[u.echelon];
     return code && /^\d{20}/.test(sidc) ? `${sidc.slice(0, 8)}${code}${sidc.slice(10)}` : sidc;
   };
-  const details = (u) => {
-    const toe = toes[dictionary[unitKey(u)]?.toe ?? ''];
-    if (!toe) return {};
-    return { details: { ...(toe.equipment.length ? { equipment: toe.equipment } : {}), ...(toe.personnel ? { strength: `${toe.personnel} pers` } : {}), reference: `Battle book: ${dictionary[unitKey(u)].toe}` } };
+  // A kind of unit with an equipment page is a unit type (D66), named after the page: its units name
+  // it and carry no equipment of their own, so correcting the page's table once corrects them all.
+  const types = new Map();
+  const typeOf = (u) => {
+    const title = dictionary[unitKey(u)]?.toe ?? '';
+    const toe = toes[title];
+    const sidc = dictionary[unitKey(u)]?.sidc;
+    if (!toe || !sidc) return {};
+    const typeName = title.slice(0, 60);
+    if (!types.has(typeName)) types.set(typeName, { name: typeName, sidc, details: { ...(toe.equipment.length ? { equipment: toe.equipment } : {}), ...(toe.personnel ? { strength: `${toe.personnel} pers` } : {}), reference: `Battle book p.${toe.page ?? '?'}: ${title}`.slice(0, 200) } });
+    return { template: typeName };
   };
-  const unit = (u, label, higher, info) => ({ label: label.slice(0, 30), sidc: symbolOf(u), modifiers: { ...(higher ? { higherFormation: higher } : {}), additionalInformation: info.slice(0, 50) }, ...details(u) });
+  const unit = (u, label, higher, info) => ({ label: label.slice(0, 30), sidc: symbolOf(u), modifiers: { ...(higher ? { higherFormation: higher } : {}), additionalInformation: info.slice(0, 50) }, ...typeOf(u) });
   const units = [unit(top, name, '', `${top.name} ${top.parent}`)];
   battalions.forEach((b, i) => {
     const bn = `${i + 1}-${number} ${shortType(b.name)}`;
@@ -110,7 +118,7 @@ export function buildOrbat(chart, { name, number, dictionary = {}, toes = {} }) 
   });
   // Units under the chart's own unit that are drawn in a column (the HQ under the brigade).
   for (const c of rest) if (c.parent === top.parent && !battalions.includes(c)) units.push(unit(c, `${c.name}/${name}`, name, `${c.name} ${c.parent}`));
-  return { units, unknown: [...unknown] };
+  return { units, types: [...types.values()], unknown: [...unknown] };
 }
 
 /** The echelon of the chart's own units (one below the top's): the commonest among units naming the top's type. */
