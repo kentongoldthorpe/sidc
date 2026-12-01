@@ -200,7 +200,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
-    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, summary: summary('terrain') }), // D71
+    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),

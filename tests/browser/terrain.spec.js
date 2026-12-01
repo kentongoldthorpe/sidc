@@ -114,5 +114,6 @@ describe('terrain', () => {
     await waitFor(() => /Drafted 3 lines and areas/.test(panel.querySelector('[data-terrain-status]').textContent), { timeout: 4000 });
     coa = (await client.ask('coa.get', { coaId: layer.id })).value;
     assert.deepEqual(coa.graphics.map((g) => g.color).sort(), ['#212121', '#2e7d32', '#757575', '#c2a14a'], 'the slope area stays');
+    await waitFor(() => /The MCOO layer holds: 1 restricted terrain, 1 dry lake or wash, 1 highway or connecting road, 1 local road\./.test(panel.querySelector('[data-terrain-holds]').textContent));
   });
 });

@@ -15852,7 +15852,7 @@ const SLOPE_IDS = Object.freeze(['restricted', 'severe']);
 const FEATURE_CLASSES = DRAFT_CLASSES.filter((c) => !SLOPE_IDS.includes(c.id));
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
-function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
+function mountTerrainView({ client, root, L, map, aoStore, layers = null, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   let file = null; // { name, bytes }
   let grid = null;
@@ -15864,6 +15864,7 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
   const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { terrainStatus: '' } });
   const stats = el('p', { class: 'hint', dataset: { terrainStats: '' } });
+  const holds = el('p', { class: 'hint', dataset: { terrainHolds: '' } });
   const input = el('input', { attrs: { type: 'file', hidden: true, accept: '.tif,.tiff,image/tiff', 'aria-label': 'Elevation file (GeoTIFF)', tabindex: '-1' }, on: { change: onFile } });
   const num = (name, value, label, step = 'any') => el('input', { attrs: { name: `terrain-${name}`, type: 'number', step, value: String(value), 'aria-label': label, inputmode: 'decimal' } });
   const box = { north: num('north', '', 'North (latitude)'), west: num('west', '', 'West (longitude)'), south: num('south', '', 'South (latitude)'), east: num('east', '', 'East (longitude)') };
@@ -15871,11 +15872,11 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
   const fromAo = el('button', { class: 'link', attrs: { type: 'button' }, text: 'Use the area of operations', on: { click: () => { useAo(); analyse(); } } });
-  const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft MCOO layer', on: { click: writeSlope } });
+  const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft slope areas', on: { click: writeSlope } });
 
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'Read an elevation file (USGS 1 arc-second DEM, GeoTIFF) for an area. The ground is classed by slope for mechanized and armored forces (ATP 2-01.3: restricted from 30 %, severely restricted from 45 %) and drafted into a layer as areas to correct by hand. Slope is all elevation says: add water, vegetation and built-up areas yourself.' }),
-    alert,
+    alert, holds,
     el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { loadElevation: '' }, text: 'Load elevation…', on: { click: () => input.click() } }), input, fromAo),
     el('div', { class: 'position' }, field('North', box.north), field('West', box.west)),
     el('div', { class: 'position' }, field('South', box.south), field('East', box.east)),
@@ -15977,6 +15978,12 @@ function mountTerrainView({ client, root, L, map, aoStore, summary = null, newId
     const got = layer ? await client.ask('coa.get', { coaId: layer.id }) : null;
     if (destroyed) return;
     drafted = got?.ok ? terrainLegend(got.value.graphics) : [];
+    // What the layer holds now, class by class: the elevation and the map sheets are not kept, the layer is.
+    const graphics = got?.ok ? got.value.graphics : [];
+    const count = (id) => graphics.filter((g) => draftedClass(g)?.id === id).length;
+    const own = graphics.filter((g) => !isDrafted(g)).length;
+    holds.textContent = !layer ? `No ${MCOO_LAYER} layer yet.`
+      : `The ${MCOO_LAYER} layer holds: ${DRAFT_CLASSES.filter((c) => count(c.id)).map((c) => `${count(c.id)} ${c.text.toLowerCase().replace(/ \(.*/, '')}`).join(', ') || 'nothing drafted'}${own ? `, and ${own} of your own` : ''}.${layers?.isShown && !layers.isShown(layer.id) ? ' It is hidden (Layers).' : ''}`;
     showLegend();
   }
 
@@ -24008,7 +24015,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
-    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, summary: summary('terrain') }), // D71
+    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),

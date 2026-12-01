@@ -26,7 +26,7 @@ the data.
 2. **Load elevation…** and pick the `.tif`. The slope classes are drawn over the map, and the
    section says how much of the area is in each.
 3. Change the thresholds, the block size or the smallest area if the draft is too busy or too coarse.
-4. **Draft MCOO layer** writes the areas into a layer named `MCOO`: green restricted, brown severely
+4. **Draft slope areas** writes the areas into a layer named `MCOO`: green restricted, brown severely
    restricted, with a legend on the map and no labels. They are ordinary areas: move a corner,
    delete one, add your own. Drafting again replaces the areas it drafted and keeps yours (an area
    you gave a label or another colour is yours).
