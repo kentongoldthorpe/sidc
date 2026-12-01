@@ -2,6 +2,7 @@
 // anchor and a bearing, keeping every distance and angle. A template point (x, y) goes to the
 // geodesic destination from the anchor, `hypot(x, y)` metres along `bearing + atan2(x, y)`.
 // placePlay builds the content of the situation template (SITTEMP) COA; the core creates it.
+import { gridGraphics } from './zone-grid.js';
 import { destination } from './geodesy.js';
 import { STATEMENT_PARTS } from './threat-model.js';
 
@@ -56,6 +57,8 @@ export function placePlay(model, { play, anchor, bearing, positions }) {
     const link = { key: `graphic:${id}` };
     return g.points ? { ...rest, points: g.points.map(toMap), link } : { ...rest, center: toMap(g.center), link };
   });
+  // The zone grid (D59): each zone an area, each line between lanes a boundary, linked like the rest.
+  if (template.grid) graphics.push(...gridGraphics(template.grid).map(({ key, points, ...g }) => ({ ...g, points: points.map(toMap), link: { key } })));
   template.units.forEach((u, i) => {
     const center = symbols[i].position;
     if (positions === 'endWithMoves' && u.end) {

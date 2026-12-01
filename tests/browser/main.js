@@ -3,6 +3,7 @@ import './csp-watch.js'; // first: records policy violations from the start
 import { run } from './runner.js';
 import './shell.spec.js';
 import './select-search.spec.js';
+import './zone-grid.spec.js';
 import './coa-list.spec.js';
 import './map-view.spec.js';
 import './symbol-editor.spec.js';

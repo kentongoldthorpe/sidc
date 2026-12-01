@@ -23,6 +23,7 @@ import { createThreatModelStore } from './threat-model-store.js';
 import { mountTemplateCanvas } from './views/template-canvas.js';
 import { mountThreatModelsView } from './views/threat-models-view.js';
 import { mountTemplateEditorView } from './views/template-editor-view.js';
+import { mountZoneGridView } from './views/zone-grid-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
 import { mountThreatCoasView } from './views/threat-coas-view.js';
@@ -148,8 +149,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const modelSelection = createSelection(uiPrefs.get('threatModel', null));
   const unitSelection = createSelection();
   const playSelection = createSelection('formation'); // the formation, or one threat COA's play
+  const cellSelection = createSelection(); // the zone grid cell shown (D59)
   const threatStore = createThreatModelStore({ client, modelSelection, playSelection });
-  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings });
+  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings, cellSelection });
   const modelsView = mountThreatModelsView({ client, root: root.querySelector('[data-region="threat-models"]'), modelSelection, store: threatStore, saveFile });
   // Place on map (T-5): the play is previewed on the main map; placing it creates and selects a SITTEMP COA.
   const placement = mountPlacementPreview({
@@ -173,6 +175,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   };
   const threatCoasView = mountThreatCoasView({ client, root: root.querySelector('[data-region="threat-coas"]'), store: threatStore, onPlace: placeOnMap, saveFile, gridStep: () => snapSettings.get().templateGrid });
   const templateEditor = mountTemplateEditorView({ client, root: root.querySelector('[data-region="template-editor"]'), store: threatStore, unitSelection, canvas });
+  const zoneGrid = mountZoneGridView({ client, root: root.querySelector('[data-region="zone-grid"]'), store: threatStore, cellSelection, summary: summary('zone-grid') }); // D59
+  cleanups.push(() => zoneGrid.destroy());
   cleanups.push(modelSelection.subscribe((id) => uiPrefs.set('threatModel', id)));
   cleanups.push(() => threatStore.destroy());
   const undoControls = mountUndoControls({ root: root.querySelector('[data-region="history"]'), history });

@@ -553,3 +553,15 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .select-search-option.is-active .select-search-in { color: inherit; opacity: 0.85; }
 .select-search-group { padding: 6px 10px 2px; font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
 .select-search-none { padding: 8px 10px; color: var(--color-text-muted); font-size: 0.8125rem; }
+
+/* The zone grid on the template canvas (D59). */
+.zone-cell { stroke: var(--color-accent); fill: var(--color-accent); stroke-dasharray: 4 3; cursor: pointer; }
+.zone-cell.is-selected { stroke-width: 2.5; stroke-dasharray: none; }
+.zone-label { white-space: nowrap; font-size: 0.75rem; font-weight: 600; color: var(--color-accent); text-shadow: 0 0 3px var(--color-bg), 0 0 3px var(--color-bg); transform: translate(-50%, -50%); pointer-events: none; }
+.zone-label.is-zone { transform: translate(-100%, -50%) translateX(-6px); }
+.zone-label.is-lane { transform: translate(-50%, -100%) translateY(-4px); }
+.zone-label.is-front { letter-spacing: 0.08em; }
+.grid-bands, .grid-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.grid-parts { margin-left: 16px; border-left: 2px solid var(--color-border); padding-left: 8px; }
+.grid-band .row input[type="number"] { width: 7.5em; }
+.grid-band .row input:not([type]) , .grid-band .row input[name$="-name"] { flex: 1; min-width: 0; }

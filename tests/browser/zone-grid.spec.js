@@ -1,0 +1,109 @@
+// The zone grid (D59): made from the panel, its zones and lanes renamed, resized, split and turned;
+// units added to a cell from an order of battle (with the units under them) and arranged; the
+// canvas outlines the cells, names zones and lanes, and a click on a cell selects it.
+import { describe, it, afterEach, assert, waitFor } from './runner.js';
+import { createTestApp, sandbox, type } from './app-fixture.js';
+import { createSelection } from '../../src/adapters/ui/selection.js';
+import { createThreatModelStore } from '../../src/adapters/ui/threat-model-store.js';
+import { mountTemplateCanvas } from '../../src/adapters/ui/views/template-canvas.js';
+import { mountZoneGridView } from '../../src/adapters/ui/views/zone-grid-view.js';
+
+const L = window.L;
+const APC = '10061000151211005851';
+let cleanups = [];
+afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
+
+async function setup() {
+  const fixture = createTestApp();
+  await fixture.client.send('orbat.create', { name: '21 BDE', units: [
+    { sidc: APC, label: '2-21', details: { equipment: [{ name: 'ACV', count: 2 }] } },
+    { sidc: APC, label: '1/2-21', modifiers: { higherFormation: '2-21' } },
+    { sidc: APC, label: '2/2-21', modifiers: { higherFormation: '2-21' } },
+  ] });
+  const model = (await fixture.client.send('threat-model.create', { name: '21 BDE defense' })).value;
+  const modelSelection = createSelection(model.id);
+  const cellSelection = createSelection();
+  const store = createThreatModelStore({ client: fixture.client, modelSelection });
+  const host = sandbox();
+  const panel = document.createElement('div');
+  const canvasEl = document.createElement('div');
+  canvasEl.style.cssText = 'width: 800px; height: 600px;';
+  host.append(panel, canvasEl);
+  const canvas = mountTemplateCanvas({ client: fixture.client, L, container: canvasEl, store, unitSelection: createSelection(), cellSelection });
+  const view = mountZoneGridView({ client: fixture.client, root: panel, store, cellSelection });
+  cleanups.push(() => { view.destroy(); canvas.destroy(); store.destroy(); host.remove(); });
+  await Promise.all([store.ready, canvas.ready, view.ready]);
+  const formation = async () => (await fixture.client.ask('threat-model.get', { modelId: model.id })).value.formation;
+  return { ...fixture, panel, canvasEl, cellSelection, formation };
+}
+const field = (root, name) => root.querySelector(`[name="${name}"]`);
+const button = (root, label) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
+const choose = (select, value) => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); };
+const setValue = (input, value) => { input.value = value; input.dispatchEvent(new Event('change', { bubbles: true })); };
+
+describe('zone grid', () => {
+  it('makes ATP 7-100.3’s five zones by three lanes, outlined and named on the canvas', async () => {
+    const { panel, canvasEl, formation } = await setup();
+    panel.querySelector('[data-make-grid]').click();
+    await waitFor(() => panel.querySelector('[data-grid-axis="zones"]'));
+    const t = await formation();
+    assert.deepEqual(t.grid.zones.map((z) => z.name), ['Deep area', 'Frontal blocking zone', 'Frontier defense zone', 'Depth defense zone', 'Rear defense zone']);
+    await waitFor(() => canvasEl.querySelectorAll('.zone-cell').length === 15);
+    const labels = [...canvasEl.querySelectorAll('.zone-label')].map((x) => x.textContent);
+    assert.ok(labels.includes('Deep area') && labels.includes('Lane 2') && labels.includes('▲ FRONT'), labels.join());
+    assert.match(panel.querySelector('[data-grid-size]').textContent, /9 km wide × 15 km deep · 15 cells/);
+  });
+
+  it('renames, resizes, splits and turns; units added from an order of battle are laid out in the cell', async () => {
+    const { panel, canvasEl, cellSelection, formation } = await setup();
+    panel.querySelector('[data-make-grid]').click();
+    await waitFor(() => panel.querySelector('[data-grid-axis="lanes"]'), { message: 'step 1' });
+    let t = await formation();
+    const lane1 = t.grid.lanes[0];
+    setValue(panel.querySelector(`[data-band="${lane1.id}"]`), 'North');
+    await waitFor(async () => (await formation()).grid.lanes[0].name === 'North', { message: 'step 2' });
+    setValue(panel.querySelector(`[data-band-row="${lane1.id}"] [name="lanes-size"]`), '2000');
+    await waitFor(async () => (await formation()).grid.lanes[0].size === 2000, { message: 'step 3' });
+    const frontier = t.grid.zones[2];
+    button(panel.querySelector(`[data-band-row="${frontier.id}"]`), 'Split in 2').click();
+    await waitFor(async () => (await formation()).grid.zones[2].parts?.length === 2, { message: 'step 4' });
+    await waitFor(() => canvasEl.querySelectorAll('.zone-cell').length === 18, { message: 'step 5' });
+
+    // Pick a cell by clicking it on the canvas: the frontier zone's first part, middle lane.
+    t = await formation();
+    const key = `${t.grid.zones[2].parts[0].id}|${t.grid.lanes[1].id}`;
+    canvasEl.querySelector(`.zone-cell[data-cell="${key}"]`).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await waitFor(() => cellSelection.get() === key && panel.querySelector(`[data-grid-cell="${key}"]`), { message: 'step 6' });
+    choose(field(panel, 'grid-orbat-unit'), '0'); // 2-21, with its two companies
+    button(panel, 'Add with its units').click();
+    await waitFor(() => panel.querySelectorAll('[data-cell-unit]').length === 3, { message: 'step 7' });
+    t = await formation();
+    assert.deepEqual(t.units.map((u) => [u.label, u.cell.slot, u.details?.equipment?.[0]?.count ?? 0]), [['2-21', 0, 2], ['1/2-21', 1, 0], ['2/2-21', 2, 0]]);
+    // Rows × columns: one row of three across the lane.
+    const auto = field(panel, 'grid-auto');
+    auto.checked = false; auto.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(async () => (await formation()).grid.cells?.[key], { message: 'step 8' });
+    const before = field(panel, 'grid-cols');
+    setValue(field(panel, 'grid-rows'), '1');
+    await waitFor(async () => (await formation()).grid.cells?.[key]?.rows === 1, { message: 'rows set' });
+    await waitFor(() => field(panel, 'grid-cols') !== before, { message: 'the panel redrawn' });
+    assert.match(panel.querySelector('[data-cell-shape]').textContent, /laid out 2 × 2 \(more rows to fit them all\)/);
+    setValue(field(panel, 'grid-cols'), '3');
+    await waitFor(async () => { const c = (await formation()).grid.cells?.[key]; return c?.rows === 1 && c?.cols === 3; }, { message: 'one row of three' });
+    t = await formation();
+    assert.equal(new Set(t.units.map((u) => u.y)).size, 1, 'one row');
+    // Turn: the front faces right; units follow and face it.
+    choose(field(panel, 'grid-facing'), '90');
+    await waitFor(async () => (await formation()).grid.facing === 90, { message: 'step 9' });
+    t = await formation();
+    assert.equal(new Set(t.units.map((u) => u.x)).size, 1, 'the row now runs up and down');
+    assert.ok(t.units.every((u) => u.facing === 90));
+    button(panel, 'Reverse front and rear').click();
+    await waitFor(async () => (await formation()).grid.facing === 270, { message: 'step 10' });
+    // Order in the cell, and taking a unit out.
+    button(panel.querySelector('[data-cell-unit]'), '↓').click();
+    await waitFor(async () => (await formation()).units.find((u) => u.label === '2-21').cell.slot === 1, { message: 'step 11' });
+    button([...panel.querySelectorAll('[data-cell-unit]')].find((li) => li.textContent.startsWith('2/2-21')), 'Take out').click();
+    await waitFor(async () => !(await formation()).units.find((u) => u.label === '2/2-21').cell, { message: 'step 12' });
+  });
+});

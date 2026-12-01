@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Zone grid for threat models** (D59): lay a template out as zones front to back (ATP 7-100.3's five defensive zones by default) crossed by lanes; rename, resize, split, reorder and turn them; put order-of-battle units (with the units under them) in a cell, arranged on the cell's own grid. Build it facing the way it will lie; placed on the map it lands centred on your point, its zones as areas and its lanes as boundaries.
 - The 21 MECH APC BDE order of battle (`docs/orbats`) checked symbol by symbol against the battle book's chart: the HQ (with its top bar) is directly under the brigade, supply is the plain bar, AD guns and missiles and CML's C as drawn there. The picker lists Supply (163400, D58).
 - **Search in every dropdown** (D57): click a dropdown or start typing in it, and a search box narrows the list by fuzzy matching ("air def", initials like "fa", a group like "fires", or a code like "121100"); arrow keys and Enter choose.
 - **Import ORBAT…** (D56) in Orders of battle: adds the orders of battle from any workbook (its `ORBAT_` sheets) or a CSV to the open project, each shown as new or replacing the one of the same name.

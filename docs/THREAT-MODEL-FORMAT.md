@@ -10,6 +10,15 @@ a new threat model, or send it as the `threat-model.import` command `{ "document
 already used in the project gets "(2)". Ids of units and COAs are kept, so plays still match the
 formation.
 
+**The zone grid** (D59, optional, in any template: `formation.grid`): zones front to back crossed
+by lanes, each `{ id, name, size }` in metres or split into `parts`; `facing` is the way its front
+faces in the template (degrees clockwise from up). It is centred on the reference point. A unit with
+`cell: { zone, lane, slot }` is in a cell (leaf zone × leaf lane): its `x`, `y` and `facing` are
+worked out from the grid when the template is saved, so a file may leave them as anything. `cells`
+gives a cell its own arrangement `{ rows, cols }`; otherwise its units are arranged to fit. Placed on
+the map, each zone becomes an area and each line between lanes a boundary. Every field:
+`docs/DATA-DICTIONARY.md` (Zone grid).
+
 **Positions are metres, not coordinates.** A template has no place on the earth: `x` is metres to
 the right of the direction of attack, `y` metres along it, from the template's reference point.
 To give another system a threat play **on the ground**, place the play on the map (Threat COAs →

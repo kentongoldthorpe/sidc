@@ -1,0 +1,187 @@
+// Zone grid panel (D59): the template's zones front to back crossed by lanes, each named and sized,
+// split into parts, reordered, and turned to face the way it will lie on the map; and the cell shown
+// (picked here or by a click on the canvas) with its units, their order, its own arrangement, and
+// units added from an order of battle or from the template. Every change goes through the store as a
+// new template (threat-model.set-template); the domain lays the units out (zone-grid.js).
+import { el, describeError } from './dom.js';
+import {
+  BAND_NAME_MAX, MAX_ARRANGE, MAX_BANDS, MAX_SIZE, MIN_SIZE, addBand, arrange, arrangementOf, assign, bandSize, cellUnits, cells, createGrid, joinBand, layout, leafName, leaves, moveBand, moveInCell, removeBand, renameBand, resizeBand, reverse, setFacing, splitBand, unassign, withGrid,
+} from '../../../domain/zone-grid.js';
+import { orbatTree } from '../../../domain/equipment.js';
+import { distanceText } from './template-canvas.js';
+
+const FACINGS = Object.freeze([[0, 'Up'], [90, 'Right'], [180, 'Down'], [270, 'Left']]);
+const AXIS_WORDS = Object.freeze({ zones: { one: 'zone', title: 'Zones, front to back' }, lanes: { one: 'lane', title: 'Lanes, left to right (facing the front)' } });
+
+/** @param {{ client: object, root: HTMLElement, store: object, cellSelection: object, summary?: HTMLElement|null }} options */
+export function mountZoneGridView({ client, root, store, cellSelection, summary = null }) {
+  let destroyed = false;
+  let orbats = [];
+  let ids = 0;
+  const newId = (p) => `${p}${Date.now().toString(36)}${(ids += 1)}`;
+
+  const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { gridStatus: '' } });
+  const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
+  const body = el('div', { class: 'stack' });
+  root.replaceChildren(el('div', { class: 'stack' }, alert, body, status));
+  const say = (text) => { status.textContent = text; alert.textContent = ''; };
+
+  /** Apply a change to the template; say what happened. */
+  async function change(fn, done) {
+    const result = await store.saveTemplate(fn);
+    if (destroyed) return false;
+    if (!result.ok) { alert.textContent = (result.error.details?.problems ?? []).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(result.error); return false; }
+    say(done ?? '');
+    return true;
+  }
+
+  const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+  const number = (name, value, label) => el('input', { attrs: { name, type: 'number', min: MIN_SIZE, max: MAX_SIZE, step: 100, value: String(value), 'aria-label': label, inputmode: 'numeric' } });
+  const button = (text, onClick, attrs = {}) => el('button', { class: 'link', attrs: { type: 'button', ...attrs }, text, on: { click: onClick } });
+
+  function renderCreate() {
+    const zones = el('input', { attrs: { name: 'grid-zones', type: 'number', min: 1, max: MAX_BANDS, value: '5' } });
+    const lanes = el('input', { attrs: { name: 'grid-lanes', type: 'number', min: 1, max: MAX_BANDS, value: '3' } });
+    const zoneSize = number('grid-zone-size', 3000, 'Zone depth (m)');
+    const laneSize = number('grid-lane-size', 3000, 'Lane width (m)');
+    const facing = el('select', { attrs: { name: 'grid-facing' } }, ...FACINGS.map(([v, t]) => el('option', { attrs: { value: String(v) }, text: t })));
+    const make = () => change((t) => layout({ ...t, grid: createGrid({ zones: Number(zones.value), lanes: Number(lanes.value), zoneSize: Number(zoneSize.value), laneSize: Number(laneSize.value), facing: Number(facing.value) }, newId) }),
+      'Zone grid made. Click a cell on the canvas (or pick it below) to put units in it.');
+    body.replaceChildren(
+      el('p', { class: 'hint', text: 'Lay the template out as zones front to back (five: ATP 7-100.3’s defensive zones) crossed by lanes. Each can be renamed, resized and split; units go in the cells, arranged on each cell’s own grid. Build it facing the way it will lie on the map: placed at bearing 0, it lands as drawn, centred on the point you pick.' }),
+      el('div', { class: 'position' }, field('Zones (front to back)', zones), field('Lanes', lanes)),
+      el('div', { class: 'position' }, field('Zone depth (m)', zoneSize), field('Lane width (m)', laneSize)),
+      field('Front faces', facing),
+      el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { makeGrid: '' }, text: 'Make zone grid', on: { click: make } })));
+  }
+
+  function bandRows(t, axis) {
+    const grid = t.grid;
+    const row = (band, { part = false, first, last } = {}) => {
+      const name = el('input', { attrs: { name: `${axis}-name`, value: band.name, maxlength: BAND_NAME_MAX, 'aria-label': `${AXIS_WORDS[axis].one} name` }, dataset: { band: band.id } });
+      name.addEventListener('change', () => change((x) => renameBand(x, axis, band.id, name.value.trim()), `Renamed to ${name.value.trim()}.`));
+      const whole = !part && band.parts?.length;
+      const size = number(`${axis}-size`, bandSize(band), `${AXIS_WORDS[axis].one} size (m)`);
+      size.addEventListener('change', () => change((x) => resizeBand(x, axis, band.id, Number(size.value)), `${band.name}: ${distanceText(Number(size.value))}.`));
+      return el('li', { class: `grid-band${part ? ' is-part' : ''}`, dataset: { bandRow: band.id } },
+        el('div', { class: 'row' }, name, size, el('span', { class: 'hint', text: 'm' })),
+        el('div', { class: 'actions' },
+          button('↑', () => change((x) => moveBand(x, axis, band.id, -1)), { 'aria-label': `Move ${band.name} ${axis === 'zones' ? 'forward' : 'left'}`, ...(first ? { disabled: true } : {}) }),
+          button('↓', () => change((x) => moveBand(x, axis, band.id, 1)), { 'aria-label': `Move ${band.name} ${axis === 'zones' ? 'back' : 'right'}`, ...(last ? { disabled: true } : {}) }),
+          part ? null : whole ? button('Join parts', () => change((x) => joinBand(x, axis, band.id), `${band.name} is whole again.`)) : button('Split in 2', () => change((x) => splitBand(x, axis, band.id, 2, newId), `${band.name} split in 2.`)),
+          button(part ? 'Add part' : `Add ${AXIS_WORDS[axis].one}`, () => change((x) => addBand(x, axis, { afterId: band.id }, newId))),
+          button('Remove', () => change((x) => removeBand(x, axis, band.id), `Removed ${band.name}; its units left the grid.`), { class: 'link danger', ...(!part && grid[axis].length === 1 ? { disabled: true } : {}) })),
+        whole ? el('ul', { class: 'grid-parts' }, ...band.parts.map((p, i) => row(p, { part: true, first: i === 0, last: i === band.parts.length - 1 }))) : null);
+    };
+    return el('fieldset', { class: 'group', dataset: { gridAxis: axis } }, el('legend', { text: AXIS_WORDS[axis].title }),
+      el('ul', { class: 'grid-bands' }, ...grid[axis].map((b, i) => row(b, { first: i === 0, last: i === grid[axis].length - 1 }))));
+  }
+
+  function renderCell(t) {
+    const grid = t.grid;
+    const all = cells(grid);
+    const key = all.some((c) => c.key === cellSelection.get()) ? cellSelection.get() : all[0].key;
+    const cell = all.find((c) => c.key === key);
+    const pick = el('select', { attrs: { name: 'grid-cell', 'aria-label': 'Cell' } }, ...all.map((c) => el('option', { attrs: { value: c.key }, text: `${leafName(c.zone)} · ${leafName(c.lane)}` })));
+    pick.value = key;
+    pick.addEventListener('change', () => cellSelection.set(pick.value));
+    const inCell = cellUnits(t, cell.zone.id, cell.lane.id);
+    const shape = arrangementOf(grid, key, inCell.length, cell.width, cell.depth);
+    const set = grid.cells?.[key]; // what was asked for; rows grow to fit more units
+    const auto = el('input', { attrs: { type: 'checkbox', name: 'grid-auto', ...(shape.auto ? { checked: true } : {}) } });
+    const rows = el('input', { attrs: { name: 'grid-rows', type: 'number', min: 1, max: MAX_ARRANGE, value: String(set?.rows ?? shape.rows), 'aria-label': 'Rows in the cell' } });
+    const cols = el('input', { attrs: { name: 'grid-cols', type: 'number', min: 1, max: MAX_ARRANGE, value: String(set?.cols ?? shape.cols), 'aria-label': 'Columns in the cell' } });
+    rows.disabled = cols.disabled = shape.auto;
+    const setShape = () => change((x) => arrange(x, key, auto.checked ? null : { rows: Number(rows.value), cols: Number(cols.value) }));
+    auto.addEventListener('change', setShape); rows.addEventListener('change', setShape); cols.addEventListener('change', setShape);
+
+    const list = el('ol', { class: 'graphic-items', dataset: { cellUnits: '' } }, ...inCell.map((u, i) => el('li', { dataset: { cellUnit: u.id } },
+      el('div', { class: 'list-row' }, el('span', { class: 'unit-label', text: u.label || u.sidc }),
+        el('span', { class: 'actions' },
+          button('↑', () => change((x) => moveInCell(x, u.id, -1)), { 'aria-label': `Earlier: ${u.label}`, ...(i === 0 ? { disabled: true } : {}) }),
+          button('↓', () => change((x) => moveInCell(x, u.id, 1)), { 'aria-label': `Later: ${u.label}`, ...(i === inCell.length - 1 ? { disabled: true } : {}) }),
+          button('Take out', () => change((x) => unassign(x, u.id), `${u.label} is out of the grid: move it freely.`)),
+          button('Remove', () => change((x) => ({ ...x, units: x.units.filter((y) => y.id !== u.id) }), `Removed ${u.label}.`), { class: 'link danger' }))))));
+
+    // Add: from an order of battle (a unit, or with every unit under it), or a template unit not in a cell.
+    const source = el('select', { attrs: { name: 'grid-orbat', 'aria-label': 'Order of battle' } }, ...orbats.map((o) => el('option', { attrs: { value: o.id }, text: o.name })));
+    const unitPick = el('select', { attrs: { name: 'grid-orbat-unit', 'aria-label': 'Unit' } });
+    const fillUnits = () => {
+      const o = orbats.find((x) => x.id === source.value);
+      const depth = new Map();
+      if (o) { const tree = orbatTree(o.units); for (const u of o.units) { let d = 0; let k = u.label.trim().toLowerCase(); while (tree.parent.has(k) && d < 6) { k = tree.parent.get(k); d += 1; } depth.set(u, d); } }
+      unitPick.replaceChildren(...(o?.units ?? []).map((u, i) => el('option', { attrs: { value: String(i) }, text: `${'· '.repeat(depth.get(u) ?? 0)}${u.label || u.sidc}` })));
+    };
+    source.addEventListener('change', fillUnits);
+    fillUnits();
+    const fromOrbat = (withUnder) => {
+      const o = orbats.find((x) => x.id === source.value);
+      const u = o?.units[Number(unitPick.value)];
+      if (!u) return;
+      let picked = [u];
+      if (withUnder) {
+        const tree = orbatTree(o.units);
+        const under = (x) => (tree.children.get(x.label.trim().toLowerCase()) ?? []).flatMap((c) => [c, ...under(c)]);
+        picked = [u, ...under(u)];
+      }
+      const added = picked.map((x, i) => ({ sidc: x.sidc, label: x.label, x: 0, y: 0, facing: 0, hvt: x.hvt === true, weapons: x.weapons ?? [], ...(x.details ? { details: x.details } : {}), cell: { zone: cell.zone.id, lane: cell.lane.id, slot: 10000 + i } }));
+      change((x) => ({ ...x, units: [...x.units, ...added] }), `Added ${picked.length === 1 ? u.label : `${picked.length} units`} to ${leafName(cell.zone)} · ${leafName(cell.lane)}.`);
+    };
+    const loose = t.units.filter((u) => !u.cell);
+    const loosePick = el('select', { attrs: { name: 'grid-loose', 'aria-label': 'Template unit not in a cell' } }, ...loose.map((u) => el('option', { attrs: { value: u.id }, text: u.label || u.sidc })));
+
+    return el('fieldset', { class: 'group', dataset: { gridCell: key } }, el('legend', { text: 'Cell' }),
+      field('Cell (or click one on the canvas)', pick),
+      el('p', { class: 'hint', dataset: { cellShape: '' }, text: `${distanceText(cell.width)} wide × ${distanceText(cell.depth)} deep · ${inCell.length} unit${inCell.length === 1 ? '' : 's'}${inCell.length ? `, laid out ${shape.rows} × ${shape.cols}` : ''}${set && shape.rows > set.rows ? ' (more rows to fit them all)' : ''}` }),
+      el('div', { class: 'position' }, el('label', { class: 'check' }, auto, el('span', { text: 'Arrange to fit' })), field('Rows', rows), field('Columns', cols)),
+      list,
+      orbats.length
+        ? el('div', { class: 'stack' }, el('div', { class: 'position' }, field('From order of battle', source), field('Unit', unitPick)),
+          el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addToCell: '' }, text: 'Add to cell', on: { click: () => fromOrbat(false) } }),
+            el('button', { attrs: { type: 'button' }, text: 'Add with its units', on: { click: () => fromOrbat(true) } })))
+        : el('p', { class: 'hint', text: 'Make an order of battle (map workspace) to add its units here.' }),
+      loose.length ? el('div', { class: 'row new-coa-row' }, loosePick, el('button', { attrs: { type: 'button' }, text: 'Put in cell', on: { click: () => change((x) => assign(x, [loosePick.value], { zone: cell.zone.id, lane: cell.lane.id })) } })) : null);
+  }
+
+  function render() {
+    const model = store.get();
+    const t = model ? store.template() : null;
+    if (!t) { body.replaceChildren(el('p', { class: 'placeholder', text: 'Select or create a threat model to give it a zone grid.' })); if (summary) summary.textContent = ''; return; }
+    if (!t.grid) { renderCreate(); if (summary) summary.textContent = ''; return; }
+    const grid = t.grid;
+    const width = grid.lanes.reduce((n, b) => n + bandSize(b), 0);
+    const depth = grid.zones.reduce((n, b) => n + bandSize(b), 0);
+    const nCells = cells(grid).length;
+    if (summary) summary.textContent = `${leaves(grid.zones).length} × ${leaves(grid.lanes).length}`;
+    const facing = el('select', { attrs: { name: 'grid-facing' } }, ...FACINGS.map(([v, text]) => el('option', { attrs: { value: String(v) }, text })), el('option', { attrs: { value: 'other' }, text: 'Other (degrees)' }));
+    const degrees = el('input', { attrs: { name: 'grid-facing-degrees', type: 'number', min: 0, max: 359, value: String(grid.facing), 'aria-label': 'Front faces (degrees clockwise from up)' } });
+    const known = FACINGS.some(([v]) => v === grid.facing);
+    facing.value = known ? String(grid.facing) : 'other';
+    degrees.hidden = known;
+    facing.addEventListener('change', () => { if (facing.value === 'other') { degrees.hidden = false; degrees.focus(); } else change((x) => setFacing(x, Number(facing.value)), `The front faces ${facing.selectedOptions[0].text.toLowerCase()}.`); });
+    degrees.addEventListener('change', () => change((x) => setFacing(x, Number(degrees.value))));
+    body.replaceChildren(
+      el('p', { class: 'hint', dataset: { gridSize: '' }, text: `${distanceText(width)} wide × ${distanceText(depth)} deep · ${nCells} cells · centred on the reference point.` }),
+      el('div', { class: 'position' }, field('Front faces', facing), degrees),
+      el('div', { class: 'actions' },
+        button('Turn 90°', () => change((x) => setFacing(x, x.grid.facing + 90))),
+        button('Reverse front and rear', () => change((x) => reverse(x), 'Front and rear reversed.'))),
+      bandRows(t, 'zones'), bandRows(t, 'lanes'),
+      renderCell(t),
+      el('div', { class: 'actions' }, button('Remove zone grid', () => { if (root.ownerDocument.defaultView.confirm('Remove the zone grid? Its units stay where they are.')) change((x) => withGrid(x, () => null), 'Zone grid removed; the units stay where they are.'); }, { class: 'link danger' })));
+  }
+
+  async function loadOrbats() {
+    const r = await client.ask('orbat.list');
+    if (destroyed) return;
+    orbats = r.ok ? r.value : [];
+    render();
+  }
+
+  const offs = [
+    store.subscribe(() => render()),
+    cellSelection.subscribe(() => render()),
+    client.subscribe('orbat.*', () => loadOrbats()),
+  ];
+  return { ready: store.ready.then(loadOrbats), destroy() { destroyed = true; offs.forEach((off) => off()); } };
+}

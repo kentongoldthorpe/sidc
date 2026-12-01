@@ -179,7 +179,7 @@ is a COA and goes out as one.
 | `description` | text | ≤ 4000: doctrine and tactics |
 | `createdAt` | ISO time | |
 | `updatedAt` | ISO time | |
-| `formation` | template | `{ units: [template unit], graphics: [template graphic] }` in metres |
+| `formation` | template | `{ units: [template unit], graphics: [template graphic], grid?: zone grid }` in metres |
 | `coas` | list | Threat COAs (below) |
 
 ### Threat COA
@@ -208,6 +208,22 @@ is a COA and goes out as one.
 | `hvt` | boolean | |
 | `details` | object | as for a unit |
 | `end` | `{ x, y }` | in a COA's play: where the unit moves to (D26) |
+| `cell` | `{ zone, lane, slot }` | in a zone grid's cell (D59): leaf zone and lane ids, its order in the cell; `x`, `y` and `facing` then come from the grid |
+
+### Zone grid
+
+A template's zones front to back crossed by lanes (D59, `src/domain/zone-grid.js`), centred on the
+reference point.
+
+| Field | Type | Notes |
+|---|---|---|
+| `facing` | degrees | the way its front faces in the template, clockwise from up (0 front up, 90 right); 180 more reverses it |
+| `zones` | list of bands | front to back, 1 to 12 (default ATP 7-100.3: Deep area, Frontal blocking, Frontier defense, Depth defense, Rear defense) |
+| `lanes` | list of bands | left to right as seen facing the front, 1 to 12 |
+| `cells` | object | optional: `"<zone id>\|<lane id>": { rows, cols }` (1 to 12) a cell's own arrangement; a cell not listed is arranged to fit |
+
+A **band** is `{ id, name (≤ 40), size }` (metres, 10 to 100 000) or `{ id, name, parts: [band] }`
+(at most 8 parts, not split again; its size is theirs together). A cell is a leaf zone × a leaf lane.
 
 ## Unit template
 

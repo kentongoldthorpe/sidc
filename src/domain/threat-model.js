@@ -1,8 +1,8 @@
 // Threat model (Epic 3, IPB step 3): a threat's doctrinal template, drawn to scale without terrain.
 //
 //   ThreatModel { id, revision, name, description, createdAt, updatedAt, formation: Template, coas: [] }
-//   Template    { units: TemplateUnit[], graphics: TemplateGraphic[] }
-//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y } }
+//   Template    { units: TemplateUnit[], graphics: TemplateGraphic[], grid?: ZoneGrid (zone-grid.js, D59) }
+//   TemplateUnit    { id, sidc, label, x, y, facing, systems: systemId[], hvt, end?: { x, y }, cell?: { zone, lane, slot } }
 //   TemplateGraphic { id, kind, side, label, annotation? (lines), color?, points: {x,y}[] | center: {x,y}, radius }
 //
 // Template space is metres: (0, 0) is the reference point and +y is the direction of attack, so a
@@ -17,6 +17,7 @@ import { jsonEqual, LABEL_MAX } from './map-symbol.js';
 import { GRAPHIC_KINDS, SIDES, GRAPHIC_LABEL_MAX, ANNOTATION_MAX, MAX_POINTS, MAX_RADIUS, shapeOf } from './graphic.js';
 import { NAME_MAX } from './coa.js';
 import { parseWeapons, parseDetails, shapeWeapon, MAX_UNIT_WEAPONS } from './weapon.js';
+import { parseGrid, parseCell, layout } from './zone-grid.js';
 
 export const MODEL_DESCRIPTION_MAX = 4000;
 export const TEMPLATE_EXTENT = 200_000; // metres from the reference point
@@ -24,7 +25,7 @@ export const MAX_TEMPLATE_UNITS = 500;
 export const MAX_TEMPLATE_GRAPHICS = 500;
 export const MAX_UNIT_SYSTEMS = MAX_UNIT_WEAPONS;
 
-export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end']);
+export const TEMPLATE_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'x', 'y', 'facing', 'weapons', 'systems', 'hvt', 'details', 'end', 'cell']);
 const GRAPHIC_KEYS = Object.freeze(['id', 'kind', 'side', 'label', 'annotation', 'color', 'points', 'center', 'radius']);
 const MIN_POINTS = Object.freeze({ line: 2, area: 3, point: 1 });
 const MAX_POINTS_OF = Object.freeze({ point: 1 });
@@ -65,9 +66,12 @@ function parsePoint(raw, field) {
  * @returns {{ problems: object[], value?: { units: object[], graphics: object[] } }}
  */
 export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById = null, checkSystems = false, field = 'template' }) {
-  if (!isObject(raw)) return { problems: [{ field, reason: 'must be an object { units, graphics }' }] };
+  if (!isObject(raw)) return { problems: [{ field, reason: 'must be an object { units, graphics, grid? }' }] };
   const problems = [];
-  for (const key of Object.keys(raw)) if (key !== 'units' && key !== 'graphics') problems.push({ field: `${field}.${key}`, reason: 'unknown field' });
+  for (const key of Object.keys(raw)) if (!['units', 'graphics', 'grid'].includes(key)) problems.push({ field: `${field}.${key}`, reason: 'unknown field' });
+  // The zone grid (D59), if any: units may be in its cells.
+  const grid = raw.grid === undefined ? null : parseGrid(raw.grid, `${field}.grid`);
+  if (grid?.problems.length) problems.push(...grid.problems);
   const list = (key, max) => {
     if (!Array.isArray(raw[key]) || raw[key].length > max) { problems.push({ field: `${field}.${key}`, reason: `must be a list of at most ${max}` }); return []; }
     return raw[key];
@@ -106,11 +110,14 @@ export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById 
     if ('hvt' in u && typeof u.hvt !== 'boolean') problems.push({ field: `${at}.hvt`, reason: 'must be true or false' });
     const end = u.end === undefined ? null : parsePoint(u.end, `${at}.end`);
     if (end?.problems) problems.push(...end.problems);
+    const cell = u.cell === undefined ? null : parseCell(u.cell, grid?.value ?? null, `${at}.cell`);
+    if (cell?.problems.length) problems.push(...cell.problems);
     if (problems.length > before) return null;
     return {
       id, sidc: sidc.value, label: (u.label ?? '').trim(), x: u.x, y: u.y, facing, weapons: [...weapons.value, ...fromSystems].slice(0, MAX_UNIT_WEAPONS), hvt: u.hvt ?? false,
       ...(Object.keys(details.value).length ? { details: details.value } : {}),
       ...(end ? { end: end.value } : {}),
+      ...(cell ? { cell: cell.value } : {}),
     };
   });
 
@@ -153,7 +160,9 @@ export function parseTemplate(raw, { newId, knownSidc = () => true, systemsById 
     return { id, kind: g.kind, side, label: (g.label ?? '').trim(), ...(annotation ? { annotation } : {}), ...(g.color ? { color: g.color.toLowerCase() } : {}), ...geometry };
   });
 
-  return problems.length ? { problems } : { problems: [], value: { units, graphics } };
+  if (problems.length) return { problems };
+  // Units in cells are where the grid puts them.
+  return { problems: [], value: grid ? layout({ units, graphics, grid: grid.value }) : { units, graphics } };
 }
 
 const touch = (model, changes, now) => deepFreeze({ ...model, ...changes, revision: model.revision + 1, updatedAt: now });

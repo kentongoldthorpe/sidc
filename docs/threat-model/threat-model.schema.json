@@ -79,6 +79,10 @@
               "kind"
             ]
           }
+        },
+        "grid": {
+          "$ref": "#/$defs/grid",
+          "description": "The zone grid (D59): zones front to back crossed by lanes, centred on the reference point."
         }
       }
     },
@@ -137,6 +141,30 @@
             },
             "y": {
               "type": "number"
+            }
+          }
+        },
+        "cell": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "zone",
+            "lane"
+          ],
+          "description": "In a cell of the zone grid (D59): x, y and facing then come from the grid.",
+          "properties": {
+            "zone": {
+              "type": "string",
+              "description": "a leaf zone's id"
+            },
+            "lane": {
+              "type": "string",
+              "description": "a leaf lane's id"
+            },
+            "slot": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "its order in the cell"
             }
           }
         }
@@ -202,6 +230,117 @@
         },
         "template": {
           "$ref": "#/$defs/template"
+        }
+      }
+    },
+    "band": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[^|]{1,64}$"
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "size": {
+          "type": "number",
+          "minimum": 10,
+          "maximum": 100000,
+          "description": "metres; with parts, theirs together"
+        },
+        "parts": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "size"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[^|]{1,64}$"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "size": {
+                "type": "number",
+                "minimum": 10,
+                "maximum": 100000
+              }
+            }
+          }
+        }
+      }
+    },
+    "grid": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "facing",
+        "zones",
+        "lanes"
+      ],
+      "properties": {
+        "facing": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "description": "the way the front faces, degrees clockwise from up (the template's +y)"
+        },
+        "zones": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/band"
+          },
+          "description": "front to back"
+        },
+        "lanes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/band"
+          },
+          "description": "left to right, facing the front"
+        },
+        "cells": {
+          "type": "object",
+          "description": "\"<zone id>|<lane id>\": a cell's arrangement",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "rows",
+              "cols"
+            ],
+            "properties": {
+              "rows": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              },
+              "cols": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 12
+              }
+            }
+          }
         }
       }
     }
