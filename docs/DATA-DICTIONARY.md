@@ -22,7 +22,9 @@ accepts, so this page cannot drift from the app.
   periods `0000-1200` / `1200-2400`, light times `HHMM`; slides and headers also give the DTG
   (`242105ZNOV26`).
 - **Symbol codes** (`sidc`) are MIL-STD-2525D/E or APP-6D/E (20 or 30 digits) or 2525C (15
-  characters).
+  characters). After a 20- or 30-digit code, the app's extension may follow (D54): `+M1:` or `+M2:` and a land unit icon code (a custom modifier, drawn small), `+C:` and an icon code (combined at full size, at most twice), `+T:` and up to 4 characters (text in the icon), e.g. `10061000151303000000+C:120400+C:130100`.
+  Exports for other systems (CoT, NVG, GeoJSON, KML) carry the standard code; GeoJSON and KML add
+  `sidc_app` with the extension.
 - **Ids** are text, unique within their collection; `revision` counts saved changes (optimistic
   concurrency).
 - **Every exported file carries a header** (below) with the classification marking.

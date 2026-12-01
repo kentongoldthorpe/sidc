@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Custom modifiers and combined icons** (D54): for symbols the standard has no code for, any unit icon can be a custom modifier 1 or 2 (drawn small), up to two icons can be combined at full size (artillery with anti-tank and air defence), and up to 4 letters drawn in the icon (SS, OS). Written into the symbol code (`…+C:120400+C:130100`), so they travel with it into the workbook and orders of battle; other systems get the standard code.
 - **Symbol picker** (D53): every part of a symbol code from lists, in the unit, unit template, threat model and order-of-battle editors: identity, symbol set, echelon or mobility, HQ / task force / dummy, the entity (with a search), **modifiers 1 and 2** by category, standard, context and status. The lists come from the MIL-STD-2525D tables. A code can still be typed or pasted.
 - **Layers, orders of battle, points** (Epic 8, D52): layers of the project's own graphics (an event template, obstacles) drawn under every COA; checkpoints, decision points, key terrain, NAIs and TAIs; orders of battle placed on COAs with a "placed" check. The workbook's sheets are named by convention (`ORBAT_21_APC`, `COA_1_units`, `EVENT_TEMP_polygon`…): copy ORBAT rows into a COA's sheet and fill in the grids; add a sheet to add a COA, layer or ORBAT.
 - The area of operations takes points pasted as people copy them (one line with `;`, N/S/E/W, degrees-minutes-seconds, GeoJSON or WKT from a GIS), as typed lines and areas do; the workbook has an `AO` tab.

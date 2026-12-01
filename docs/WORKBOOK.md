@@ -77,6 +77,15 @@ them, and you can add them.
 Threat models, unit templates, critical values and slide settings travel in `_data`: edit them in the
 app. Every sheet is printed with the marking at the top and bottom of each page.
 
+### Symbols the standard has no code for
+
+A `sidc` cell may carry the app's extension after the 20 digits (D54): `+M1:` or `+M2:` and a land
+unit icon code (a custom modifier 1 or 2, drawn small), `+C:` and an icon code (drawn full size with
+the unit's own, at most twice), `+T:` and up to 4 letters (text in the icon). For example
+`10061000151303000000+C:120400+C:130100` is artillery combined with anti-tank and air defence, and
+`10061000151100000000+T:SS` a frame with SS in it. The symbol picker writes these; you can type
+them. Other systems (TAK, NVG, GeoJSON) get the code without the extension.
+
 ### Orders of battle into COAs
 
 The first eight columns of an `ORBAT_…` sheet are the first eight of every `…_units` sheet. So: build

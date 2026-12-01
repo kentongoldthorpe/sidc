@@ -67,7 +67,7 @@ accepts, so this page, the schema and the app cannot drift apart.
 
 | Field | Required | Type | Rules |
 |---|---|---|---|
-| `sidc` | yes, or `template` | string | 20 or 30 digits (MIL-STD-2525D/E, APP-6D/E) **or** 15 characters `A–Z 0–9 - *` (2525C). Case does not matter (it is upper-cased). It must be a symbol the renderer recognises |
+| `sidc` | yes, or `template` | string | 20 or 30 digits (MIL-STD-2525D/E, APP-6D/E) **or** 15 characters `A–Z 0–9 - *` (2525C). Case does not matter (it is upper-cased). It must be a symbol the renderer recognises. After a 20- or 30-digit code it may carry the app's extension for symbols the standard has no code for (D54): `+M1:` or `+M2:` and a land unit icon code (a custom modifier, drawn small), `+C:` and an icon code (combined at full size, at most twice), `+T:` and up to 4 characters (text in the icon), e.g. `10061000151303000000+C:120400+C:130100`. Other systems are sent the code without it |
 | `template` | instead of (or as well as) `sidc` | string | The name of one of the project's unit templates (case ignored). The unit takes the template's symbol, label, facing, HVT tag, weapons and details for every field it does not give itself (`docs/WORKSHEETS.md`) |
 | `lat` | yes, or `mgrs` | number | Latitude, decimal degrees WGS84, −90 to 90 |
 | `lng` | yes, or `mgrs` | number | Longitude, decimal degrees WGS84. Any value; it is wrapped into −180 to <180 |

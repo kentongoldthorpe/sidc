@@ -74,6 +74,28 @@ describe('symbol editor', () => {
     assert.equal(field(root, 'unit-symbol-amplifier').closest('label').firstChild.textContent, 'Mobility');
   });
 
+  it('offers any unit icon as a custom modifier 1 or 2, combined icons and text, written as the extension (D54)', async () => {
+    const { root } = await mountEditor();
+    button(root, 'Add unit').click();
+    choose(field(root, 'unit-symbol-identity'), '6');
+    choose(field(root, 'unit-symbol-entity'), '130300');
+    assert.ok([...field(root, 'unit-symbol-modifier1').querySelectorAll('optgroup')].some((g) => /^Custom/.test(g.label)));
+    choose(field(root, 'unit-symbol-modifier1'), 'x120400');
+    choose(field(root, 'unit-symbol-modifier2'), 'x130100');
+    assert.equal(field(root, 'sidc').value, '10061000001303000000+M1:120400+M2:130100');
+    assert.match(root.querySelector('[data-picker-custom]').textContent, /Not in the standard: modifier 1 Antitank\/Antiarmor, modifier 2 Air Defense/);
+    choose(field(root, 'unit-symbol-modifier1'), '00');
+    choose(field(root, 'unit-symbol-modifier2'), '00');
+    choose(field(root, 'unit-symbol-combine1'), '120400');
+    choose(field(root, 'unit-symbol-combine2'), '130100');
+    assert.equal(field(root, 'sidc').value, '10061000001303000000+C:120400+C:130100');
+    type(field(root, 'unit-symbol-text'), 'fs');
+    assert.equal(field(root, 'sidc').value, '10061000001303000000+C:120400+C:130100+T:FS');
+    await waitFor(() => /valid/i.test(root.querySelector('[data-preview-status]').textContent) && root.querySelector('[data-preview] svg'));
+    type(field(root, 'sidc'), '10031000151211000000+M2:121100');
+    assert.deepEqual([field(root, 'unit-symbol-identity').value, field(root, 'unit-symbol-modifier2').value, field(root, 'unit-symbol-combine1').value], ['3', 'x121100', '']);
+  });
+
   it('reflects a typed SIDC in the picker, and leaves a code it cannot express alone', async () => {
     const { root } = await mountEditor();
     button(root, 'Add unit').click();

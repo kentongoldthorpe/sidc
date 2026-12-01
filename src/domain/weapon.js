@@ -2,6 +2,7 @@
 // arc (degrees; 360 = all round) }. A value, not a reference: it is copied into each unit, so a COA
 // or template keeps its ranges wherever it goes. The arc points along the unit's facing.
 // Also the rules for a unit's other extras: hvt, facing and details.
+import { standardSidc } from './sidc.js';
 import { isObject } from '../shared/values.js';
 
 export const WEAPON_ROLES = Object.freeze(['direct', 'indirect', 'airDefence', 'sensor', 'other']);
@@ -146,7 +147,7 @@ export const WEAPON_ROLE_COLORS = Object.freeze({ airDefence: '#7b3fa0', direct:
 
 /** The side a unit is on, from its SIDC's standard identity (2525D/E digit 4, or 2525C letter 2). */
 export function sideOfSidc(sidc) {
-  const s = String(sidc ?? '');
+  const s = standardSidc(sidc);
   if (/^\d{20}(\d{10})?$/.test(s)) return { 2: 'friendly', 3: 'friendly', 5: 'hostile', 6: 'hostile', 4: 'neutral' }[s[3]] ?? 'unknown';
   return { F: 'friendly', A: 'friendly', D: 'friendly', M: 'friendly', H: 'hostile', S: 'hostile', J: 'hostile', K: 'hostile', N: 'neutral', L: 'neutral' }[s[1]?.toUpperCase()] ?? 'unknown';
 }

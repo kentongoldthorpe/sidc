@@ -10,6 +10,7 @@
 //
 // Every feature also has simplestyle-spec properties (stroke, stroke-width, fill, fill-opacity,
 // marker-color), which many viewers draw directly and the KML writer turns into styles.
+import { standardSidc, hasExtras } from '../../domain/sidc.js';
 import { mgrsOf } from '../../domain/mgrs.js';
 import { graphicColor, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo } from '../../domain/geodesy.js';
@@ -30,7 +31,8 @@ export const equipmentText = (list) => list.map((e) => `${e.name} x${e.count}`).
 
 /** A unit's flat fields (everything but geometry and style). */
 export function unitProperties(u) {
-  const props = { sidc: u.sidc, label: u.label, ...Object.fromEntries(Object.entries(u.modifiers ?? {}).filter(([, v]) => v !== '' && v !== undefined)) };
+  // Other systems get the standard code; the app's own (with custom modifiers, D54) is kept beside it.
+  const props = { sidc: standardSidc(u.sidc), ...(hasExtras(u.sidc) ? { sidc_app: u.sidc } : {}), label: u.label, ...Object.fromEntries(Object.entries(u.modifiers ?? {}).filter(([, v]) => v !== '' && v !== undefined)) };
   if (u.facing !== undefined) props.facing = u.facing;
   props.hvt = u.hvt === true;
   if (u.details?.strength) props.strength = u.details.strength;
@@ -73,7 +75,7 @@ function weaponFeatures(coaName, u) {
       type: 'Feature', id: g.id,
       geometry: { type: 'Polygon', coordinates: [closedRing(outline)] },
       properties: {
-        coa: coaName, layer: 'weapon', unit_id: u.id, unit_label: u.label, unit_sidc: u.sidc, weapon_name: w.name, role: w.role,
+        coa: coaName, layer: 'weapon', unit_id: u.id, unit_label: u.label, unit_sidc: standardSidc(u.sidc), weapon_name: w.name, role: w.role,
         max_m: w.maxRange, ...(w.minRange ? { min_m: w.minRange } : {}), arc_deg: w.arc, bearing_deg: g.kind === 'sector' ? g.bearing : 0, hvt: u.hvt === true,
         stroke: g.color, 'stroke-width': 1.5, 'stroke-opacity': 0.9, fill: g.color, 'fill-opacity': 0.08,
       },

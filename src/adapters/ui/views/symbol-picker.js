@@ -4,11 +4,14 @@
 // sector 1 and 2 modifiers by category. It is bound to a SIDC text field: choosing in a list writes
 // the code (and fires the field's input and change events, so its preview follows); typing a code
 // sets the lists. A code the tables do not have is kept and shown as "other".
+// Beyond the standard (D54): any land unit icon as a custom modifier 1 or 2 (drawn small), up to two
+// icons combined at full size, and text in the icon; written as the app's extension (+M1:…, domain/sidc.js).
 //
 //   SIDC digits: 1-2 version, 3 context, 4 standard identity, 5-6 symbol set, 7 status,
 //   8 HQ/TF/dummy, 9-10 echelon/mobility, 11-16 entity, 17-18 modifier 1, 19-20 modifier 2.
 import { el } from './dom.js';
 import { SYMBOL_SETS } from '../symbology-2525d.js';
+import { standardSidc, sidcExtras, joinSidcExtras } from '../../../domain/sidc.js';
 
 export const VERSIONS = Object.freeze([['10', '2525D / APP-6D'], ['13', '2525E']]);
 export const CONTEXTS = Object.freeze([['0', 'Reality'], ['1', 'Exercise'], ['2', 'Simulation']]);
@@ -25,14 +28,18 @@ const AMPLIFIER_LABEL = Object.freeze({ 10: 'Echelon', 11: 'Echelon', 15: 'Mobil
 export const DEFAULT_SIDC = '10031000001211000000';
 const SET_BY_CODE = new Map(SYMBOL_SETS.map((s) => [s.code, s]));
 
-/** The parts of a 20-digit SIDC, or null. */
+const NO_EXTRAS = Object.freeze({ modifier1: '', modifier2: '', combine: [], text: '' });
+
+/** The parts of a 20-digit SIDC (with the app's extension, if any, as `extras`), or null. */
 export function splitSidc(sidc) {
-  const m = /^(\d\d)(\d)(\d)(\d\d)(\d)(\d)(\d\d)(\d{6})(\d\d)(\d\d)$/.exec(String(sidc ?? '').trim());
-  if (!m) return null;
+  const text = String(sidc ?? '').trim().toUpperCase();
+  const m = /^(\d\d)(\d)(\d)(\d\d)(\d)(\d)(\d\d)(\d{6})(\d\d)(\d\d)$/.exec(standardSidc(text));
+  const extras = sidcExtras(text);
+  if (!m || !extras) return null;
   const [, version, context, identity, set, status, hq, amplifier, entity, modifier1, modifier2] = m;
-  return { version, context, identity, set, status, hq, amplifier, entity, modifier1, modifier2 };
+  return { version, context, identity, set, status, hq, amplifier, entity, modifier1, modifier2, extras };
 }
-export const joinSidc = (p) => `${p.version}${p.context}${p.identity}${p.set}${p.status}${p.hq}${p.amplifier}${p.entity}${p.modifier1}${p.modifier2}`;
+export const joinSidc = (p) => joinSidcExtras(`${p.version}${p.context}${p.identity}${p.set}${p.status}${p.hq}${p.amplifier}${p.entity}${p.modifier1}${p.modifier2}`, p.extras ?? NO_EXTRAS);
 
 /** The names a SIDC's codes have in the tables (for lists and hints), e.g. { entity: 'Infantry', modifier1: 'Attack' }. */
 export function describeSidc(sidc) {
@@ -40,8 +47,18 @@ export function describeSidc(sidc) {
   const set = p && SET_BY_CODE.get(p.set);
   if (!set) return null;
   const name = (list, code) => list.find((x) => x[0] === code)?.[1] ?? null;
-  return { set: set.name, entity: name(set.entities, p.entity), modifier1: p.modifier1 === '00' ? null : name(set.modifier1, p.modifier1), modifier2: p.modifier2 === '00' ? null : name(set.modifier2, p.modifier2) };
+  const land = (code) => name(LAND.entities, code);
+  const x = p.extras;
+  return {
+    set: set.name, entity: name(set.entities, p.entity),
+    modifier1: x.modifier1 ? land(x.modifier1) : p.modifier1 === '00' ? null : name(set.modifier1, p.modifier1),
+    modifier2: x.modifier2 ? land(x.modifier2) : p.modifier2 === '00' ? null : name(set.modifier2, p.modifier2),
+    combine: x.combine.map(land), text: x.text || null,
+  };
 }
+
+const LAND = SET_BY_CODE.get('10');
+const CUSTOM = 'x'; // a custom modifier's option value: x + a land unit icon code
 
 /**
  * Lists for a SIDC field. @param {{ input: HTMLInputElement, name?: string }} options
@@ -77,6 +94,9 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
   const entity = select('entity', 'Entity');
   const modifier1 = select('modifier1', 'Modifier 1');
   const modifier2 = select('modifier2', 'Modifier 2');
+  const combine = [select('combine1', 'Combine with'), select('combine2', 'and with')];
+  const text = el('input', { attrs: { name: `${name}-text`, autocomplete: 'off', maxlength: 4, spellcheck: 'false', placeholder: 'e.g. SS', 'aria-label': 'Text in the icon' } });
+  const custom = el('p', { class: 'hint', dataset: { pickerCustom: '' } });
   const note = el('p', { class: 'hint', dataset: { pickerNote: '' } });
   fill(version.control, VERSIONS); fill(context.control, CONTEXTS); fill(identity.control, IDENTITIES);
   fill(set.control, SYMBOL_SETS.map((s) => [s.code, s.name])); fill(status.control, STATUSES); fill(hq.control, HQ_TF_DUMMY);
@@ -86,11 +106,25 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
     el('div', { class: 'position' }, amplifier.row, hq.row),
     el('label', { class: 'field' }, el('span', { text: 'Find an entity' }), search),
     entity.row, modifier1.row, modifier2.row,
+    el('details', { class: 'more', dataset: { pickerCombine: '' } }, el('summary', { text: 'Combine icons, add text (not in the standard)' }),
+      el('p', { class: 'hint', text: 'For a symbol the standard has no code for: draw other land unit icons at full size with this one (artillery with anti-tank and air defence), or letters in the icon. Custom modifiers 1 and 2 are in their lists above.' }),
+      combine[0].row, combine[1].row, el('label', { class: 'field' }, el('span', { text: 'Text in the icon (up to 4)' }), text)),
     el('details', { class: 'more' }, el('summary', { text: 'Standard, context, status' }),
       el('div', { class: 'position' }, version.row, context.row), status.row),
-    note);
+    custom, note);
 
   let parts = splitSidc(input.value) ?? splitSidc(DEFAULT_SIDC);
+  // Land unit icons, as options: for custom modifiers (value x…) and combined icons.
+  const landGroups = () => [...LAND.entities.filter((e) => e[0] !== '000000').reduce((m, e) => m.set(e[3], [...(m.get(e[3]) ?? []), e]), new Map())];
+  const landOptions = (prefix, label) => landGroups().map(([g, list]) => el('optgroup', { attrs: { label: `${label}${g}` } },
+    ...list.map((e) => el('option', { attrs: { value: `${prefix}${e[0]}` }, text: `${'· '.repeat(e[2])}${e[1]}` }))));
+  const withCustom = (control, slot) => { // the standard list, then any land unit icon as a custom modifier
+    control.append(...landOptions(CUSTOM, 'Custom (any unit icon, small) · '));
+    const code = parts.extras[slot];
+    if (code && !LAND.entities.some((e) => e[0] === code)) control.append(el('option', { attrs: { value: `${CUSTOM}${code}` }, text: `Custom icon ${code} (not in the 2525D tables)` }));
+    control.value = code ? `${CUSTOM}${code}` : parts[slot];
+  };
+  for (const [i, c] of combine.entries()) c.control.replaceChildren(el('option', { attrs: { value: '' }, text: 'Nothing' }), ...landOptions('', ''));
   function lists() {
     const s = SET_BY_CODE.get(parts.set);
     const amps = AMPLIFIERS[parts.set];
@@ -103,8 +137,18 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
     grouped(entity.control, entities, ['000000', q ? `${entities.length} found (or unspecified)` : 'Unspecified'], parts.entity, (e) => e[3], (e) => `${'· '.repeat(e[2])}${e[1]}`);
     grouped(modifier1.control, s?.modifier1 ?? [], ['00', 'None'], parts.modifier1, (m) => m[2], (m) => m[1]);
     grouped(modifier2.control, s?.modifier2 ?? [], ['00', 'None'], parts.modifier2, (m) => m[2], (m) => m[1]);
-    modifier1.row.hidden = !(s?.modifier1.length) && parts.modifier1 === '00';
-    modifier2.row.hidden = !(s?.modifier2.length) && parts.modifier2 === '00';
+    withCustom(modifier1.control, 'modifier1');
+    withCustom(modifier2.control, 'modifier2');
+    for (const [i, c] of combine.entries()) {
+      const code = parts.extras.combine[i] ?? '';
+      if (code && ![...c.control.options].some((o) => o.value === code)) c.control.append(el('option', { attrs: { value: code }, text: `Icon ${code} (not in the 2525D tables)` }));
+      c.control.value = code;
+    }
+    if (document.activeElement !== text) text.value = parts.extras.text;
+    const d = describeSidc(joinSidc(parts));
+    const extra = [d?.modifier1 && parts.extras.modifier1 ? `modifier 1 ${d.modifier1}` : '', d?.modifier2 && parts.extras.modifier2 ? `modifier 2 ${d.modifier2}` : '',
+      ...(d?.combine ?? []).map((n, i) => `${n ?? parts.extras.combine[i]} combined`), parts.extras.text ? `text ${parts.extras.text}` : ''].filter(Boolean);
+    custom.textContent = extra.length ? `Not in the standard: ${extra.join(', ')}. The app draws them; other systems (TAK, NVG, GeoJSON) get the code without them.` : '';
     for (const [c, v] of [[version, parts.version], [context, parts.context], [identity, parts.identity], [set, parts.set], [status, parts.status], [hq, parts.hq]]) {
       if (![...c.control.options].some((o) => o.value === v)) c.control.append(el('option', { attrs: { value: v }, text: `Other code ${v}` }));
       c.control.value = v;
@@ -117,8 +161,23 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
   }
   const on = (c, key, after = () => {}) => c.control.addEventListener('change', () => { parts = { ...parts, [key]: c.control.value }; after(); lists(); write(); });
   on(version, 'version'); on(context, 'context'); on(identity, 'identity'); on(status, 'status'); on(hq, 'hq'); on(amplifier, 'amplifier');
-  on(entity, 'entity'); on(modifier1, 'modifier1'); on(modifier2, 'modifier2');
-  on(set, 'set', () => { // another set: its own entities, modifiers and amplifier
+  on(entity, 'entity');
+  for (const [c, slot] of [[modifier1, 'modifier1'], [modifier2, 'modifier2']]) { // a standard modifier, or a custom one (x…)
+    c.control.addEventListener('change', () => {
+      const v = c.control.value;
+      const isCustom = v.startsWith(CUSTOM);
+      parts = { ...parts, [slot]: isCustom ? '00' : v, extras: { ...parts.extras, [slot]: isCustom ? v.slice(CUSTOM.length) : '' } };
+      lists(); write();
+    });
+  }
+  const setCombine = () => { parts = { ...parts, extras: { ...parts.extras, combine: combine.map((c) => c.control.value).filter(Boolean) } }; lists(); write(); };
+  combine.forEach((c) => c.control.addEventListener('change', setCombine));
+  text.addEventListener('input', () => {
+    const t = text.value.toUpperCase().replace(/[^A-Z0-9&/.-]/g, '').slice(0, 4);
+    parts = { ...parts, extras: { ...parts.extras, text: t } };
+    lists(); write();
+  });
+  on(set, 'set', () => { // another set: its own entities, modifiers and amplifier (custom ones stay: any set takes them)
     const s = SET_BY_CODE.get(parts.set);
     if (!s?.entities.some((e) => e[0] === parts.entity)) parts.entity = '000000';
     if (!s?.modifier1.some((m) => m[0] === parts.modifier1)) parts.modifier1 = '00';

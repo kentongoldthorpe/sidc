@@ -44,7 +44,7 @@ export function writeKml(features, { header, title = 'COAs', iconFor = null }) {
   const styles = new Map(); // key → id
   const styleId = (p) => {
     const key = p.layer === 'unit'
-      ? `u|${p['marker-color']}|${iconFor?.(p.sidc) ?? ''}`
+      ? `u|${p['marker-color']}|${iconFor?.(p.sidc_app ?? p.sidc) ?? ''}`
       : `s|${p.stroke}|${p['stroke-width']}|${p['stroke-opacity'] ?? 1}|${p.fill ?? ''}|${p['fill-opacity'] ?? 0}`;
     if (!styles.has(key)) styles.set(key, { id: `s${styles.size + 1}`, p });
     return styles.get(key).id;
@@ -68,7 +68,7 @@ export function writeKml(features, { header, title = 'COAs', iconFor = null }) {
   }</Folder>`).join('');
   const styleXml = [...styles.values()].map(({ id, p }) => {
     if (p.layer === 'unit') {
-      const href = iconFor?.(p.sidc);
+      const href = iconFor?.(p.sidc_app ?? p.sidc); // the icon as the app draws it (custom modifiers too)
       return `<Style id="${id}"><IconStyle>${href ? '' : `<color>${kmlColor(p['marker-color'])}</color>`}<scale>${href ? 1.2 : 1}</scale>`
         + `<Icon><href>${xml(href ?? 'http://maps.google.com/mapfiles/kml/paddle/wht-blank.png')}</href></Icon></IconStyle><LabelStyle><scale>0.9</scale></LabelStyle></Style>`;
     }

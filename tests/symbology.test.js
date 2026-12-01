@@ -34,8 +34,12 @@ describe('symbology tables', () => {
 describe('SIDC parts', () => {
   it('splits and joins the 20 digits', () => {
     const p = splitSidc('10061002161211000102');
-    assert.deepEqual(p, { version: '10', context: '0', identity: '6', set: '10', status: '0', hq: '2', amplifier: '16', entity: '121100', modifier1: '01', modifier2: '02' });
+    assert.deepEqual(p, { version: '10', context: '0', identity: '6', set: '10', status: '0', hq: '2', amplifier: '16', entity: '121100', modifier1: '01', modifier2: '02', extras: { modifier1: '', modifier2: '', combine: [], text: '' } });
     assert.equal(joinSidc(p), '10061002161211000102');
+    const x = splitSidc('10061000151303000000+c:120400+T:fs');
+    assert.deepEqual(x.extras, { modifier1: '', modifier2: '', combine: ['120400'], text: 'FS' });
+    assert.equal(joinSidc(x), '10061000151303000000+C:120400+T:FS');
+    assert.equal(splitSidc('10061000151303000000+Q:1'), null);
     assert.equal(splitSidc('1006'), null);
   });
   it('names a code from the tables', () => {

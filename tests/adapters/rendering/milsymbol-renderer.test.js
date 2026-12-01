@@ -43,3 +43,35 @@ describe('MilsymbolRenderer specifics', () => {
     assert.throws(() => new MilsymbolRenderer(undefined), TypeError);
   });
 });
+
+describe('MilsymbolRenderer: the app extension (D54)', () => {
+  const FA = '10061000151303000000';
+  it('draws custom modifiers, combined icons and text, each differently from the plain code', () => {
+    const r = make();
+    const plain = r.render(FA, {}).svg;
+    const drawn = [`${FA}+M1:120400`, `${FA}+M2:130100`, `${FA}+C:120400+C:130100`, '10061000151100000000+T:SS', `${FA}+M1:120400+M2:130100`].map((s) => {
+      const out = r.render(s, {});
+      assert.equal(out.valid, true, s);
+      assert.notEqual(out.svg, plain, s);
+      return out.svg;
+    });
+    assert.equal(new Set(drawn).size, drawn.length, 'each one is its own drawing');
+    assert.match(r.render('10061000151100000000+T:SS', {}).svg, />SS</);
+  });
+  it('draws the same extension the same way every time, for any symbol set and identity', () => {
+    const r = make();
+    assert.equal(r.render(`${FA}+C:120400`, {}).svg, r.render(`${FA}+C:120400`, {}).svg);
+    for (const s of ['10031000151303000000+M1:120400', '10061500001101000000+C:130100', '10011000151211000000+T:OS']) assert.equal(r.render(s, {}).valid, true, s);
+  });
+  it('says which extra is not a land unit icon, and judges the rest by the standard code', () => {
+    const bad = make().render(`${FA}+M1:999999+C:888888`, {});
+    assert.equal(bad.valid, false);
+    assert.deepEqual(bad.warnings, ['Custom modifier 1 999999 is not a land unit icon', 'Combined icon 888888 is not a land unit icon']);
+    assert.equal(make().render('10039900000000000000+C:120400', {}).valid, false);
+  });
+  it('keeps the text modifiers and the anchor with an extension', () => {
+    const r = make().render(`${FA}+C:120400`, { label: 'A/1', modifiers: { higherFormation: '2-21' } });
+    assert.match(r.svg, /A\/1/);
+    assert.match(r.svg, /2-21/);
+  });
+});

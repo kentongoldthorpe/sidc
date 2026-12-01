@@ -473,7 +473,7 @@ when it had one. `correlationId` and `causationId` point at the command that cau
 | | `get(collection, id)` | `Promise<Result<Doc>>` | `NOT_FOUND {collection, id}` | |
 | | `save(collection, doc, {expectedRevision})` | `Promise<Result<void>>`. `expectedRevision: 0` creates. | `CONFLICT {collection, id, expectedRevision, actualRevision}`, `NOT_FOUND`, `STORAGE_*` | |
 | | `remove(collection, id, {expectedRevision})` | `Promise<Result<void>>` | `NOT_FOUND`, `CONFLICT` | |
-| `SymbolRenderer` ✅ | `render(sidc, {label?, modifiers?, size?})` | `{ svg, valid, warnings[], anchor, width, height }`, plain JSON. Synchronous, and never throws. | — (invalid is reported with `valid: false`) | `MilsymbolRenderer` ✅ (an unknown symbol set counts as invalid), `StubRenderer` ✅ (tests) |
+| `SymbolRenderer` ✅ | `render(sidc, {label?, modifiers?, size?})` | `{ svg, valid, warnings[], anchor, width, height }`, plain JSON. Synchronous, and never throws. | — (invalid is reported with `valid: false`) | `MilsymbolRenderer` ✅ (an unknown symbol set counts as invalid; the app's SIDC extension, D54, is checked as its standard code and drawn by `custom-icons.js`), `StubRenderer` ✅ (tests) |
 | `FileGateway` ⏳ | `saveJson(filename, data)` | `Promise<Result<void>>` | `UNEXPECTED` | `BrowserFileGateway` ⏳ |
 
 Each driven port has a **contract suite** in `tests/contracts/`. Every adapter for the port, test
