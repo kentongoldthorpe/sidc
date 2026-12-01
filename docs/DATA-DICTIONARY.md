@@ -399,3 +399,16 @@ The table that goes with the event template (D69). One per project. Carried in: 
 | `coa` | text ≤ 120 | the threat COA(s) it points to, `;` between |
 | `dp` | text ≤ 40 | a decision point, as labelled on the map |
 | `notes` | text ≤ 300 | |
+
+## Threat COA phase
+
+A threat COA by phase (D70): `ThreatCoa.phases`, a list. A COA with phases is the formation with
+these changes; one without is its own drawn play (`template`). Carried in: the project file, the
+threat model file, the workbook's `Phases` sheet.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | text | the phase's id (a situation template names it in `source.phase`) |
+| `name` | text ≤ 60 | required; differs from the COA's other phases |
+| `time` | text | from H-hour: `H`, `H+4`, `H-6` |
+| `units` | list | the changes in this phase, each `{ unit, cell? \| x?, y?, task?, purpose?, out? }`: `unit` a formation unit's id; `cell: { zone, lane }` where it goes (leaf ids), or `x`, `y` in metres; `task` and `purpose` there; `out: true` when it is no longer there |

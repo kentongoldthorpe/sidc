@@ -2061,18 +2061,19 @@ function parseLink(raw, at = 'link') {
   return { problems: [], value: { key: raw.key, ...(raw.moved ? { moved: true } : {}) } };
 }
 const unlinked = ({ link, ...item }) => item;
-const SOURCE_KEYS = Object.freeze(['threatModelId', 'play', 'anchor', 'bearing', 'positions', 'modelRevision', 'excluded']);
+const SOURCE_KEYS = Object.freeze(['threatModelId', 'play', 'phase', 'anchor', 'bearing', 'positions', 'modelRevision', 'excluded']);
 const POSITION_OPTIONS = Object.freeze(['start', 'end', 'endWithMoves']);
 /** A placed COA's source { threatModelId, play, anchor, bearing, positions, modelRevision?, excluded? }, copied, or null if not valid. */
 function readSource(s) {
   const valid = isObject(s) && typeof s.threatModelId === 'string' && typeof s.play === 'string' && isObject(s.anchor)
     && Number.isFinite(s.anchor.lat) && Number.isFinite(s.anchor.lng) && Number.isFinite(s.bearing) && POSITION_OPTIONS.includes(s.positions)
     && (s.modelRevision === undefined || Number.isInteger(s.modelRevision))
+    && (s.phase === undefined || (typeof s.phase === 'string' && s.phase !== ''))
     && (s.excluded === undefined || (Array.isArray(s.excluded) && s.excluded.every((k) => typeof k === 'string')))
     && Object.keys(s).every((k) => SOURCE_KEYS.includes(k));
   if (!valid) return null;
   return {
-    threatModelId: s.threatModelId, play: s.play, anchor: { lat: s.anchor.lat, lng: s.anchor.lng }, bearing: s.bearing, positions: s.positions,
+    threatModelId: s.threatModelId, play: s.play, ...(s.phase ? { phase: s.phase } : {}), anchor: { lat: s.anchor.lat, lng: s.anchor.lng }, bearing: s.bearing, positions: s.positions,
     ...(s.modelRevision === undefined ? {} : { modelRevision: s.modelRevision }), ...(s.excluded ? { excluded: [...s.excluded] } : {}),
   };
 }
@@ -4127,6 +4128,13 @@ Object.defineProperties(__exports, {
   "addThreatCoa": { get: () => addThreatCoa, enumerable: true },
   "updateThreatCoa": { get: () => updateThreatCoa, enumerable: true },
   "removeThreatCoa": { get: () => removeThreatCoa, enumerable: true },
+  "MAX_PHASES": { get: () => MAX_PHASES, enumerable: true },
+  "PHASE_NAME_MAX": { get: () => PHASE_NAME_MAX, enumerable: true },
+  "parsePhases": { get: () => parsePhases, enumerable: true },
+  "setThreatCoaPhases": { get: () => setThreatCoaPhases, enumerable: true },
+  "phaseIndex": { get: () => phaseIndex, enumerable: true },
+  "phaseTemplate": { get: () => phaseTemplate, enumerable: true },
+  "playTemplate": { get: () => playTemplate, enumerable: true },
   "THREAT_MODEL_FORMAT": { get: () => THREAT_MODEL_FORMAT, enumerable: true },
   "THREAT_MODEL_FORMAT_VERSION": { get: () => THREAT_MODEL_FORMAT_VERSION, enumerable: true },
   "readModelFile": { get: () => readModelFile, enumerable: true },
@@ -4151,7 +4159,8 @@ const { jsonEqual, LABEL_MAX, parseSymbolFields } = __require("src/domain/map-sy
 const { GRAPHIC_KINDS, SIDES, GRAPHIC_LABEL_MAX, ANNOTATION_MAX, MAX_POINTS, MAX_RADIUS, shapeOf } = __require("src/domain/graphic.js");
 const { NAME_MAX } = __require("src/domain/coa.js");
 const { parseWeapons, parseDetails, shapeWeapon, MAX_UNIT_WEAPONS } = __require("src/domain/weapon.js");
-const { parseGrid, parseCell, layout } = __require("src/domain/zone-grid.js");
+const { parseGrid, parseCell, layout, leaves } = __require("src/domain/zone-grid.js");
+const { hourOf, hourText } = __require("src/domain/event-matrix.js");
 
 const MODEL_DESCRIPTION_MAX = 4000;
 const TEMPLATE_EXTENT = 200_000; // metres from the reference point
@@ -4364,7 +4373,7 @@ function readThreatModel(doc, systemsById = null) {
   if (checkModelFields({ name: doc.name, description: doc.description ?? '' }).length) return null;
   const formation = parseTemplate(doc.formation, { newId: () => null, systemsById });
   if (formation.problems.length || !Array.isArray(doc.coas)) return null;
-  const coas = doc.coas.map((c) => readCoa(c, systemsById));
+  const coas = doc.coas.map((c) => readCoa(c, systemsById, formation.value));
   if (coas.some((c) => c === null)) return null;
   return deepFreeze({
     id: doc.id, revision: doc.revision, name: doc.name, description: doc.description ?? '',
@@ -4443,13 +4452,139 @@ function removeThreatCoa(model, { coaId }, { now }) {
   return coasChanged(model, model.coas.filter((c) => c.id !== coaId), now);
 }
 
+// ---- a threat COA by phase (D70) ----
+// A COA with phases is not a copy of the formation: it is the formation with exceptions, phase by
+// phase. Each phase lists only what changes in it (a unit to another zone and lane, a new task, a
+// unit leaving); a later phase starts from the one before. Units keep the formation's ids, so a
+// situation template moves from phase to phase as the same units.
+//
+//   Phase     { id, name, time?: "H+2", units: Exception[] }
+//   Exception { unit: <formation unit id>, cell?: { zone, lane } | x?, y?, task?, purpose?, out?: true }
+
+const MAX_PHASES = 20;
+const PHASE_NAME_MAX = 60;
+const EXCEPTION_KEYS = Object.freeze(['unit', 'cell', 'x', 'y', 'task', 'purpose', 'out']);
+
+/**
+ * Check a COA's phases against the formation they change. `strict`: a unit, zone or lane that is not
+ * in the formation is a problem (a command); otherwise it is kept and skipped when applied (storage:
+ * the formation may have changed since).
+ * @returns {{ problems: object[], value?: object[] }}
+ */
+function parsePhases(raw, formation, { newId = () => null, field = 'phases', strict = true } = {}) {
+  if (!Array.isArray(raw) || raw.length > MAX_PHASES) return { problems: [{ field, reason: `must be a list of at most ${MAX_PHASES} phases` }] };
+  const problems = [];
+  const unitIds = new Set(formation.units.map((u) => u.id));
+  const zones = new Set(formation.grid ? leaves(formation.grid.zones).map((z) => z.id) : []);
+  const lanes = new Set(formation.grid ? leaves(formation.grid.lanes).map((l) => l.id) : []);
+  const ids = new Set(); const names = new Set();
+  const phases = raw.map((p, i) => {
+    const at = `${field}[${i}]`;
+    if (!isObject(p)) { problems.push({ field: at, reason: 'must be an object { id?, name, time?, units }' }); return null; }
+    const before = problems.length;
+    problems.push(...Object.keys(p).filter((k) => !['id', 'name', 'time', 'units'].includes(k)).map((k) => ({ field: `${at}.${k}`, reason: 'unknown field' })));
+    const id = p.id ?? newId('ph');
+    if (typeof id !== 'string' || id.trim() === '' || id.length > 128 || ids.has(id)) problems.push({ field: `${at}.id`, reason: ids.has(id) ? 'is used twice' : 'must be a non-blank id' });
+    ids.add(id);
+    problems.push(...checkText(`${at}.name`, p.name, PHASE_NAME_MAX, true));
+    if (typeof p.name === 'string' && names.has(p.name.trim().toLowerCase())) problems.push({ field: `${at}.name`, reason: 'is the name of another phase of this COA' });
+    if (typeof p.name === 'string') names.add(p.name.trim().toLowerCase());
+    const time = typeof p.time === 'string' ? p.time.trim() : p.time;
+    if (time !== undefined && time !== '' && hourOf(time) === null) problems.push({ field: `${at}.time`, reason: 'must be a time from H-hour, like H+5 or H-24' });
+    const list = Array.isArray(p.units) ? p.units : (problems.push({ field: `${at}.units`, reason: 'must be a list' }), []);
+    const seen = new Set();
+    const units = list.map((e, j) => {
+      const where = `${at}.units[${j}]`;
+      if (!isObject(e) || typeof e.unit !== 'string' || !e.unit) { problems.push({ field: `${where}.unit`, reason: 'is required: a unit of the formation' }); return null; }
+      problems.push(...Object.keys(e).filter((k) => !EXCEPTION_KEYS.includes(k)).map((k) => ({ field: `${where}.${k}`, reason: 'unknown field' })));
+      if (strict && !unitIds.has(e.unit)) problems.push({ field: `${where}.unit`, reason: 'is not a unit of the formation' });
+      if (seen.has(e.unit)) problems.push({ field: `${where}.unit`, reason: 'is listed twice in this phase' });
+      seen.add(e.unit);
+      const out = { unit: e.unit };
+      if (e.cell !== undefined) {
+        if (!isObject(e.cell) || typeof e.cell.zone !== 'string' || typeof e.cell.lane !== 'string') problems.push({ field: `${where}.cell`, reason: 'must be { zone, lane }' });
+        else if (strict && !(zones.has(e.cell.zone) && lanes.has(e.cell.lane))) problems.push({ field: `${where}.cell`, reason: 'is not a zone and lane of the formation' });
+        else out.cell = { zone: e.cell.zone, lane: e.cell.lane };
+        if ('x' in e || 'y' in e) problems.push({ field: `${where}.x`, reason: 'is not used with a zone and lane' });
+      } else if ('x' in e || 'y' in e) {
+        const at2 = parsePoint({ x: e.x, y: e.y }, where);
+        if (at2.problems) problems.push(...at2.problems); else { out.x = e.x; out.y = e.y; }
+      }
+      problems.push(...checkText(`${where}.task`, e.task ?? '', TASK_MAX, false), ...checkText(`${where}.purpose`, e.purpose ?? '', PURPOSE_MAX, false));
+      if (typeof e.task === 'string' && e.task.trim()) out.task = e.task.trim();
+      if (typeof e.purpose === 'string' && e.purpose.trim()) out.purpose = e.purpose.trim();
+      if ('out' in e && e.out !== true) problems.push({ field: `${where}.out`, reason: 'must be true (the unit is no longer there) or left out' });
+      if (e.out === true) out.out = true;
+      return out;
+    });
+    if (problems.length > before) return null;
+    return { id, name: p.name.trim(), ...(time ? { time: hourText(hourOf(time)) } : {}), units };
+  });
+  return problems.length ? { problems } : { problems: [], value: phases };
+}
+
+/** Set a COA's phases (the whole list; [] makes it a plain play again). */
+function setThreatCoaPhases(model, { coaId, phases }, { now, newId }) {
+  const index = model.coas.findIndex((c) => c.id === coaId);
+  if (index === -1) return coaNotFound(model, coaId);
+  const parsed = parsePhases(phases, model.formation, { newId });
+  if (parsed.problems.length) return invalid(parsed.problems);
+  const current = model.coas[index];
+  const { phases: _old, ...rest } = current;
+  const next = parsed.value.length ? { ...rest, phases: parsed.value } : rest;
+  if (jsonEqual(next, current)) return ok({ model, events: [] });
+  return coasChanged(model, model.coas.map((c, i) => (i === index ? next : c)), now);
+}
+
+/** Where a phase is in its COA: its index, or 0 (the first) when it is not named or not there. */
+const phaseIndex = (coa, phase) => Math.max(0, (coa.phases ?? []).findIndex((p) => p.id === phase));
+
+/**
+ * The template of a COA at a phase: the formation with the exceptions of every phase up to it, laid
+ * out. Exceptions naming a unit, zone or lane that is no longer there are skipped.
+ */
+function phaseTemplate(model, coa, phase) {
+  const formation = model.formation;
+  const upTo = phaseIndex(coa, phase);
+  const zones = new Set(formation.grid ? leaves(formation.grid.zones).map((z) => z.id) : []);
+  const lanes = new Set(formation.grid ? leaves(formation.grid.lanes).map((l) => l.id) : []);
+  let units = formation.units.map((u) => ({ ...u }));
+  for (const p of (coa.phases ?? []).slice(0, upTo + 1)) {
+    for (const e of p.units) {
+      const u = units.find((x) => x.id === e.unit);
+      if (!u) continue;
+      if (e.out) { units = units.filter((x) => x !== u); continue; }
+      if (e.cell && zones.has(e.cell.zone) && lanes.has(e.cell.lane)) {
+        if (!(u.cell && u.cell.zone === e.cell.zone && u.cell.lane === e.cell.lane)) {
+          const last = Math.max(-1, ...units.filter((x) => x !== u && x.cell?.zone === e.cell.zone && x.cell?.lane === e.cell.lane).map((x) => x.cell.slot));
+          u.cell = { zone: e.cell.zone, lane: e.cell.lane, slot: last + 1 };
+        }
+      } else if ('x' in e) { delete u.cell; u.x = e.x; u.y = e.y; }
+      if (e.task) u.task = e.task;
+      if (e.purpose) u.purpose = e.purpose;
+    }
+  }
+  const template = { ...formation, units: units.map(({ end: _end, ...u }) => u) };
+  return formation.grid ? layout(template) : template;
+}
+
+/** The template a play is laid from: the formation, a COA's own play, or (a COA with phases) its phase. */
+function playTemplate(model, play, phase) {
+  if (play === 'formation') return model.formation;
+  const coa = model.coas.find((c) => c.id === play);
+  if (!coa) return null;
+  return coa.phases?.length ? phaseTemplate(model, coa, phase) : coa.template;
+}
+
 /** A stored COA, checked like a new one, or null. */
-function readCoa(raw, systemsById) {
+function readCoa(raw, systemsById, formation = null) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !isObject(raw.statement)) return null;
   if (checkCoaFields({ name: raw.name, rank: raw.rank, statement: raw.statement, endState: raw.endState ?? '' }, []).length) return null;
   const template = parseTemplate(raw.template, { newId: () => null, systemsById });
   if (template.problems.length) return null;
-  return { id: raw.id, name: raw.name, rank: raw.rank, statement: { ...EMPTY_STATEMENT, ...raw.statement }, endState: raw.endState ?? '', template: template.value };
+  const phases = raw.phases === undefined || !formation ? null : parsePhases(raw.phases, formation, { strict: false });
+  if (phases?.problems.length) return null;
+  return { id: raw.id, name: raw.name, rank: raw.rank, statement: { ...EMPTY_STATEMENT, ...raw.statement }, endState: raw.endState ?? '', template: template.value, ...(phases?.value.length ? { phases: phases.value } : {}) };
 }
 
 // ---- a threat model from a file (Epic 5 X-4) ----
@@ -4457,7 +4592,7 @@ function readCoa(raw, systemsById) {
 const THREAT_MODEL_FORMAT = 'coa-builder/threat-model';
 const THREAT_MODEL_FORMAT_VERSION = 1;
 const FILE_MODEL_KEYS = Object.freeze(['name', 'description', 'formation', 'coas']);
-const FILE_COA_KEYS = Object.freeze(['id', 'name', 'rank', 'statement', 'endState', 'template']);
+const FILE_COA_KEYS = Object.freeze(['id', 'name', 'rank', 'statement', 'endState', 'template', 'phases']);
 
 /**
  * A threat model as written in a coa-builder/threat-model file (`model`: name, description,
@@ -4483,7 +4618,9 @@ function readModelFile(raw, { knownSidc = () => true } = {}) {
     problems.push(...checkCoaFields(fields, coas).map((p) => ({ ...p, field: `${where}.${p.field}` })));
     const template = parseTemplate(c.template, { newId: () => null, knownSidc, field: `${where}.template` });
     problems.push(...template.problems);
-    coas.push({ id: c.id, name: typeof c.name === 'string' ? c.name.trim() : c.name, rank: fields.rank, statement: { ...EMPTY_STATEMENT, ...(isObject(c.statement) ? trimmedStatement(c.statement) : {}) }, endState: typeof fields.endState === 'string' ? fields.endState.trim() : '', template: template.value });
+    const filePhases = c.phases === undefined || formation.problems.length ? null : parsePhases(c.phases, formation.value, { field: `${where}.phases` });
+    if (filePhases?.problems.length) problems.push(...filePhases.problems);
+    coas.push({ id: c.id, name: typeof c.name === 'string' ? c.name.trim() : c.name, rank: fields.rank, statement: { ...EMPTY_STATEMENT, ...(isObject(c.statement) ? trimmedStatement(c.statement) : {}) }, endState: typeof fields.endState === 'string' ? fields.endState.trim() : '', template: template.value, ...(filePhases?.value?.length ? { phases: filePhases.value } : {}) });
   });
   if (problems.length) return { problems };
   return { problems: [], value: { name: raw.name.trim(), description: (raw.description ?? '').trim(), formation: formation.value, coas } };
@@ -7217,7 +7354,7 @@ Object.defineProperties(__exports, {
 // placePlay builds the content of the situation template (SITTEMP) COA; the core creates it.
 const { gridGraphics } = __require("src/domain/zone-grid.js");
 const { destination } = __require("src/domain/geodesy.js");
-const { STATEMENT_PARTS } = __require("src/domain/threat-model.js");
+const { STATEMENT_PARTS, playTemplate, phaseTemplate, phaseIndex } = __require("src/domain/threat-model.js");
 
 const deg = (r) => (r * 180) / Math.PI;
 const RANK_TEXT = Object.freeze({ mostLikely: 'Most likely', mostDangerous: 'Most dangerous', other: '' });
@@ -7252,10 +7389,15 @@ function describe(model, coa) {
  * @param {{ play: string, anchor: {lat, lng}, bearing: number, positions: 'start'|'end'|'endWithMoves', systems: Map<string, object> }} placement
  * @returns {object|null} null when the play does not exist
  */
-function placePlay(model, { play, anchor, bearing, positions }) {
+function placePlay(model, { play, phase, anchor, bearing, positions }) {
   const coa = play === 'formation' ? null : model.coas.find((c) => c.id === play);
   if (play !== 'formation' && !coa) return null;
-  const template = coa ? coa.template : model.formation;
+  // A COA with phases (D70) is the formation with that phase's exceptions; the first when none is named.
+  const phased = Boolean(coa?.phases?.length);
+  const at0 = phased ? phaseIndex(coa, phase) : -1;
+  const shownPhase = phased ? coa.phases[at0] : null;
+  const template = playTemplate(model, play, phase);
+  const before = phased && at0 > 0 ? new Map(phaseTemplate(model, coa, coa.phases[at0 - 1].id).units.map((u) => [u.id, u])) : null;
   const toMap = (p) => round(templateToMap(anchor, bearing, p));
   const at = (u) => (positions === 'start' || !u.end ? u : u.end);
 
@@ -7286,12 +7428,17 @@ function placePlay(model, { play, anchor, bearing, positions }) {
     if (positions === 'endWithMoves' && u.end) {
       graphics.push({ kind: 'axisOfAdvance', side: 'hostile', label: '', points: [toMap(u), center], link: { key: `move:${u.id}` } });
     }
+    // By phase: an arrow from where the unit was in the phase before.
+    const was = before?.get(u.id);
+    if (positions === 'endWithMoves' && was && Math.hypot(was.x - u.x, was.y - u.y) > 1) {
+      graphics.push({ kind: 'axisOfAdvance', side: 'hostile', label: '', points: [toMap(was), center], link: { key: `move:${u.id}` } });
+    }
   });
   return {
-    name: `${coa ? coa.name : model.name} (SITTEMP)`,
+    name: `${coa ? coa.name : model.name} (SITTEMP)`, // the phase is not in the name: it changes (source.phase)
     description: describe(model, coa),
     symbols, graphics,
-    source: { threatModelId: model.id, play, anchor, bearing, positions, modelRevision: model.revision },
+    source: { threatModelId: model.id, play, ...(shownPhase ? { phase: shownPhase.id } : {}), anchor, bearing, positions, modelRevision: model.revision },
   };
 }
 
@@ -7336,6 +7483,7 @@ Object.defineProperties(__exports, {
   "addCoa": { get: () => addCoa, enumerable: true },
   "updateCoa": { get: () => updateCoa, enumerable: true },
   "removeCoa": { get: () => removeCoa, enumerable: true },
+  "setCoaPhases": { get: () => setCoaPhases, enumerable: true },
   "updateFromTemplate": { get: () => updateFromTemplate, enumerable: true },
   "rePlace": { get: () => rePlace, enumerable: true },
   "snapToTemplate": { get: () => snapToTemplate, enumerable: true },
@@ -7350,7 +7498,7 @@ const { withExtras } = __require("src/domain/weapon.js");
 const { readModelFile, modelFromFile, THREAT_MODEL_FORMAT, THREAT_MODEL_FORMAT_VERSION } = __require("src/domain/threat-model.js");
 const { headerFor } = __require("src/application/queries/export-header.js");
 const { isObject } = __require("src/shared/values.js");
-const { createThreatModel, updateThreatModel, setTemplate, readThreatModel, modelSummary, addThreatCoa, updateThreatCoa, removeThreatCoa } = __require("src/domain/threat-model.js");
+const { createThreatModel, updateThreatModel, setTemplate, readThreatModel, modelSummary, addThreatCoa, updateThreatCoa, removeThreatCoa, setThreatCoaPhases } = __require("src/domain/threat-model.js");
 const { readSystem } = __require("src/domain/system.js");
 const { placePlay, mergePlacement, POSITIONS } = __require("src/domain/placement.js");
 const { parseLatLng } = __require("src/domain/lat-lng.js");
@@ -7508,6 +7656,17 @@ const removeCoa = defineMessage({
     mutate({ documentRepository, ctx, modelId, expectedRevision, change: (model) => removeThreatCoa(model, { coaId }, { now: clock.now() }) }),
 });
 
+/**
+ * threat-coa.set-phases { modelId, expectedRevision, coaId, phases: [{ id?, name, time?, units: [{ unit, cell?: { zone, lane } | x?, y?, task?, purpose?, out? }] }] }
+ * (D70): the COA by phase, each phase the exceptions to the formation (and to the phase before). [] makes it a plain play again. → ok(ThreatModel).
+ */
+const setCoaPhases = defineMessage({
+  kind: 'command', type: 'threat-coa.set-phases', v: 1,
+  required: ['modelId', 'expectedRevision', 'coaId', 'phases'],
+  handle: ({ payload: { modelId, expectedRevision, coaId, phases }, ctx, ports: { documentRepository, clock, ids } }) =>
+    mutate({ documentRepository, ctx, modelId, expectedRevision, change: (model) => setThreatCoaPhases(model, { coaId, phases }, { now: clock.now(), newId: (p) => ids.next(p) }) }),
+});
+
 /** Every placed unit and graphic is checked like any other (e.g. a template that reaches past a pole). Links are kept. */
 function checkPlaced(placed) {
   const problems = [];
@@ -7539,7 +7698,7 @@ async function replace({ coaStore, documentRepository, coaId, expectedRevision, 
   if (!coa.source) return validationFailed('This COA was not placed from a threat play', [{ field: 'coaId', reason: 'is not linked to a threat play' }]);
   const model = await load(documentRepository, coa.source.threatModelId);
   if (!model.ok) return err(ErrorCode.NOT_FOUND, 'The threat model this COA was placed from is gone', { coaId, modelId: coa.source.threatModelId });
-  const where = { anchor: coa.source.anchor, bearing: coa.source.bearing, positions: coa.source.positions, ...georef };
+  const where = { ...(coa.source.phase ? { phase: coa.source.phase } : {}), anchor: coa.source.anchor, bearing: coa.source.bearing, positions: coa.source.positions, ...georef };
   const placed = placePlay(model.value, { play: coa.source.play, ...where });
   if (!placed) return err(ErrorCode.NOT_FOUND, 'The threat play this COA was placed from is gone', { coaId, modelId: model.value.id, play: coa.source.play });
   const built = checkPlaced(placed);
@@ -7551,7 +7710,9 @@ async function replace({ coaStore, documentRepository, coaId, expectedRevision, 
 async function sync({ coaStore, ctx, clock, ids, found }) {
   const { coa, model, built, where } = found;
   const merged = mergePlacement(coa, built, { newId: (prefix) => ids.next(prefix) });
-  const source = { ...coa.source, ...where, modelRevision: model.revision };
+  // The phase is the one just placed (none for a play without phases).
+  const { phase: _was, ...source } = { ...coa.source, ...where, modelRevision: model.revision };
+  if (found.placed.source.phase) source.phase = found.placed.source.phase;
   const synced = syncPlacedCoa(coa, { ...merged, source }, { now: clock.now() });
   const saved = await coaStore.save(synced.value.coa, { expectedRevision: coa.revision });
   if (!saved.ok) return saved;
@@ -7581,8 +7742,8 @@ const updateFromTemplate = defineMessage({
  * → ok(Coa); emits coa.synced.
  */
 const rePlace = defineMessage({
-  kind: 'command', type: 'coa.re-place', v: 1, required: ['coaId', 'expectedRevision'], optional: ['anchor', 'bearing', 'positions'],
-  async handle({ payload: { coaId, expectedRevision, anchor, bearing, positions }, ctx, ports: { coaStore, documentRepository, clock, ids } }) {
+  kind: 'command', type: 'coa.re-place', v: 1, required: ['coaId', 'expectedRevision'], optional: ['anchor', 'bearing', 'positions', 'phase'],
+  async handle({ payload: { coaId, expectedRevision, anchor, bearing, positions, phase }, ctx, ports: { coaStore, documentRepository, clock, ids } }) {
     const at = anchor === undefined ? null : parseLatLng(anchor, 'anchor');
     const problems = [
       ...checkId('coaId', coaId), ...checkRevision('expectedRevision', expectedRevision),
@@ -7590,7 +7751,7 @@ const rePlace = defineMessage({
       ...(positions === undefined || POSITIONS.includes(positions) ? [] : [{ field: 'positions', reason: `must be one of ${POSITIONS.join(', ')}` }]),
     ];
     if (problems.length) return validationFailed('Invalid coa.re-place payload', problems);
-    const georef = { ...(at ? { anchor: at.value } : {}), ...(bearing === undefined ? {} : { bearing }), ...(positions === undefined ? {} : { positions }) };
+    const georef = { ...(at ? { anchor: at.value } : {}), ...(bearing === undefined ? {} : { bearing }), ...(positions === undefined ? {} : { positions }), ...(typeof phase === 'string' && phase ? { phase } : {}) };
     const found = await replace({ coaStore, documentRepository, coaId, expectedRevision, georef });
     return found.ok ? sync({ coaStore, ctx, clock, ids, found: found.value }) : found;
   },
@@ -7627,8 +7788,8 @@ const snapToTemplate = defineMessage({
  */
 const placeCoa = defineMessage({
   kind: 'command', type: 'threat-coa.place', v: 1,
-  required: ['modelId', 'play', 'anchor', 'bearing', 'positions'], optional: ['name'],
-  async handle({ payload: { modelId, play, anchor, bearing, positions, name }, ctx, ports: { documentRepository, coaStore, clock, ids } }) {
+  required: ['modelId', 'play', 'anchor', 'bearing', 'positions'], optional: ['name', 'phase'],
+  async handle({ payload: { modelId, play, anchor, bearing, positions, name, phase }, ctx, ports: { documentRepository, coaStore, clock, ids } }) {
     const at = parseLatLng(anchor, 'anchor');
     const problems = [
       ...checkId('modelId', modelId),
@@ -7641,7 +7802,7 @@ const placeCoa = defineMessage({
     if (problems.length) return validationFailed('Invalid threat-coa.place payload', problems);
     const loaded = await load(documentRepository, modelId);
     if (!loaded.ok) return loaded;
-    const placed = placePlay(loaded.value, { play, anchor: at.value, bearing, positions });
+    const placed = placePlay(loaded.value, { play, ...(typeof phase === 'string' && phase ? { phase } : {}), anchor: at.value, bearing, positions });
     if (!placed) return err(ErrorCode.NOT_FOUND, `Threat COA ${play} not found`, { modelId, coaId: play });
 
     const built = checkPlaced(placed);
@@ -8184,7 +8345,7 @@ const { deleteCoa } = __require("src/application/commands/delete-coa.js");
 const { importCoas } = __require("src/application/commands/import-coas.js");
 const { restoreCoa } = __require("src/application/commands/restore-coa.js");
 const { createSystem, updateSystem, deleteSystem, listSystems } = __require("src/application/commands/system-commands.js");
-const { createModel, updateModel, setModelTemplate, deleteModel, listModels, getModel, addCoa: addThreatCoa, updateCoa: updateThreatCoa, removeCoa: removeThreatCoa, placeCoa: placeThreatCoa, updateFromTemplate, rePlace, snapToTemplate, exportModel, importModel } = __require("src/application/commands/threat-model-commands.js");
+const { createModel, updateModel, setModelTemplate, deleteModel, listModels, getModel, addCoa: addThreatCoa, updateCoa: updateThreatCoa, removeCoa: removeThreatCoa, setCoaPhases, placeCoa: placeThreatCoa, updateFromTemplate, rePlace, snapToTemplate, exportModel, importModel } = __require("src/application/commands/threat-model-commands.js");
 const { addGraphic, updateGraphic, removeGraphic } = __require("src/application/commands/graphic-commands.js");
 const { addSymbol } = __require("src/application/commands/add-symbol.js");
 const { updateSymbol } = __require("src/application/commands/update-symbol.js");
@@ -8204,7 +8365,7 @@ const MESSAGES = Object.freeze([
   addGraphic, updateGraphic, removeGraphic,
   createSystem, updateSystem, deleteSystem, listSystems,
   createModel, updateModel, setModelTemplate, deleteModel, listModels, getModel,
-  addThreatCoa, updateThreatCoa, removeThreatCoa, placeThreatCoa, updateFromTemplate, rePlace, snapToTemplate, exportModel, importModel,
+  addThreatCoa, updateThreatCoa, removeThreatCoa, setCoaPhases, placeThreatCoa, updateFromTemplate, rePlace, snapToTemplate, exportModel, importModel,
   addSymbol, updateSymbol, moveSymbol, removeSymbol, copySymbols, removeSymbols,
   getCoa, listCoas, previewSymbol,
   getSettings, updateSettings,
@@ -12226,16 +12387,18 @@ Object.defineProperties(__exports, {
 // Threat models workspace (canvas, template editor, models panel). Like the active-COA store.
 //   get()            the selected ThreatModel or null       templates() → UnitTemplate[] (by name)
 //   play()           'formation' or the id of the threat COA whose play is shown (playSelection)
-//   template()       the template being shown: the formation or that COA's play
+//   template()       the template being shown: the formation, that COA's play, or (a COA by phase, D70) the phase shown
+//   phased()         { coa, phase, index } when the COA shown is laid out by phase (phaseSelection picks the phase)
 //   subscribe(fn(model, { switched, error }))              ready, refresh(), destroy()
 //   saveTemplate(change)  change(template copy) → new template; sends threat-model.set-template for the play shown
 const { coalesce } = __require("src/adapters/ui/views/coalesce.js");
 const { createSelection } = __require("src/adapters/ui/selection.js");
+const { playTemplate, phaseIndex } = __require("src/domain/threat-model.js");
 
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
 /** @param {{ client: object, modelSelection: object, playSelection?: object }} options */
-function createThreatModelStore({ client, modelSelection, playSelection = createSelection('formation') }) {
+function createThreatModelStore({ client, modelSelection, playSelection = createSelection('formation'), phaseSelection = createSelection(null) }) {
   let model = null;
   let templates = [];
   let seq = 0;
@@ -12265,7 +12428,8 @@ function createThreatModelStore({ client, modelSelection, playSelection = create
     client.subscribe('threat-model.*', (e) => { const id = e.payload?.modelId ?? e.payload?.model?.id; if (id === modelSelection.get()) reload(); }),
     client.subscribe('unit-template.*', () => reload()),
     modelSelection.subscribe(() => { if (playSelection.get() !== 'formation') playSelection.set('formation'); else load(true); }),
-    playSelection.subscribe(() => load(true)),
+    playSelection.subscribe(() => { phaseSelection.set(null); load(true); }),
+    phaseSelection.subscribe(() => { [...listeners].forEach((fn) => fn(model, { switched: true, error: null })); }),
   ];
   const ready = load(true);
 
@@ -12274,7 +12438,20 @@ function createThreatModelStore({ client, modelSelection, playSelection = create
     templates: () => templates,
     play: () => playSelection.get(),
     playSelection,
-    template: () => (playSelection.get() === 'formation' ? model?.formation : model?.coas.find((c) => c.id === playSelection.get())?.template) ?? null,
+    phaseSelection,
+    /** The COA shown when it is laid out by phase (D70), with the phase shown: { coa, phase, index } or null. */
+    phased() {
+      const coa = model?.coas.find((c) => c.id === playSelection.get());
+      if (!coa?.phases?.length) return null;
+      const index = phaseIndex(coa, phaseSelection.get());
+      return { coa, phase: coa.phases[index], index };
+    },
+    template: () => (model ? playTemplate(model, playSelection.get(), phaseSelection.get()) : null) ?? null,
+    /** The model with the COA shown as it is at the phase shown (for the slide: its play is that phase). */
+    shownModel() {
+      const p = this.phased();
+      return p ? { ...model, coas: model.coas.map((c) => (c.id === p.coa.id ? { ...c, name: `${c.name}, ${p.phase.name}${p.phase.time ? ` (${p.phase.time})` : ''}`, template: this.template() } : c)) } : model;
+    },
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     ready,
     refresh: () => load(false),
@@ -12282,6 +12459,7 @@ function createThreatModelStore({ client, modelSelection, playSelection = create
     async saveTemplate(change) {
       const current = this.template();
       if (!model || !current) return { ok: false, error: { code: 'NOT_FOUND', message: 'No threat model is selected', details: {} } };
+      if (this.phased()) return { ok: false, error: { code: 'VALIDATION_FAILED', message: 'This COA is laid out by phase: change the formation, or its rows in the workbook\'s Phases sheet', details: {} } };
       const template = change(copy(current));
       const result = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: playSelection.get(), template });
       if (result.ok && !destroyed && result.value.id === modelSelection.get()) {
@@ -14875,6 +15053,7 @@ Object.defineProperties(__exports, {
 const { mgrsOf, parseMgrs } = __require("src/domain/mgrs.js");
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { placePlay, POSITIONS } = __require("src/domain/placement.js");
+const { playTemplate } = __require("src/domain/threat-model.js");
 const { initialBearing } = __require("src/domain/geodesy.js");
 const { MAP_SPACE, shapeLayer, weaponRanges, createIconCache, markHvt } = __require("src/adapters/ui/views/drawing.js");
 
@@ -14899,13 +15078,13 @@ function mountPlacementPreview({ client, L, map, selection, onDone = () => {}, o
 
   const iconFor = createIconCache(client, SYMBOL_SIZE);
 
-  const content = () => placePlay(session.model, { play: session.play, anchor: session.anchor, bearing: session.bearing, positions: session.positions });
+  const content = () => placePlay(session.model, { play: session.play, phase: session.phase, anchor: session.anchor, bearing: session.bearing, positions: session.positions });
 
   async function render() {
     if (!session) return;
     const seq = ++renderSeq;
     const placed = content();
-    const template = session.play === 'formation' ? session.model.formation : session.model.coas.find((c) => c.id === session.play)?.template;
+    const template = playTemplate(session.model, session.play, session.phase);
     if (!placed || !template) { cancel(); return; }
     shapes.clearLayers();
     const ranges = weaponRanges(placed.symbols.map((u, i) => ({ ...u, id: `p${i}` })));
@@ -14995,7 +15174,7 @@ function mountPlacementPreview({ client, L, map, selection, onDone = () => {}, o
     const result = s.coa // moving or turning a placed COA (D30): its georeference changes, nothing is copied
       ? await client.send('coa.re-place', { coaId: s.coa.id, expectedRevision: s.coa.revision, anchor: s.anchor, bearing: s.bearing, positions: s.positions })
       : await client.send('threat-coa.place', {
-        modelId: s.model.id, play: s.play, anchor: s.anchor, bearing: s.bearing, positions: s.positions, ...(name ? { name } : {}),
+        modelId: s.model.id, play: s.play, ...(s.phase ? { phase: s.phase } : {}), anchor: s.anchor, bearing: s.bearing, positions: s.positions, ...(name ? { name } : {}),
       });
     if (session !== s) return;
     if (!result.ok) { control.fail(describeError(result.error)); return; }
@@ -15026,13 +15205,14 @@ function mountPlacementPreview({ client, L, map, selection, onDone = () => {}, o
    * Start previewing a play. With `coa` (a COA placed from this play), the preview starts at its
    * georeference and Apply moves or turns that COA (coa.re-place) instead of creating a new one.
    */
-  function start({ model, play, coa = null }) {
+  function start({ model, play, coa = null, phase = coa?.source.phase }) {
     stop();
-    const template = play === 'formation' ? model.formation : model.coas.find((c) => c.id === play)?.template;
+    const template = playTemplate(model, play, phase);
     if (!template) return;
     if (coa) map.setView(ll(coa.source.anchor), map.getZoom(), { animate: false });
     const c = map.getCenter();
     session = {
+      phase, // of a COA by phase (D70): the one shown; the first when none is named
       model, play, coa, anchor: coa ? { ...coa.source.anchor } : { lat: c.lat, lng: c.lng }, bearing: coa ? coa.source.bearing : 0,
       positions: coa ? coa.source.positions : template.units.some((u) => u.end) ? 'endWithMoves' : 'start', name: null,
     };
@@ -15236,7 +15416,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.events ? 1 : 0) + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -15257,6 +15437,8 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
         ...(p.threatModels ?? []).map((m) => el('tr', { class: 'change-change', dataset: { change: 'threat-model' } },
           el('td', { class: 'change-action', text: m.isNew ? 'Add' : 'Change' }), el('td', { text: `Threat model ${m.name}` }),
           el('td', { text: [m.renamed ? 'name or description' : '', m.zones ? 'zones and lanes' : '', ...[['added', m.added], ['moved', m.moved], ['changed', m.changed], ['removed', m.removed]].filter(([, l]) => l.length).map(([w, l]) => `${l.length} ${w} (${l.slice(0, 4).join(', ')}${l.length > 4 ? ', …' : ''})`)].filter(Boolean).join('; ') }))),
+        ...(p.threatCoas ?? []).map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: 'threat-coa' } },
+          el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: `Threat COA ${x.name}` }), el('td', { text: x.detail }))),
         ...(p.sittemps ?? []).map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: 'sittemp' } },
           el('td', { class: 'change-action', text: x.action === 'add' ? 'Place' : 'Change' }), el('td', { text: `Situation template ${x.name}` }), el('td', { text: x.detail }))),
         ...(p.events ? [el('tr', { class: 'change-change', dataset: { change: 'events' } },
@@ -15692,12 +15874,14 @@ function mountThreatCoasView({ client, root, store, onPlace = null, saveFile = n
     if (!model) return;
     slideButton.disabled = true;
     slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep() });
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep() });
     if (destroyed) return;
     slideButton.disabled = false;
     slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;
   }
-  const content = el('div', { class: 'stack' }, list, placeRow, form, editor);
+  // A COA by phase (D70): its phases, to show one on the canvas (and place or draw that one).
+  const phaseRow = el('div', { class: 'stack', dataset: { phases: '' } });
+  const content = el('div', { class: 'stack' }, list, phaseRow, placeRow, form, editor);
   root.replaceChildren(el('div', { class: 'stack' }, empty, content, dialog));
 
   const row = (id, name, meta, badge) => el('li', { dataset: { playId: id } },
@@ -15715,6 +15899,12 @@ function mountThreatCoasView({ client, root, store, onPlace = null, saveFile = n
     const shown = playSelection.get() === 'formation' ? 'the formation' : model.coas.find((c) => c.id === playSelection.get())?.name ?? 'the formation';
     placeHint.textContent = `Place on map lays ${shown} on the map as a situation template (SITTEMP) COA linked to this play, keeping every distance. Slide (PNG) draws it to scale with its statement.`;
     const coa = model.coas.find((c) => c.id === playSelection.get());
+    const phased = store.phased?.() ?? null;
+    phaseRow.replaceChildren(...(!phased ? [] : [
+      el('p', { class: 'hint', text: `${phased.coa.name} is laid out by phase: each phase is the formation with the changes listed for it (the workbook's Phases sheet). Showing:` }),
+      el('div', { class: 'actions' }, ...phased.coa.phases.map((ph, i) => el('button', { class: i === phased.index ? 'primary' : '', attrs: { type: 'button', 'aria-pressed': String(i === phased.index) }, dataset: { phase: ph.id },
+        text: `${ph.name}${ph.time ? ` (${ph.time})` : ''} · ${ph.units.length}`, on: { click: () => store.phaseSelection.set(ph.id) } }))),
+    ]));
     if (!coa) closeEditor();
     else if (editing?.coaId === coa.id) editing.sync(coa);
     else openEditor(coa);
@@ -20081,6 +20271,8 @@ Object.defineProperties(__exports, {
   "TM_UNIT_COLUMNS": { get: () => TM_UNIT_COLUMNS, enumerable: true },
   "EVENT_COLUMNS": { get: () => EVENT_COLUMNS, enumerable: true },
   "COA_COLUMNS": { get: () => COA_COLUMNS, enumerable: true },
+  "THREAT_COA_COLUMNS": { get: () => THREAT_COA_COLUMNS, enumerable: true },
+  "PHASE_COLUMNS": { get: () => PHASE_COLUMNS, enumerable: true },
   "WEAPON_COLUMNS": { get: () => WEAPON_COLUMNS, enumerable: true },
   "FORECAST_COLUMNS": { get: () => FORECAST_COLUMNS, enumerable: true },
   "LIGHT_COLUMNS": { get: () => LIGHT_COLUMNS, enumerable: true },
@@ -20094,6 +20286,8 @@ Object.defineProperties(__exports, {
   "typeRow": { get: () => typeRow, enumerable: true },
   "unitRow": { get: () => unitRow, enumerable: true },
   "graphicRow": { get: () => graphicRow, enumerable: true },
+  "threatCoaRows": { get: () => threatCoaRows, enumerable: true },
+  "phaseRows": { get: () => phaseRows, enumerable: true },
   "workbookTabs": { get: () => workbookTabs, enumerable: true },
   "workbookSheets": { get: () => workbookSheets, enumerable: true },
   "planWorkbook": { get: () => planWorkbook, enumerable: true },
@@ -20138,7 +20332,7 @@ const { readTypedPoints } = __require("src/domain/typed-points.js");
 
 const WORKBOOK_FORMAT = 'coa-builder/workbook';
 const WORKBOOK_VERSION = 2;
-const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', events: 'Events', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -20163,12 +20357,16 @@ const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 
 /** The last five before `id` make a COA a situation template (D68): a threat model laid on the map at an anchor and a bearing. */
 /** The event matrix (D69): an NAI, what would be seen there, when from H-hour, the COA it points to, a decision point. */
 const EVENT_COLUMNS = Object.freeze(['nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'id']);
-const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'threat model', 'play', 'anchor', 'bearing', 'positions', 'id']);
+const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'threat model', 'play', 'phase', 'anchor', 'bearing', 'positions', 'id']);
+/** Threat COAs (D70): each one's statement; and by phase, the exceptions to the formation. */
+const THREAT_COA_COLUMNS = Object.freeze(['model', 'name', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'id']);
+const PHASE_COLUMNS = Object.freeze(['model', 'coa', 'phase', 'time', 'unit', 'zone', 'lane', 'x', 'y', 'task', 'purpose', 'out']);
+const RANK_WORDS = Object.freeze({ mostLikely: 'most likely', mostDangerous: 'most dangerous', other: 'other' });
 const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'phase', 'time', 'unit', 'model', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'out', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -20265,13 +20463,29 @@ const lightRows = (f) => csvRows(writeLightCsv(f)).slice(1).map((r) => [f.name, 
 const aoRows = (ao) => (ao ? ao.points.map((p, i) => [ao.name ?? '', i + 1, mgrsOf(p) ?? '', p.lat, p.lng]) : []);
 const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 
+/** Every threat COA's statement, and every phase's exceptions, as rows. */
+function threatCoaRows(models) {
+  return models.flatMap((m) => m.coas.map((c) => [m.name, c.name, RANK_WORDS[c.rank] ?? c.rank, c.statement.who, c.statement.what, c.statement.when, c.statement.where, c.statement.why, c.statement.how, c.endState ?? '', c.id]));
+}
+function phaseRows(models) {
+  return models.flatMap((m) => {
+    const grid = m.formation.grid;
+    const zs = grid ? leaves(grid.zones) : []; const ls = grid ? leaves(grid.lanes) : [];
+    const name = (list, id) => { const leaf = list.find((x) => x.id === id); return leaf ? leafName(leaf) : ''; };
+    const label = (id) => m.formation.units.find((u) => u.id === id)?.label || id;
+    return m.coas.flatMap((c) => (c.phases ?? []).flatMap((ph) => (ph.units.length ? ph.units : [null]).map((e) => [m.name, c.name, ph.name, ph.time ?? '',
+      e ? label(e.unit) : '', e?.cell ? name(zs, e.cell.zone) : '', e?.cell ? name(ls, e.cell.lane) : '', e && 'x' in e ? e.x : '', e && 'y' in e ? e.y : '', e?.task ?? '', e?.purpose ?? '', e?.out ? 'X' : ''])));
+  });
+}
+
 /** A situation template's threat model, play, anchor, bearing and positions (blank for any other COA). */
 function sourceCells(c, project) {
   const src = c.source;
   const model = src ? (project.threatModels ?? []).find((m) => m.id === src.threatModelId) : null;
-  if (!src) return ['', '', '', '', ''];
-  const play = src.play === 'formation' ? 'formation' : model?.coas.find((x) => x.id === src.play)?.name ?? src.play;
-  return [model?.name ?? '(deleted)', play, mgrsOf(src.anchor) ?? `${src.anchor.lat} ${src.anchor.lng}`, src.bearing, src.positions];
+  if (!src) return ['', '', '', '', '', ''];
+  const coa = src.play === 'formation' ? null : model?.coas.find((x) => x.id === src.play);
+  const play = src.play === 'formation' ? 'formation' : coa?.name ?? src.play;
+  return [model?.name ?? '(deleted)', play, coa?.phases?.find((ph) => ph.id === src.phase)?.name ?? '', mgrsOf(src.anchor) ?? `${src.anchor.lat} ${src.anchor.lng}`, src.bearing, src.positions];
 }
 
 /** Every sheet's rows (header first) as written for a project: { sheetName: rows }, in order. */
@@ -20289,6 +20503,8 @@ function workbookTabs(project) {
     if (m.formation.grid) tabs[`${codes.get(m.id)}_zones`] = [ZONE_COLUMNS, ...zoneRows(m.formation.grid)];
     tabs[`${codes.get(m.id)}_units`] = [TM_UNIT_COLUMNS, ...threatUnitRows(m.formation)];
   }
+  tabs[TABS.threatCoas] = [THREAT_COA_COLUMNS, ...threatCoaRows(models)];
+  tabs[TABS.phases] = [PHASE_COLUMNS, ...phaseRows(models)];
   for (const c of [...coas.filter((x) => !x.layer), ...coas.filter((x) => x.layer)]) {
     const code = codes.get(c.id);
     if (!c.layer || c.symbols.length) tabs[`${code}_units`] = [UNIT_COLUMNS, ...c.symbols.map(unitRow)]; // a COA's, always: a place to paste ORBAT rows
@@ -20330,6 +20546,8 @@ function workbookSheets(project, { savedAt }) {
     [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
     ['TM_<NAME>_zones', 'A threat model\'s zones (front to back) and lanes (left to right): axis (zone or lane), name, size in metres; "part of" names the zone or lane a part belongs to.'],
     ['TM_<NAME>_units', 'Its units: the name of an order-of-battle unit (its symbol is filled in), the zone and lane it is in (row order is the order in the cell), its task and purpose. No zone: x and y in metres.'],
+    [TABS.threatCoas, 'Each threat model\'s COAs: name, rank (most likely, most dangerous, other), the statement (who, what, when, where, why, how) and end state. A new row adds one.'],
+    [TABS.phases, 'A threat COA by phase: one row per change in a phase: the unit (its name in the threat model), the zone and lane it goes to, its task and purpose there, or X in out when it is no longer there. A phase starts from the one before; time is from H-hour (H+4).'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
     ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol code, name, text, then the grid (mgrs) or lat and lng.'],
     ['<NAME>_line', 'Lines. Kind: PL BDY AXIS RTE LN; side F H N U; points: grids separated by ;'],
@@ -20568,7 +20786,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
   const index = byName(TABS.coas) ? readSheet(byName(TABS.coas), problems) : null;
   const placements = []; // new situation templates: a threat model laid on the map (D68)
   const replaces = []; // situation templates moved or turned as one piece
-  const SOURCE_COLUMNS = ['threat model', 'play', 'anchor', 'bearing', 'positions'];
+  const SOURCE_COLUMNS = ['threat model', 'play', 'phase', 'anchor', 'bearing', 'positions'];
   const writtenIndex = new Map((written[TABS.coas] ?? []).slice(1).map((r) => [cellText(r.at(-1)), Object.fromEntries(COA_COLUMNS.map((c, i) => [c, cellText(r[i])]))]));
   /** The anchor, bearing and positions typed in a row: { georef } or { problem }. Blank cells are left out. */
   const georefOf = (cells, only = SOURCE_COLUMNS) => {
@@ -20588,6 +20806,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
       if (!pos) return { problem: { column: 'positions', reason: 'must be start, end or endWithMoves' } };
       georef.positions = pos;
     }
+    if (only.includes('phase') && cells.phase) georef.phaseName = cells.phase.trim();
     return { georef };
   };
   if (index && isEdited(index)) {
@@ -20605,7 +20824,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
       if (cells.id && writtenIndex.has(cells.id)) {
         const was = writtenIndex.get(cells.id);
         const changedSource = SOURCE_COLUMNS.filter((c) => index.columns.includes(c) && (cells[c] ?? '') !== was[c]);
-        const fixed = changedSource.filter((c) => c === 'threat model' || c === 'play' || !was['threat model']);
+        const fixed = changedSource.filter((c) => c === 'threat model' || c === 'play' || !was['threat model'] || (c === 'phase' && !cells.phase));
         if (fixed.length) { problems.push({ ...where, column: fixed[0], reason: was['threat model'] ? 'cannot be changed here: add a new row to place another threat model or play' : 'is for a situation template: add a new row (no id) to place a threat model' }); continue; }
         if (changedSource.length) {
           const g = georefOf(cells, changedSource);
@@ -20882,6 +21101,65 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     }
   }
 
+  // Threat COAs (D70): the statement sheet, and the phases sheet (rows of exceptions, by name: resolved when applied).
+  let threatCoas; let phases;
+  const RANKS = { 'most likely': 'mostLikely', mostlikely: 'mostLikely', 'most dangerous': 'mostDangerous', mostdangerous: 'mostDangerous', other: 'other', '': 'other' };
+  const tcTab = byName(TABS.threatCoas) ? readSheet(byName(TABS.threatCoas), problems) : null;
+  if (tcTab && isEdited(tcTab)) {
+    edited.push(TABS.threatCoas);
+    const known = new Map((project.threatModels ?? []).flatMap((m) => m.coas.map((c) => [c.id, { m, c }])));
+    const writtenRows = new Map(threatCoaRows(project.threatModels ?? []).map((r) => [cellText(r.at(-1)), Object.fromEntries(THREAT_COA_COLUMNS.map((c, i) => [c, cellText(r[i])]))]));
+    threatCoas = { added: [], changed: [] };
+    for (const { line, cells } of tcTab.rows) {
+      const where = { tab: TABS.threatCoas, row: line };
+      const found = cells.id ? known.get(cells.id) : null;
+      if (cells.id && !found) { problems.push({ ...where, column: 'id', reason: 'is not a threat COA in this workbook (leave it empty for a new one)' }); continue; }
+      const before = found ? writtenRows.get(cells.id) : null;
+      const changedCols = THREAT_COA_COLUMNS.filter((c) => c !== 'id' && c !== 'model' && tcTab.columns.includes(c) && (cells[c] ?? '') !== (before ? before[c] : ''));
+      if (found && !changedCols.length) continue;
+      const fields = {};
+      if (changedCols.includes('name')) fields.name = cells.name ?? '';
+      if (changedCols.includes('rank')) { const rank = RANKS[(cells.rank ?? '').toLowerCase()]; if (!rank) { problems.push({ ...where, column: 'rank', reason: 'must be most likely, most dangerous or other' }); continue; } fields.rank = rank; }
+      const statement = Object.fromEntries(['who', 'what', 'when', 'where', 'why', 'how'].filter((c) => changedCols.includes(c)).map((c) => [c, cells[c] ?? '']));
+      if (Object.keys(statement).length) fields.statement = statement;
+      if (changedCols.includes('end state')) fields.endState = cells['end state'] ?? '';
+      if (found) { threatCoas.changed.push({ modelId: found.m.id, coaId: found.c.id, name: cells.name || found.c.name, fields, line }); continue; }
+      if (!cells.model || !cells.name) { problems.push({ ...where, column: cells.model ? 'name' : 'model', reason: 'is required for a new threat COA' }); continue; }
+      threatCoas.added.push({ model: cells.model.trim(), name: cells.name.trim(), fields, line });
+    }
+    if (!threatCoas.added.length && !threatCoas.changed.length) threatCoas = undefined;
+  }
+  const phaseTab = byName(TABS.phases) ? readSheet(byName(TABS.phases), problems) : null;
+  if (phaseTab && isEdited(phaseTab)) {
+    edited.push(TABS.phases);
+    const groupKey = (model, coa) => `${model.trim().toLowerCase()}|${coa.trim().toLowerCase()}`;
+    const asWritten = new Map();
+    for (const r of phaseRows(project.threatModels ?? [])) { const k = groupKey(cellText(r[0]), cellText(r[1])); asWritten.set(k, [...(asWritten.get(k) ?? []), r.slice(2).map(cellText)]); }
+    const groups = new Map();
+    const before = problems.length;
+    for (const { line, cells } of phaseTab.rows) {
+      const where = { tab: TABS.phases, row: line };
+      const missing = ['model', 'coa', 'phase'].find((c) => !cells[c]);
+      if (missing) { problems.push({ ...where, column: missing, reason: 'is required' }); continue; }
+      const k = groupKey(cells.model, cells.coa);
+      if (!groups.has(k)) groups.set(k, { model: cells.model.trim(), coa: cells.coa.trim(), phases: [], cells: [] });
+      const g = groups.get(k);
+      g.cells.push(PHASE_COLUMNS.slice(2).map((c) => cells[c] ?? ''));
+      let ph = g.phases.find((x) => x.name.toLowerCase() === cells.phase.trim().toLowerCase());
+      if (!ph) { ph = { name: cells.phase.trim(), time: '', rows: [] }; g.phases.push(ph); }
+      if (cells.time) ph.time = cells.time;
+      for (const c of ['x', 'y']) if ((cells[c] ?? '') !== '' && !NUMERIC.test(cells[c])) problems.push({ ...where, column: c, reason: 'must be metres from the reference point' });
+      const out = BOOL[(cells.out ?? '').toLowerCase()];
+      if (out === undefined) problems.push({ ...where, column: 'out', reason: 'must be X (the unit is no longer there) or empty' });
+      if (cells.unit) ph.rows.push({ line, unit: cells.unit.trim(), zone: (cells.zone ?? '').trim(), lane: (cells.lane ?? '').trim(), ...((cells.x ?? '') !== '' || (cells.y ?? '') !== '' ? { x: Number(cells.x || 0), y: Number(cells.y || 0) } : {}), task: cells.task ?? '', purpose: cells.purpose ?? '', out: out === true });
+    }
+    if (problems.length === before) {
+      phases = [...groups.entries()].filter(([k, g]) => JSON.stringify(g.cells) !== JSON.stringify(asWritten.get(k) ?? null)).map(([, g]) => ({ model: g.model, coa: g.coa, phases: g.phases }));
+      for (const [k] of asWritten) if (!groups.has(k)) { const [model, coa] = k.split('|'); phases.push({ model, coa, phases: [] }); }
+      if (!phases.length) phases = undefined;
+    }
+  }
+
   // The event matrix (D69): the Events sheet is the matrix, row for row.
   let events;
   const eventTab = byName(TABS.events) ? readSheet(byName(TABS.events), problems) : null;
@@ -20960,7 +21238,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(events ? { events } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
@@ -22611,7 +22889,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     const model = threatStore.get();
     if (!model) return;
     setWorkspace('map');
-    placement.start({ model, play });
+    placement.start({ model, play, phase: threatStore.phased()?.phase.id });
   };
   // Move or turn a placed COA (D30): the same preview, starting where the COA is.
   const rePlaceOnMap = async (coa) => {
@@ -23218,10 +23496,15 @@ function previewPlan(plan) {
         changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
     }),
+    threatCoas: [
+      ...(plan.threatCoas?.added ?? []).map((x) => ({ action: 'add', name: `${x.model}: ${x.name}`, detail: 'new threat COA' })),
+      ...(plan.threatCoas?.changed ?? []).map((x) => ({ action: 'change', name: x.name, detail: Object.keys(x.fields).flatMap((k) => (k === 'statement' ? Object.keys(x.fields.statement) : [k === 'endState' ? 'end state' : k])).join(', ') })),
+      ...(plan.phases ?? []).map((x) => ({ action: 'change', name: `${x.model}: ${x.coa}`, detail: x.phases.length ? `by phase: ${x.phases.map((ph) => `${ph.name}${ph.time ? ` (${ph.time})` : ''}, ${ph.rows.length} change${ph.rows.length === 1 ? '' : 's'}`).join('; ')}` : 'no longer by phase' })),
+    ],
     // Situation templates (D68): placed new, moved or turned whole, or following their threat model's change.
     sittemps: [
       ...(plan.placements ?? []).map((x) => ({ action: 'add', name: x.name, detail: `${x.model}${x.play === 'formation' ? '' : `, ${x.play}`} at ${mgrsOf(x.anchor)}, facing ${x.bearing}°` })),
-      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
+      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.phaseName ? `phase: ${x.georef.phaseName}` : '', x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
       ...followers(plan).map((c) => ({ action: 'change', name: c.name, detail: 'follows its threat model (units given a grid of their own stay)' })),
     ],
     events: plan.events ? (() => {
@@ -23236,9 +23519,13 @@ function previewPlan(plan) {
 
 /** The situation templates of the threat models whose formation the plan changes (not those it moves anyway). */
 function followers(plan) {
+  const models = plan.project?.threatModels ?? [];
   const changed = new Set((plan.threatModels ?? []).filter((m) => m.id && m.template).map((m) => m.id));
+  // A COA by phase is laid from the formation too, so it follows it; and its own phases changed (D70).
+  const phased = new Set((plan.phases ?? []).map((x) => { const m = models.find((k) => k.name.toLowerCase() === x.model.toLowerCase()); return `${m?.id}|${m?.coas.find((c) => c.name.toLowerCase() === x.coa.toLowerCase())?.id}`; }));
+  const byPhase = (src) => src.play !== 'formation' && (phased.has(`${src.threatModelId}|${src.play}`) || (changed.has(src.threatModelId) && Boolean(models.find((m) => m.id === src.threatModelId)?.coas.find((c) => c.id === src.play)?.phases?.length)));
   const moved = new Set((plan.replaces ?? []).map((x) => x.id));
-  return (plan.project?.coas ?? []).filter((c) => c.source && c.source.play === 'formation' && changed.has(c.source.threatModelId) && !moved.has(c.id));
+  return (plan.project?.coas ?? []).filter((c) => c.source && !moved.has(c.id) && ((c.source.play === 'formation' && changed.has(c.source.threatModelId)) || byPhase(c.source)));
 }
 
 /**
@@ -23306,6 +23593,63 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
     if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
     applied.push(`threat model ${m.name}`);
   }
+  // Threat COAs (D70): the statement, then the phases (their units, zones and lanes by name, as the formation now is).
+  if (plan.threatCoas || plan.phases) {
+    const fail = (tab, row, column, reason) => problems.push({ tab, row, column, reason });
+    const failed = (tab, row, name, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab, row, column: q.field ?? '', reason: `${name}: ${q.reason}` })));
+    const modelNamed = async (name) => {
+      const listed = await client.ask('threat-model.list');
+      const hit = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === name.toLowerCase());
+      return hit ? client.ask('threat-model.get', { modelId: hit.id }) : { ok: false, error: { message: `"${name}" is not a threat model in this workbook (see the Threats sheet)` } };
+    };
+    for (const x of plan.threatCoas?.changed ?? []) {
+      const got = await client.ask('threat-model.get', { modelId: x.modelId });
+      const r = got.ok ? await client.send('threat-coa.update', { modelId: x.modelId, expectedRevision: got.value.revision, coaId: x.coaId, ...x.fields }) : got;
+      if (r.ok) applied.push(`threat COA ${x.name}`); else failed('Threat COAs', x.line, x.name, r);
+    }
+    for (const x of plan.threatCoas?.added ?? []) {
+      const got = await modelNamed(x.model);
+      if (!got.ok) { fail('Threat COAs', x.line, 'model', got.error.message); continue; }
+      const { rank, name: _n, ...rest } = x.fields;
+      let r = await client.send('threat-coa.add', { modelId: got.value.id, expectedRevision: got.value.revision, name: x.name, ...(rank ? { rank } : {}) });
+      if (r.ok && Object.keys(rest).length) r = await client.send('threat-coa.update', { modelId: r.value.id, expectedRevision: r.value.revision, coaId: r.value.coas.at(-1).id, ...rest });
+      if (r.ok) applied.push(`threat COA ${x.name}`); else failed('Threat COAs', x.line, x.name, r);
+    }
+    for (const x of plan.phases ?? []) {
+      const row = x.phases[0]?.rows[0]?.line ?? 0;
+      const got = await modelNamed(x.model);
+      if (!got.ok) { fail('Phases', row, 'model', got.error.message); continue; }
+      const model = got.value;
+      const coa = model.coas.find((c) => c.name.toLowerCase() === x.coa.toLowerCase());
+      if (!coa) { fail('Phases', row, 'coa', `"${x.coa}" is not a threat COA of ${model.name} (see the Threat COAs sheet)`); continue; }
+      const grid = model.formation.grid;
+      const leafOf = (axis, text) => {
+        const list = grid ? grid[axis].flatMap((b) => (b.parts?.length ? b.parts.map((part) => ({ id: part.id, names: [`${b.name} / ${part.name}`, part.name] })) : [{ id: b.id, names: [b.name] }])) : [];
+        const hits = list.filter((l) => l.names.some((n) => n.toLowerCase() === text.toLowerCase()));
+        return hits.length === 1 ? hits[0].id : null;
+      };
+      const before = problems.length;
+      const phases = x.phases.map((ph) => ({
+        ...(coa.phases?.find((k) => k.name.toLowerCase() === ph.name.toLowerCase()) ? { id: coa.phases.find((k) => k.name.toLowerCase() === ph.name.toLowerCase()).id } : {}),
+        name: ph.name, ...(ph.time ? { time: ph.time } : {}),
+        units: ph.rows.map((e) => {
+          const units = model.formation.units.filter((u) => u.label.toLowerCase() === e.unit.toLowerCase());
+          if (units.length !== 1) { fail('Phases', e.line, 'unit', units.length ? `"${e.unit}" is the name of ${units.length} units of ${model.name}: names must differ to be told apart here` : `"${e.unit}" is not a unit of ${model.name} (see its units sheet)`); return null; }
+          const out = { unit: units[0].id, ...(e.task ? { task: e.task } : {}), ...(e.purpose ? { purpose: e.purpose } : {}), ...(e.out ? { out: true } : {}) };
+          if (e.zone || e.lane) {
+            const zone = leafOf('zones', e.zone); const lane = leafOf('lanes', e.lane);
+            if (!zone || !lane) { fail('Phases', e.line, zone ? 'lane' : 'zone', `"${zone ? e.lane : e.zone}" is not one ${zone ? 'lane' : 'zone'} of ${model.name}`); return null; }
+            out.cell = { zone, lane };
+          } else if ('x' in e) { out.x = e.x; out.y = e.y; }
+          return out;
+        }),
+      }));
+      if (problems.length > before) continue;
+      const r = await client.send('threat-coa.set-phases', { modelId: model.id, expectedRevision: model.revision, coaId: coa.id, phases });
+      if (r.ok) applied.push(`${x.coa} by phase`);
+      else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => { const m = /^phases\[(\d+)\](?:\.units\[(\d+)\])?\.?(.*)$/.exec(q.field ?? ''); return { tab: 'Phases', row: m ? (x.phases[Number(m[1])]?.rows[Number(m[2] ?? 0)]?.line ?? row) : row, column: m?.[3] ?? '', reason: q.reason }; }));
+    }
+  }
   // Situation templates (D68), after the threat models they are laid from.
   const sittempFail = (name, r, column = '') => problems.push(...(r.error.details?.problems ?? [{ field: column, reason: r.error.message }]).map((q) => ({ tab: 'COAs', row: 0, column: q.field ?? column, reason: `${name}: ${q.reason}` })));
   for (const c of followers(plan)) {
@@ -23315,7 +23659,14 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
   }
   for (const x of plan.replaces ?? []) {
     const got = await client.ask('coa.get', { coaId: x.id });
-    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...x.georef }) : got;
+    const { phaseName, ...georef } = x.georef;
+    if (got.ok && phaseName) { // another phase of its COA (D70), by name
+      const model = await client.ask('threat-model.get', { modelId: got.value.source?.threatModelId ?? '' });
+      const phase = model.ok ? model.value.coas.find((c) => c.id === got.value.source.play)?.phases?.find((ph) => ph.name.toLowerCase() === phaseName.toLowerCase()) : null;
+      if (!phase) { problems.push({ tab: 'COAs', row: 0, column: 'phase', reason: `${x.name}: "${phaseName}" is not a phase of its threat COA (see the Phases sheet)` }); continue; }
+      georef.phase = phase.id;
+    }
+    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...georef }) : got;
     if (r.ok) applied.push(`${x.name} (moved)`); else sittempFail(x.name, r);
   }
   if (plan.placements?.length) {
@@ -23324,14 +23675,18 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
       const where = { tab: 'COAs', row: x.line ?? 0 };
       const summary = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === x.model.toLowerCase());
       if (!summary) { problems.push({ ...where, column: 'threat model', reason: `"${x.model}" is not a threat model in this workbook (see the Threats sheet)` }); continue; }
-      let play = 'formation';
+      let play = 'formation'; let phase;
       if (x.play.toLowerCase() !== 'formation') {
         const model = await client.ask('threat-model.get', { modelId: summary.id });
         const coa = model.ok ? model.value.coas.find((k) => k.name.toLowerCase() === x.play.toLowerCase()) : null;
         if (!coa) { problems.push({ ...where, column: 'play', reason: `"${x.play}" is not a threat COA of ${summary.name} (or leave it empty for the formation)` }); continue; }
         play = coa.id;
+        if (x.phaseName) {
+          phase = coa.phases?.find((ph) => ph.name.toLowerCase() === x.phaseName.toLowerCase())?.id;
+          if (!phase) { problems.push({ ...where, column: 'phase', reason: `"${x.phaseName}" is not a phase of ${coa.name} (see the Phases sheet)` }); continue; }
+        }
       }
-      const r = await client.send('threat-coa.place', { modelId: summary.id, play, anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
+      const r = await client.send('threat-coa.place', { modelId: summary.id, play, ...(phase ? { phase } : {}), anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
       if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
     }
   }

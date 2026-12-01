@@ -82,10 +82,15 @@ export function previewPlan(plan) {
         changed: now.filter((u) => was.has(u.id) && !moved(u) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !ids.has(u.id)).map((u) => u.label) };
     }),
+    threatCoas: [
+      ...(plan.threatCoas?.added ?? []).map((x) => ({ action: 'add', name: `${x.model}: ${x.name}`, detail: 'new threat COA' })),
+      ...(plan.threatCoas?.changed ?? []).map((x) => ({ action: 'change', name: x.name, detail: Object.keys(x.fields).flatMap((k) => (k === 'statement' ? Object.keys(x.fields.statement) : [k === 'endState' ? 'end state' : k])).join(', ') })),
+      ...(plan.phases ?? []).map((x) => ({ action: 'change', name: `${x.model}: ${x.coa}`, detail: x.phases.length ? `by phase: ${x.phases.map((ph) => `${ph.name}${ph.time ? ` (${ph.time})` : ''}, ${ph.rows.length} change${ph.rows.length === 1 ? '' : 's'}`).join('; ')}` : 'no longer by phase' })),
+    ],
     // Situation templates (D68): placed new, moved or turned whole, or following their threat model's change.
     sittemps: [
       ...(plan.placements ?? []).map((x) => ({ action: 'add', name: x.name, detail: `${x.model}${x.play === 'formation' ? '' : `, ${x.play}`} at ${mgrsOf(x.anchor)}, facing ${x.bearing}°` })),
-      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
+      ...(plan.replaces ?? []).map((x) => ({ action: 'change', name: x.name, detail: [x.georef.phaseName ? `phase: ${x.georef.phaseName}` : '', x.georef.anchor ? `moved to ${mgrsOf(x.georef.anchor)}` : '', x.georef.bearing !== undefined ? `turned to ${x.georef.bearing}°` : '', x.georef.positions ? `positions: ${x.georef.positions}` : ''].filter(Boolean).join(', ') })),
       ...followers(plan).map((c) => ({ action: 'change', name: c.name, detail: 'follows its threat model (units given a grid of their own stay)' })),
     ],
     events: plan.events ? (() => {
@@ -100,9 +105,13 @@ export function previewPlan(plan) {
 
 /** The situation templates of the threat models whose formation the plan changes (not those it moves anyway). */
 function followers(plan) {
+  const models = plan.project?.threatModels ?? [];
   const changed = new Set((plan.threatModels ?? []).filter((m) => m.id && m.template).map((m) => m.id));
+  // A COA by phase is laid from the formation too, so it follows it; and its own phases changed (D70).
+  const phased = new Set((plan.phases ?? []).map((x) => { const m = models.find((k) => k.name.toLowerCase() === x.model.toLowerCase()); return `${m?.id}|${m?.coas.find((c) => c.name.toLowerCase() === x.coa.toLowerCase())?.id}`; }));
+  const byPhase = (src) => src.play !== 'formation' && (phased.has(`${src.threatModelId}|${src.play}`) || (changed.has(src.threatModelId) && Boolean(models.find((m) => m.id === src.threatModelId)?.coas.find((c) => c.id === src.play)?.phases?.length)));
   const moved = new Set((plan.replaces ?? []).map((x) => x.id));
-  return (plan.project?.coas ?? []).filter((c) => c.source && c.source.play === 'formation' && changed.has(c.source.threatModelId) && !moved.has(c.id));
+  return (plan.project?.coas ?? []).filter((c) => c.source && !moved.has(c.id) && ((c.source.play === 'formation' && changed.has(c.source.threatModelId)) || byPhase(c.source)));
 }
 
 /**
@@ -170,6 +179,63 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
     if (m.template) { const r = await client.send('threat-model.set-template', { modelId: model.id, expectedRevision: model.revision, target: 'formation', template: m.template }); if (!r.ok) { fail(r); continue; } }
     applied.push(`threat model ${m.name}`);
   }
+  // Threat COAs (D70): the statement, then the phases (their units, zones and lanes by name, as the formation now is).
+  if (plan.threatCoas || plan.phases) {
+    const fail = (tab, row, column, reason) => problems.push({ tab, row, column, reason });
+    const failed = (tab, row, name, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab, row, column: q.field ?? '', reason: `${name}: ${q.reason}` })));
+    const modelNamed = async (name) => {
+      const listed = await client.ask('threat-model.list');
+      const hit = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === name.toLowerCase());
+      return hit ? client.ask('threat-model.get', { modelId: hit.id }) : { ok: false, error: { message: `"${name}" is not a threat model in this workbook (see the Threats sheet)` } };
+    };
+    for (const x of plan.threatCoas?.changed ?? []) {
+      const got = await client.ask('threat-model.get', { modelId: x.modelId });
+      const r = got.ok ? await client.send('threat-coa.update', { modelId: x.modelId, expectedRevision: got.value.revision, coaId: x.coaId, ...x.fields }) : got;
+      if (r.ok) applied.push(`threat COA ${x.name}`); else failed('Threat COAs', x.line, x.name, r);
+    }
+    for (const x of plan.threatCoas?.added ?? []) {
+      const got = await modelNamed(x.model);
+      if (!got.ok) { fail('Threat COAs', x.line, 'model', got.error.message); continue; }
+      const { rank, name: _n, ...rest } = x.fields;
+      let r = await client.send('threat-coa.add', { modelId: got.value.id, expectedRevision: got.value.revision, name: x.name, ...(rank ? { rank } : {}) });
+      if (r.ok && Object.keys(rest).length) r = await client.send('threat-coa.update', { modelId: r.value.id, expectedRevision: r.value.revision, coaId: r.value.coas.at(-1).id, ...rest });
+      if (r.ok) applied.push(`threat COA ${x.name}`); else failed('Threat COAs', x.line, x.name, r);
+    }
+    for (const x of plan.phases ?? []) {
+      const row = x.phases[0]?.rows[0]?.line ?? 0;
+      const got = await modelNamed(x.model);
+      if (!got.ok) { fail('Phases', row, 'model', got.error.message); continue; }
+      const model = got.value;
+      const coa = model.coas.find((c) => c.name.toLowerCase() === x.coa.toLowerCase());
+      if (!coa) { fail('Phases', row, 'coa', `"${x.coa}" is not a threat COA of ${model.name} (see the Threat COAs sheet)`); continue; }
+      const grid = model.formation.grid;
+      const leafOf = (axis, text) => {
+        const list = grid ? grid[axis].flatMap((b) => (b.parts?.length ? b.parts.map((part) => ({ id: part.id, names: [`${b.name} / ${part.name}`, part.name] })) : [{ id: b.id, names: [b.name] }])) : [];
+        const hits = list.filter((l) => l.names.some((n) => n.toLowerCase() === text.toLowerCase()));
+        return hits.length === 1 ? hits[0].id : null;
+      };
+      const before = problems.length;
+      const phases = x.phases.map((ph) => ({
+        ...(coa.phases?.find((k) => k.name.toLowerCase() === ph.name.toLowerCase()) ? { id: coa.phases.find((k) => k.name.toLowerCase() === ph.name.toLowerCase()).id } : {}),
+        name: ph.name, ...(ph.time ? { time: ph.time } : {}),
+        units: ph.rows.map((e) => {
+          const units = model.formation.units.filter((u) => u.label.toLowerCase() === e.unit.toLowerCase());
+          if (units.length !== 1) { fail('Phases', e.line, 'unit', units.length ? `"${e.unit}" is the name of ${units.length} units of ${model.name}: names must differ to be told apart here` : `"${e.unit}" is not a unit of ${model.name} (see its units sheet)`); return null; }
+          const out = { unit: units[0].id, ...(e.task ? { task: e.task } : {}), ...(e.purpose ? { purpose: e.purpose } : {}), ...(e.out ? { out: true } : {}) };
+          if (e.zone || e.lane) {
+            const zone = leafOf('zones', e.zone); const lane = leafOf('lanes', e.lane);
+            if (!zone || !lane) { fail('Phases', e.line, zone ? 'lane' : 'zone', `"${zone ? e.lane : e.zone}" is not one ${zone ? 'lane' : 'zone'} of ${model.name}`); return null; }
+            out.cell = { zone, lane };
+          } else if ('x' in e) { out.x = e.x; out.y = e.y; }
+          return out;
+        }),
+      }));
+      if (problems.length > before) continue;
+      const r = await client.send('threat-coa.set-phases', { modelId: model.id, expectedRevision: model.revision, coaId: coa.id, phases });
+      if (r.ok) applied.push(`${x.coa} by phase`);
+      else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => { const m = /^phases\[(\d+)\](?:\.units\[(\d+)\])?\.?(.*)$/.exec(q.field ?? ''); return { tab: 'Phases', row: m ? (x.phases[Number(m[1])]?.rows[Number(m[2] ?? 0)]?.line ?? row) : row, column: m?.[3] ?? '', reason: q.reason }; }));
+    }
+  }
   // Situation templates (D68), after the threat models they are laid from.
   const sittempFail = (name, r, column = '') => problems.push(...(r.error.details?.problems ?? [{ field: column, reason: r.error.message }]).map((q) => ({ tab: 'COAs', row: 0, column: q.field ?? column, reason: `${name}: ${q.reason}` })));
   for (const c of followers(plan)) {
@@ -179,7 +245,14 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
   }
   for (const x of plan.replaces ?? []) {
     const got = await client.ask('coa.get', { coaId: x.id });
-    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...x.georef }) : got;
+    const { phaseName, ...georef } = x.georef;
+    if (got.ok && phaseName) { // another phase of its COA (D70), by name
+      const model = await client.ask('threat-model.get', { modelId: got.value.source?.threatModelId ?? '' });
+      const phase = model.ok ? model.value.coas.find((c) => c.id === got.value.source.play)?.phases?.find((ph) => ph.name.toLowerCase() === phaseName.toLowerCase()) : null;
+      if (!phase) { problems.push({ tab: 'COAs', row: 0, column: 'phase', reason: `${x.name}: "${phaseName}" is not a phase of its threat COA (see the Phases sheet)` }); continue; }
+      georef.phase = phase.id;
+    }
+    const r = got.ok ? await client.send('coa.re-place', { coaId: x.id, expectedRevision: got.value.revision, ...georef }) : got;
     if (r.ok) applied.push(`${x.name} (moved)`); else sittempFail(x.name, r);
   }
   if (plan.placements?.length) {
@@ -188,14 +261,18 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       const where = { tab: 'COAs', row: x.line ?? 0 };
       const summary = (listed.ok ? listed.value : []).find((m) => m.name.toLowerCase() === x.model.toLowerCase());
       if (!summary) { problems.push({ ...where, column: 'threat model', reason: `"${x.model}" is not a threat model in this workbook (see the Threats sheet)` }); continue; }
-      let play = 'formation';
+      let play = 'formation'; let phase;
       if (x.play.toLowerCase() !== 'formation') {
         const model = await client.ask('threat-model.get', { modelId: summary.id });
         const coa = model.ok ? model.value.coas.find((k) => k.name.toLowerCase() === x.play.toLowerCase()) : null;
         if (!coa) { problems.push({ ...where, column: 'play', reason: `"${x.play}" is not a threat COA of ${summary.name} (or leave it empty for the formation)` }); continue; }
         play = coa.id;
+        if (x.phaseName) {
+          phase = coa.phases?.find((ph) => ph.name.toLowerCase() === x.phaseName.toLowerCase())?.id;
+          if (!phase) { problems.push({ ...where, column: 'phase', reason: `"${x.phaseName}" is not a phase of ${coa.name} (see the Phases sheet)` }); continue; }
+        }
       }
-      const r = await client.send('threat-coa.place', { modelId: summary.id, play, anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
+      const r = await client.send('threat-coa.place', { modelId: summary.id, play, ...(phase ? { phase } : {}), anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
       if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
     }
   }

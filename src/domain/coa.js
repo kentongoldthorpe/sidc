@@ -160,18 +160,19 @@ export function parseLink(raw, at = 'link') {
   return { problems: [], value: { key: raw.key, ...(raw.moved ? { moved: true } : {}) } };
 }
 const unlinked = ({ link, ...item }) => item;
-const SOURCE_KEYS = Object.freeze(['threatModelId', 'play', 'anchor', 'bearing', 'positions', 'modelRevision', 'excluded']);
+const SOURCE_KEYS = Object.freeze(['threatModelId', 'play', 'phase', 'anchor', 'bearing', 'positions', 'modelRevision', 'excluded']);
 const POSITION_OPTIONS = Object.freeze(['start', 'end', 'endWithMoves']);
 /** A placed COA's source { threatModelId, play, anchor, bearing, positions, modelRevision?, excluded? }, copied, or null if not valid. */
 export function readSource(s) {
   const valid = isObject(s) && typeof s.threatModelId === 'string' && typeof s.play === 'string' && isObject(s.anchor)
     && Number.isFinite(s.anchor.lat) && Number.isFinite(s.anchor.lng) && Number.isFinite(s.bearing) && POSITION_OPTIONS.includes(s.positions)
     && (s.modelRevision === undefined || Number.isInteger(s.modelRevision))
+    && (s.phase === undefined || (typeof s.phase === 'string' && s.phase !== ''))
     && (s.excluded === undefined || (Array.isArray(s.excluded) && s.excluded.every((k) => typeof k === 'string')))
     && Object.keys(s).every((k) => SOURCE_KEYS.includes(k));
   if (!valid) return null;
   return {
-    threatModelId: s.threatModelId, play: s.play, anchor: { lat: s.anchor.lat, lng: s.anchor.lng }, bearing: s.bearing, positions: s.positions,
+    threatModelId: s.threatModelId, play: s.play, ...(s.phase ? { phase: s.phase } : {}), anchor: { lat: s.anchor.lat, lng: s.anchor.lng }, bearing: s.bearing, positions: s.positions,
     ...(s.modelRevision === undefined ? {} : { modelRevision: s.modelRevision }), ...(s.excluded ? { excluded: [...s.excluded] } : {}),
   };
 }

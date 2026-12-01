@@ -55,13 +55,15 @@ Excel by that name adds what it names when the workbook is opened.
 | Sheet | Holds | Edit in Excel? |
 |---|---|---|
 | `README` | What the file is, the marking, when it was saved, the convention | No |
-| `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, then for a situation template `threat model`, `play`, `anchor`, `bearing`, `positions` (D68), `id` | Name, description, type, slides; anchor, bearing, positions; a new row adds a COA or layer, or places a situation template |
+| `COAs` | The index: every COA and layer: `name`, `sheet` (its sheet name), `type` (COA or layer), `slides` (a layer: on slides and overlays, yes or no), `description`, `version` (the fingerprint, as on paper), counts, then for a situation template `threat model`, `play`, `phase`, `anchor`, `bearing`, `positions` (D68, D70), `id` | Name, description, type, slides; anchor, bearing, positions; a new row adds a COA or layer, or places a situation template |
 | `AO` | The area of operations: one row per corner: `name`, `point`, `mgrs`, `lat`, `lng` | Yes; no rows: no AO |
 | `Types` | Unit types (D66): `name`, `sidc`, `equipment`, `hvt`, `id`. A unit of an order of battle naming one in its `type` column has its equipment | Yes; a new row adds a type, a deleted row removes it |
 | `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `type`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
 | `Threats` | Threat models (D67): `name`, `sheet`, `description`, `facing` (degrees: 0 the front faces up, 90 right), `units`, `id` | Name, description, facing; a new row adds one |
 | `TM_<NAME>_zones` | A threat model's zones, front to back, then its lanes, left to right: `axis` (zone or lane), `name`, `size` (metres), `part of` (the zone or lane a part belongs to), `id` | Yes |
 | `TM_<NAME>_units` | Its units: `label`, `sidc`, `zone`, `lane`, `task`, `purpose`, `hvt`, `x`, `y` (metres, for a unit in no zone), `id` | Yes |
+| `Threat COAs` | Each threat model's COAs (D70): `model`, `name`, `rank` (most likely, most dangerous, other), `who`, `what`, `when`, `where`, `why`, `how`, `end state`, `id` | Yes; a new row adds one (removing one is done in the app) |
+| `Phases` | A threat COA by phase: one row per change: `model`, `coa`, `phase`, `time`, `unit`, `zone`, `lane`, `x`, `y`, `task`, `purpose`, `out` | Yes |
 | `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
 | `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
@@ -79,7 +81,7 @@ the project's own graphics drawn under every COA (`EVENT_TEMP_polygon`, `EVENT_T
 always has a `_units` sheet (to paste into); the other sheets are written when there is something on
 them, and you can add them.
 
-Threat COAs (the plays), a threat template's lines and areas, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the
+A threat COA's own drawn play, a threat template's lines and areas, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the
 app. Every sheet is printed with the marking at the top and bottom of each page.
 
 ### Symbols the standard has no code for
@@ -185,6 +187,28 @@ points drawn in a layer). One row per indicator:
   decision point that is not drawn, an NAI with no indicator, a COA that is not there or that no
   indicator points to, a latest before its earliest, and an NAI whose indicators point to every COA
   alike (it does not tell them apart).
+
+### Threat COAs by phase (D70)
+
+A threat COA is the threat model's formation with changes, phase by phase. In `Phases`, one row is
+one change in one phase:
+
+| model | coa | phase | time | unit | zone | lane | task | purpose | out |
+|---|---|---|---|---|---|---|---|---|---|
+| Olvana | Mobile defense | Disrupt | H-6 | 2/2-21 | Disruption zone | South | Screen | | |
+| Olvana | Mobile defense | Counterattack | H+4 | RES | Battle zone | South | Counterattack | Destroy the penetration | |
+| Olvana | Mobile defense | Counterattack | | 2/2-21 | | | | | X |
+
+- A phase lists only what changes in it. It starts from the phase before; the first starts from the
+  formation (the model's `TM_…_units` sheet). Units not listed stay where they were.
+- `unit` is the unit's name in the threat model; `zone` and `lane` are where it goes (or `x`, `y` in
+  metres); `task` and `purpose` are what it does there; `X` in `out` means it is no longer there.
+- `time` is from H-hour, on any one row of the phase. Phases are in the order they first appear.
+- The COA must be in `Threat COAs` (add a row there for a new one), which also holds its statement.
+- Change the formation and every phase of every COA follows it.
+- A situation template has a `phase` (its name, in the `COAs` sheet): change it to move the same
+  units on the map to that phase. With `positions` `endWithMoves`, a unit that moved gets an arrow
+  from where it was in the phase before.
 
 ### Equipment and the roll-up (D55)
 

@@ -17,7 +17,8 @@ import { jsonEqual, LABEL_MAX, parseSymbolFields } from './map-symbol.js';
 import { GRAPHIC_KINDS, SIDES, GRAPHIC_LABEL_MAX, ANNOTATION_MAX, MAX_POINTS, MAX_RADIUS, shapeOf } from './graphic.js';
 import { NAME_MAX } from './coa.js';
 import { parseWeapons, parseDetails, shapeWeapon, MAX_UNIT_WEAPONS } from './weapon.js';
-import { parseGrid, parseCell, layout } from './zone-grid.js';
+import { parseGrid, parseCell, layout, leaves } from './zone-grid.js';
+import { hourOf, hourText } from './event-matrix.js';
 
 export const MODEL_DESCRIPTION_MAX = 4000;
 export const TEMPLATE_EXTENT = 200_000; // metres from the reference point
@@ -230,7 +231,7 @@ export function readThreatModel(doc, systemsById = null) {
   if (checkModelFields({ name: doc.name, description: doc.description ?? '' }).length) return null;
   const formation = parseTemplate(doc.formation, { newId: () => null, systemsById });
   if (formation.problems.length || !Array.isArray(doc.coas)) return null;
-  const coas = doc.coas.map((c) => readCoa(c, systemsById));
+  const coas = doc.coas.map((c) => readCoa(c, systemsById, formation.value));
   if (coas.some((c) => c === null)) return null;
   return deepFreeze({
     id: doc.id, revision: doc.revision, name: doc.name, description: doc.description ?? '',
@@ -309,13 +310,139 @@ export function removeThreatCoa(model, { coaId }, { now }) {
   return coasChanged(model, model.coas.filter((c) => c.id !== coaId), now);
 }
 
+// ---- a threat COA by phase (D70) ----
+// A COA with phases is not a copy of the formation: it is the formation with exceptions, phase by
+// phase. Each phase lists only what changes in it (a unit to another zone and lane, a new task, a
+// unit leaving); a later phase starts from the one before. Units keep the formation's ids, so a
+// situation template moves from phase to phase as the same units.
+//
+//   Phase     { id, name, time?: "H+2", units: Exception[] }
+//   Exception { unit: <formation unit id>, cell?: { zone, lane } | x?, y?, task?, purpose?, out?: true }
+
+export const MAX_PHASES = 20;
+export const PHASE_NAME_MAX = 60;
+const EXCEPTION_KEYS = Object.freeze(['unit', 'cell', 'x', 'y', 'task', 'purpose', 'out']);
+
+/**
+ * Check a COA's phases against the formation they change. `strict`: a unit, zone or lane that is not
+ * in the formation is a problem (a command); otherwise it is kept and skipped when applied (storage:
+ * the formation may have changed since).
+ * @returns {{ problems: object[], value?: object[] }}
+ */
+export function parsePhases(raw, formation, { newId = () => null, field = 'phases', strict = true } = {}) {
+  if (!Array.isArray(raw) || raw.length > MAX_PHASES) return { problems: [{ field, reason: `must be a list of at most ${MAX_PHASES} phases` }] };
+  const problems = [];
+  const unitIds = new Set(formation.units.map((u) => u.id));
+  const zones = new Set(formation.grid ? leaves(formation.grid.zones).map((z) => z.id) : []);
+  const lanes = new Set(formation.grid ? leaves(formation.grid.lanes).map((l) => l.id) : []);
+  const ids = new Set(); const names = new Set();
+  const phases = raw.map((p, i) => {
+    const at = `${field}[${i}]`;
+    if (!isObject(p)) { problems.push({ field: at, reason: 'must be an object { id?, name, time?, units }' }); return null; }
+    const before = problems.length;
+    problems.push(...Object.keys(p).filter((k) => !['id', 'name', 'time', 'units'].includes(k)).map((k) => ({ field: `${at}.${k}`, reason: 'unknown field' })));
+    const id = p.id ?? newId('ph');
+    if (typeof id !== 'string' || id.trim() === '' || id.length > 128 || ids.has(id)) problems.push({ field: `${at}.id`, reason: ids.has(id) ? 'is used twice' : 'must be a non-blank id' });
+    ids.add(id);
+    problems.push(...checkText(`${at}.name`, p.name, PHASE_NAME_MAX, true));
+    if (typeof p.name === 'string' && names.has(p.name.trim().toLowerCase())) problems.push({ field: `${at}.name`, reason: 'is the name of another phase of this COA' });
+    if (typeof p.name === 'string') names.add(p.name.trim().toLowerCase());
+    const time = typeof p.time === 'string' ? p.time.trim() : p.time;
+    if (time !== undefined && time !== '' && hourOf(time) === null) problems.push({ field: `${at}.time`, reason: 'must be a time from H-hour, like H+5 or H-24' });
+    const list = Array.isArray(p.units) ? p.units : (problems.push({ field: `${at}.units`, reason: 'must be a list' }), []);
+    const seen = new Set();
+    const units = list.map((e, j) => {
+      const where = `${at}.units[${j}]`;
+      if (!isObject(e) || typeof e.unit !== 'string' || !e.unit) { problems.push({ field: `${where}.unit`, reason: 'is required: a unit of the formation' }); return null; }
+      problems.push(...Object.keys(e).filter((k) => !EXCEPTION_KEYS.includes(k)).map((k) => ({ field: `${where}.${k}`, reason: 'unknown field' })));
+      if (strict && !unitIds.has(e.unit)) problems.push({ field: `${where}.unit`, reason: 'is not a unit of the formation' });
+      if (seen.has(e.unit)) problems.push({ field: `${where}.unit`, reason: 'is listed twice in this phase' });
+      seen.add(e.unit);
+      const out = { unit: e.unit };
+      if (e.cell !== undefined) {
+        if (!isObject(e.cell) || typeof e.cell.zone !== 'string' || typeof e.cell.lane !== 'string') problems.push({ field: `${where}.cell`, reason: 'must be { zone, lane }' });
+        else if (strict && !(zones.has(e.cell.zone) && lanes.has(e.cell.lane))) problems.push({ field: `${where}.cell`, reason: 'is not a zone and lane of the formation' });
+        else out.cell = { zone: e.cell.zone, lane: e.cell.lane };
+        if ('x' in e || 'y' in e) problems.push({ field: `${where}.x`, reason: 'is not used with a zone and lane' });
+      } else if ('x' in e || 'y' in e) {
+        const at2 = parsePoint({ x: e.x, y: e.y }, where);
+        if (at2.problems) problems.push(...at2.problems); else { out.x = e.x; out.y = e.y; }
+      }
+      problems.push(...checkText(`${where}.task`, e.task ?? '', TASK_MAX, false), ...checkText(`${where}.purpose`, e.purpose ?? '', PURPOSE_MAX, false));
+      if (typeof e.task === 'string' && e.task.trim()) out.task = e.task.trim();
+      if (typeof e.purpose === 'string' && e.purpose.trim()) out.purpose = e.purpose.trim();
+      if ('out' in e && e.out !== true) problems.push({ field: `${where}.out`, reason: 'must be true (the unit is no longer there) or left out' });
+      if (e.out === true) out.out = true;
+      return out;
+    });
+    if (problems.length > before) return null;
+    return { id, name: p.name.trim(), ...(time ? { time: hourText(hourOf(time)) } : {}), units };
+  });
+  return problems.length ? { problems } : { problems: [], value: phases };
+}
+
+/** Set a COA's phases (the whole list; [] makes it a plain play again). */
+export function setThreatCoaPhases(model, { coaId, phases }, { now, newId }) {
+  const index = model.coas.findIndex((c) => c.id === coaId);
+  if (index === -1) return coaNotFound(model, coaId);
+  const parsed = parsePhases(phases, model.formation, { newId });
+  if (parsed.problems.length) return invalid(parsed.problems);
+  const current = model.coas[index];
+  const { phases: _old, ...rest } = current;
+  const next = parsed.value.length ? { ...rest, phases: parsed.value } : rest;
+  if (jsonEqual(next, current)) return ok({ model, events: [] });
+  return coasChanged(model, model.coas.map((c, i) => (i === index ? next : c)), now);
+}
+
+/** Where a phase is in its COA: its index, or 0 (the first) when it is not named or not there. */
+export const phaseIndex = (coa, phase) => Math.max(0, (coa.phases ?? []).findIndex((p) => p.id === phase));
+
+/**
+ * The template of a COA at a phase: the formation with the exceptions of every phase up to it, laid
+ * out. Exceptions naming a unit, zone or lane that is no longer there are skipped.
+ */
+export function phaseTemplate(model, coa, phase) {
+  const formation = model.formation;
+  const upTo = phaseIndex(coa, phase);
+  const zones = new Set(formation.grid ? leaves(formation.grid.zones).map((z) => z.id) : []);
+  const lanes = new Set(formation.grid ? leaves(formation.grid.lanes).map((l) => l.id) : []);
+  let units = formation.units.map((u) => ({ ...u }));
+  for (const p of (coa.phases ?? []).slice(0, upTo + 1)) {
+    for (const e of p.units) {
+      const u = units.find((x) => x.id === e.unit);
+      if (!u) continue;
+      if (e.out) { units = units.filter((x) => x !== u); continue; }
+      if (e.cell && zones.has(e.cell.zone) && lanes.has(e.cell.lane)) {
+        if (!(u.cell && u.cell.zone === e.cell.zone && u.cell.lane === e.cell.lane)) {
+          const last = Math.max(-1, ...units.filter((x) => x !== u && x.cell?.zone === e.cell.zone && x.cell?.lane === e.cell.lane).map((x) => x.cell.slot));
+          u.cell = { zone: e.cell.zone, lane: e.cell.lane, slot: last + 1 };
+        }
+      } else if ('x' in e) { delete u.cell; u.x = e.x; u.y = e.y; }
+      if (e.task) u.task = e.task;
+      if (e.purpose) u.purpose = e.purpose;
+    }
+  }
+  const template = { ...formation, units: units.map(({ end: _end, ...u }) => u) };
+  return formation.grid ? layout(template) : template;
+}
+
+/** The template a play is laid from: the formation, a COA's own play, or (a COA with phases) its phase. */
+export function playTemplate(model, play, phase) {
+  if (play === 'formation') return model.formation;
+  const coa = model.coas.find((c) => c.id === play);
+  if (!coa) return null;
+  return coa.phases?.length ? phaseTemplate(model, coa, phase) : coa.template;
+}
+
 /** A stored COA, checked like a new one, or null. */
-function readCoa(raw, systemsById) {
+function readCoa(raw, systemsById, formation = null) {
   if (!isObject(raw) || typeof raw.id !== 'string' || !isObject(raw.statement)) return null;
   if (checkCoaFields({ name: raw.name, rank: raw.rank, statement: raw.statement, endState: raw.endState ?? '' }, []).length) return null;
   const template = parseTemplate(raw.template, { newId: () => null, systemsById });
   if (template.problems.length) return null;
-  return { id: raw.id, name: raw.name, rank: raw.rank, statement: { ...EMPTY_STATEMENT, ...raw.statement }, endState: raw.endState ?? '', template: template.value };
+  const phases = raw.phases === undefined || !formation ? null : parsePhases(raw.phases, formation, { strict: false });
+  if (phases?.problems.length) return null;
+  return { id: raw.id, name: raw.name, rank: raw.rank, statement: { ...EMPTY_STATEMENT, ...raw.statement }, endState: raw.endState ?? '', template: template.value, ...(phases?.value.length ? { phases: phases.value } : {}) };
 }
 
 // ---- a threat model from a file (Epic 5 X-4) ----
@@ -323,7 +450,7 @@ function readCoa(raw, systemsById) {
 export const THREAT_MODEL_FORMAT = 'coa-builder/threat-model';
 export const THREAT_MODEL_FORMAT_VERSION = 1;
 const FILE_MODEL_KEYS = Object.freeze(['name', 'description', 'formation', 'coas']);
-const FILE_COA_KEYS = Object.freeze(['id', 'name', 'rank', 'statement', 'endState', 'template']);
+const FILE_COA_KEYS = Object.freeze(['id', 'name', 'rank', 'statement', 'endState', 'template', 'phases']);
 
 /**
  * A threat model as written in a coa-builder/threat-model file (`model`: name, description,
@@ -349,7 +476,9 @@ export function readModelFile(raw, { knownSidc = () => true } = {}) {
     problems.push(...checkCoaFields(fields, coas).map((p) => ({ ...p, field: `${where}.${p.field}` })));
     const template = parseTemplate(c.template, { newId: () => null, knownSidc, field: `${where}.template` });
     problems.push(...template.problems);
-    coas.push({ id: c.id, name: typeof c.name === 'string' ? c.name.trim() : c.name, rank: fields.rank, statement: { ...EMPTY_STATEMENT, ...(isObject(c.statement) ? trimmedStatement(c.statement) : {}) }, endState: typeof fields.endState === 'string' ? fields.endState.trim() : '', template: template.value });
+    const filePhases = c.phases === undefined || formation.problems.length ? null : parsePhases(c.phases, formation.value, { field: `${where}.phases` });
+    if (filePhases?.problems.length) problems.push(...filePhases.problems);
+    coas.push({ id: c.id, name: typeof c.name === 'string' ? c.name.trim() : c.name, rank: fields.rank, statement: { ...EMPTY_STATEMENT, ...(isObject(c.statement) ? trimmedStatement(c.statement) : {}) }, endState: typeof fields.endState === 'string' ? fields.endState.trim() : '', template: template.value, ...(filePhases?.value?.length ? { phases: filePhases.value } : {}) });
   });
   if (problems.length) return { problems };
   return { problems: [], value: { name: raw.name.trim(), description: (raw.description ?? '').trim(), formation: formation.value, coas } };

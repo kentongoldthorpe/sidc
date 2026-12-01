@@ -49,12 +49,14 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
     if (!model) return;
     slideButton.disabled = true;
     slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep() });
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep() });
     if (destroyed) return;
     slideButton.disabled = false;
     slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;
   }
-  const content = el('div', { class: 'stack' }, list, placeRow, form, editor);
+  // A COA by phase (D70): its phases, to show one on the canvas (and place or draw that one).
+  const phaseRow = el('div', { class: 'stack', dataset: { phases: '' } });
+  const content = el('div', { class: 'stack' }, list, phaseRow, placeRow, form, editor);
   root.replaceChildren(el('div', { class: 'stack' }, empty, content, dialog));
 
   const row = (id, name, meta, badge) => el('li', { dataset: { playId: id } },
@@ -72,6 +74,12 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
     const shown = playSelection.get() === 'formation' ? 'the formation' : model.coas.find((c) => c.id === playSelection.get())?.name ?? 'the formation';
     placeHint.textContent = `Place on map lays ${shown} on the map as a situation template (SITTEMP) COA linked to this play, keeping every distance. Slide (PNG) draws it to scale with its statement.`;
     const coa = model.coas.find((c) => c.id === playSelection.get());
+    const phased = store.phased?.() ?? null;
+    phaseRow.replaceChildren(...(!phased ? [] : [
+      el('p', { class: 'hint', text: `${phased.coa.name} is laid out by phase: each phase is the formation with the changes listed for it (the workbook's Phases sheet). Showing:` }),
+      el('div', { class: 'actions' }, ...phased.coa.phases.map((ph, i) => el('button', { class: i === phased.index ? 'primary' : '', attrs: { type: 'button', 'aria-pressed': String(i === phased.index) }, dataset: { phase: ph.id },
+        text: `${ph.name}${ph.time ? ` (${ph.time})` : ''} · ${ph.units.length}`, on: { click: () => store.phaseSelection.set(ph.id) } }))),
+    ]));
     if (!coa) closeEditor();
     else if (editing?.coaId === coa.id) editing.sync(coa);
     else openEditor(coa);

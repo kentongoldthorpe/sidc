@@ -5,7 +5,7 @@ import { withExtras } from '../../domain/weapon.js';
 import { readModelFile, modelFromFile, THREAT_MODEL_FORMAT, THREAT_MODEL_FORMAT_VERSION } from '../../domain/threat-model.js';
 import { headerFor } from '../queries/export-header.js';
 import { isObject } from '../../shared/values.js';
-import { createThreatModel, updateThreatModel, setTemplate, readThreatModel, modelSummary, addThreatCoa, updateThreatCoa, removeThreatCoa } from '../../domain/threat-model.js';
+import { createThreatModel, updateThreatModel, setTemplate, readThreatModel, modelSummary, addThreatCoa, updateThreatCoa, removeThreatCoa, setThreatCoaPhases } from '../../domain/threat-model.js';
 import { readSystem } from '../../domain/system.js';
 import { placePlay, mergePlacement, POSITIONS } from '../../domain/placement.js';
 import { parseLatLng } from '../../domain/lat-lng.js';
@@ -163,6 +163,17 @@ export const removeCoa = defineMessage({
     mutate({ documentRepository, ctx, modelId, expectedRevision, change: (model) => removeThreatCoa(model, { coaId }, { now: clock.now() }) }),
 });
 
+/**
+ * threat-coa.set-phases { modelId, expectedRevision, coaId, phases: [{ id?, name, time?, units: [{ unit, cell?: { zone, lane } | x?, y?, task?, purpose?, out? }] }] }
+ * (D70): the COA by phase, each phase the exceptions to the formation (and to the phase before). [] makes it a plain play again. → ok(ThreatModel).
+ */
+export const setCoaPhases = defineMessage({
+  kind: 'command', type: 'threat-coa.set-phases', v: 1,
+  required: ['modelId', 'expectedRevision', 'coaId', 'phases'],
+  handle: ({ payload: { modelId, expectedRevision, coaId, phases }, ctx, ports: { documentRepository, clock, ids } }) =>
+    mutate({ documentRepository, ctx, modelId, expectedRevision, change: (model) => setThreatCoaPhases(model, { coaId, phases }, { now: clock.now(), newId: (p) => ids.next(p) }) }),
+});
+
 /** Every placed unit and graphic is checked like any other (e.g. a template that reaches past a pole). Links are kept. */
 function checkPlaced(placed) {
   const problems = [];
@@ -194,7 +205,7 @@ async function replace({ coaStore, documentRepository, coaId, expectedRevision, 
   if (!coa.source) return validationFailed('This COA was not placed from a threat play', [{ field: 'coaId', reason: 'is not linked to a threat play' }]);
   const model = await load(documentRepository, coa.source.threatModelId);
   if (!model.ok) return err(ErrorCode.NOT_FOUND, 'The threat model this COA was placed from is gone', { coaId, modelId: coa.source.threatModelId });
-  const where = { anchor: coa.source.anchor, bearing: coa.source.bearing, positions: coa.source.positions, ...georef };
+  const where = { ...(coa.source.phase ? { phase: coa.source.phase } : {}), anchor: coa.source.anchor, bearing: coa.source.bearing, positions: coa.source.positions, ...georef };
   const placed = placePlay(model.value, { play: coa.source.play, ...where });
   if (!placed) return err(ErrorCode.NOT_FOUND, 'The threat play this COA was placed from is gone', { coaId, modelId: model.value.id, play: coa.source.play });
   const built = checkPlaced(placed);
@@ -206,7 +217,9 @@ async function replace({ coaStore, documentRepository, coaId, expectedRevision, 
 async function sync({ coaStore, ctx, clock, ids, found }) {
   const { coa, model, built, where } = found;
   const merged = mergePlacement(coa, built, { newId: (prefix) => ids.next(prefix) });
-  const source = { ...coa.source, ...where, modelRevision: model.revision };
+  // The phase is the one just placed (none for a play without phases).
+  const { phase: _was, ...source } = { ...coa.source, ...where, modelRevision: model.revision };
+  if (found.placed.source.phase) source.phase = found.placed.source.phase;
   const synced = syncPlacedCoa(coa, { ...merged, source }, { now: clock.now() });
   const saved = await coaStore.save(synced.value.coa, { expectedRevision: coa.revision });
   if (!saved.ok) return saved;
@@ -236,8 +249,8 @@ export const updateFromTemplate = defineMessage({
  * → ok(Coa); emits coa.synced.
  */
 export const rePlace = defineMessage({
-  kind: 'command', type: 'coa.re-place', v: 1, required: ['coaId', 'expectedRevision'], optional: ['anchor', 'bearing', 'positions'],
-  async handle({ payload: { coaId, expectedRevision, anchor, bearing, positions }, ctx, ports: { coaStore, documentRepository, clock, ids } }) {
+  kind: 'command', type: 'coa.re-place', v: 1, required: ['coaId', 'expectedRevision'], optional: ['anchor', 'bearing', 'positions', 'phase'],
+  async handle({ payload: { coaId, expectedRevision, anchor, bearing, positions, phase }, ctx, ports: { coaStore, documentRepository, clock, ids } }) {
     const at = anchor === undefined ? null : parseLatLng(anchor, 'anchor');
     const problems = [
       ...checkId('coaId', coaId), ...checkRevision('expectedRevision', expectedRevision),
@@ -245,7 +258,7 @@ export const rePlace = defineMessage({
       ...(positions === undefined || POSITIONS.includes(positions) ? [] : [{ field: 'positions', reason: `must be one of ${POSITIONS.join(', ')}` }]),
     ];
     if (problems.length) return validationFailed('Invalid coa.re-place payload', problems);
-    const georef = { ...(at ? { anchor: at.value } : {}), ...(bearing === undefined ? {} : { bearing }), ...(positions === undefined ? {} : { positions }) };
+    const georef = { ...(at ? { anchor: at.value } : {}), ...(bearing === undefined ? {} : { bearing }), ...(positions === undefined ? {} : { positions }), ...(typeof phase === 'string' && phase ? { phase } : {}) };
     const found = await replace({ coaStore, documentRepository, coaId, expectedRevision, georef });
     return found.ok ? sync({ coaStore, ctx, clock, ids, found: found.value }) : found;
   },
@@ -282,8 +295,8 @@ export const snapToTemplate = defineMessage({
  */
 export const placeCoa = defineMessage({
   kind: 'command', type: 'threat-coa.place', v: 1,
-  required: ['modelId', 'play', 'anchor', 'bearing', 'positions'], optional: ['name'],
-  async handle({ payload: { modelId, play, anchor, bearing, positions, name }, ctx, ports: { documentRepository, coaStore, clock, ids } }) {
+  required: ['modelId', 'play', 'anchor', 'bearing', 'positions'], optional: ['name', 'phase'],
+  async handle({ payload: { modelId, play, anchor, bearing, positions, name, phase }, ctx, ports: { documentRepository, coaStore, clock, ids } }) {
     const at = parseLatLng(anchor, 'anchor');
     const problems = [
       ...checkId('modelId', modelId),
@@ -296,7 +309,7 @@ export const placeCoa = defineMessage({
     if (problems.length) return validationFailed('Invalid threat-coa.place payload', problems);
     const loaded = await load(documentRepository, modelId);
     if (!loaded.ok) return loaded;
-    const placed = placePlay(loaded.value, { play, anchor: at.value, bearing, positions });
+    const placed = placePlay(loaded.value, { play, ...(typeof phase === 'string' && phase ? { phase } : {}), anchor: at.value, bearing, positions });
     if (!placed) return err(ErrorCode.NOT_FOUND, `Threat COA ${play} not found`, { modelId, coaId: play });
 
     const built = checkPlaced(placed);

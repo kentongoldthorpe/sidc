@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -308,5 +308,73 @@ describe('the event matrix in the workbook (D69)', () => {
     const s = await matrix();
     const bad = await open(await edit(s.bytes, (x) => { rowsOf(x, TABS.events).push(['NAI 3', 'Bridging', '0500']); }));
     assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['Events', 3, 'earliest']]);
+  });
+});
+
+describe('threat COAs by phase in the workbook (D70)', () => {
+  const APC = '10061000151211005851';
+  const ANCHOR = { lat: 38.9, lng: -77.0 };
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  async function phased() {
+    const h = createHarness();
+    // The harness numbers ids from 1 in every app, and opening a workbook starts a new one: use up some
+    // numbers here so a COA added on opening does not get this COA's id (the app's own ids are random).
+    for (let i = 0; i < 40; i += 1) await h.dispatch('coa.create', { name: '' });
+    const m = okValue(await h.dispatch('threat-model.create', { name: 'Olvana' }));
+    const grid = { facing: 0, zones: [{ id: 'z1', name: 'Disruption zone', size: 4000 }, { id: 'z2', name: 'Battle zone', size: 6000 }, { id: 'z3', name: 'Support zone', size: 4000 }], lanes: [{ id: 'l1', name: 'North', size: 3000 }, { id: 'l2', name: 'South', size: 3000 }] };
+    const unit = (id, label, zone, lane) => ({ id, sidc: APC, label, x: 0, y: 0, cell: { zone, lane, slot: 0 } });
+    let r = okValue(await h.dispatch('threat-model.set-template', { modelId: m.id, expectedRevision: 1, target: 'formation', template: { grid, graphics: [], units: [unit('u1', '1/2-21', 'z2', 'l1'), unit('u2', '2/2-21', 'z2', 'l2'), unit('u3', 'RES', 'z3', 'l1')] } }));
+    r = okValue(await h.dispatch('threat-coa.add', { modelId: m.id, expectedRevision: r.revision, name: 'Mobile defense', rank: 'mostLikely' }));
+    const coaId = r.coas[0].id;
+    r = okValue(await h.dispatch('threat-coa.set-phases', { modelId: m.id, expectedRevision: r.revision, coaId, phases: [{ name: 'Disrupt', time: 'H-6', units: [{ unit: 'u2', cell: { zone: 'z1', lane: 'l2' }, task: 'Screen' }] }] }));
+    const coa = okValue(await h.dispatch('threat-coa.place', { modelId: m.id, play: coaId, anchor: ANCHOR, bearing: 0, positions: 'start', name: 'SITTEMP MD' }));
+    return { h, m: r, coaId, coa, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-01T10:00:00Z' }) };
+  }
+
+  it('writes each COA’s statement and its phases as rows by name; untouched, nothing changes', async () => {
+    const { bytes } = await phased();
+    const { sheets } = await readXlsx(bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.threatCoas)[1].slice(0, 3), ['Olvana', 'Mobile defense', 'most likely']);
+    assert.deepEqual(rowsOf(sheets, TABS.phases).slice(1).map((r) => r.slice(0, 10)), [['Olvana', 'Mobile defense', 'Disrupt', 'H-6', '2/2-21', 'Disruption zone', 'South', '', '', 'Screen']]);
+    const [head, row] = rowsOf(sheets, TABS.coas);
+    assert.equal(row[head.indexOf('phase')], 'Disrupt');
+    const o = await open(bytes);
+    assert.deepEqual([o.result.applied, o.preview.threatCoas, o.preview.sittemps], [[], [], []]);
+  });
+
+  it('a phase typed in the sheet, the statement, a new COA; the situation template is moved to the new phase', async () => {
+    const s = await phased();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      rowsOf(sheets, TABS.phases).push(
+        ['Olvana', 'Mobile defense', 'Counterattack', 'H+4', 'RES', 'Battle zone', 'South', '', '', 'Counterattack', 'Destroy the penetration'],
+        ['Olvana', 'Mobile defense', 'Counterattack', '', '2/2-21', '', '', '', '', '', '', 'X'],
+        ['Olvana', 'Delay', 'Withdraw', 'H+8', '1/2-21', 'Support zone', 'North', '', '', 'Delay']);
+      const tc = rowsOf(sheets, TABS.threatCoas);
+      tc[1][THREAT_COA_COLUMNS.indexOf('what')] = 'Defends forward, counterattacks with its reserve';
+      tc.push(['olvana', 'Delay', 'most dangerous', '', 'Trades space for time']);
+      const [head, row] = rowsOf(sheets, TABS.coas);
+      row[head.indexOf('phase')] = 'counterattack'; row[head.indexOf('positions')] = 'endWithMoves';
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.threatCoas.map((x) => [x.action, x.name]), [['add', 'olvana: Delay'], ['change', 'Mobile defense'], ['change', 'Olvana: Mobile defense'], ['change', 'Olvana: Delay']]);
+    assert.deepEqual(o.result.problems, []);
+    const model = okValue(await o.h.query('threat-model.get', { modelId: s.m.id }));
+    const md = model.coas.find((c) => c.name === 'Mobile defense');
+    assert.deepEqual(md.phases.map((p) => [p.name, p.time, p.units.map((e) => [e.unit, e.cell?.zone ?? '', e.out ?? false])]), [['Disrupt', 'H-6', [['u2', 'z1', false]]], ['Counterattack', 'H+4', [['u3', 'z2', false], ['u2', '', true]]]]);
+    assert.equal(md.phases[0].id, s.m.coas[0].phases[0].id, 'a phase keeps its id by its name');
+    assert.equal(md.statement.what, 'Defends forward, counterattacks with its reserve');
+    const delay = model.coas.find((c) => c.name === 'Delay');
+    assert.deepEqual([delay.rank, delay.statement.what, delay.phases[0].units[0].cell.zone], ['mostDangerous', 'Trades space for time', 'z3']);
+    const sittemp = okValue(await o.h.query('coa.get', { coaId: s.coa.id }));
+    assert.equal(sittemp.source.phase, md.phases[1].id);
+    assert.deepEqual(sittemp.symbols.map((u) => u.label).sort(), ['1/2-21', 'RES']);
+    assert.equal(sittemp.graphics.filter((g) => g.kind === 'axisOfAdvance').length, 1);
+  });
+
+  it('names the row of a unit or a zone that is not in the threat model', async () => {
+    const s = await phased();
+    const bad = await open(await edit(s.bytes, (sheets) => { rowsOf(sheets, TABS.phases).push(['Olvana', 'Mobile defense', 'Counterattack', 'H+4', 'Nobody', 'Battle zone', 'South'], ['Olvana', 'Mobile defense', 'Counterattack', '', 'RES', 'Rear', 'South']); }));
+    assert.deepEqual(bad.result.problems.map((p) => [p.tab, p.row, p.column]), [['Phases', 3, 'unit'], ['Phases', 4, 'zone']]);
   });
 });

@@ -145,7 +145,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.events ? 1 : 0) + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -166,6 +166,8 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
         ...(p.threatModels ?? []).map((m) => el('tr', { class: 'change-change', dataset: { change: 'threat-model' } },
           el('td', { class: 'change-action', text: m.isNew ? 'Add' : 'Change' }), el('td', { text: `Threat model ${m.name}` }),
           el('td', { text: [m.renamed ? 'name or description' : '', m.zones ? 'zones and lanes' : '', ...[['added', m.added], ['moved', m.moved], ['changed', m.changed], ['removed', m.removed]].filter(([, l]) => l.length).map(([w, l]) => `${l.length} ${w} (${l.slice(0, 4).join(', ')}${l.length > 4 ? ', …' : ''})`)].filter(Boolean).join('; ') }))),
+        ...(p.threatCoas ?? []).map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: 'threat-coa' } },
+          el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: `Threat COA ${x.name}` }), el('td', { text: x.detail }))),
         ...(p.sittemps ?? []).map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: 'sittemp' } },
           el('td', { class: 'change-action', text: x.action === 'add' ? 'Place' : 'Change' }), el('td', { text: `Situation template ${x.name}` }), el('td', { text: x.detail }))),
         ...(p.events ? [el('tr', { class: 'change-change', dataset: { change: 'events' } },

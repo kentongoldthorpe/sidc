@@ -6,6 +6,7 @@
 import { mgrsOf, parseMgrs } from '../../../domain/mgrs.js';
 import { el, describeError } from './dom.js';
 import { placePlay, POSITIONS } from '../../../domain/placement.js';
+import { playTemplate } from '../../../domain/threat-model.js';
 import { initialBearing } from '../../../domain/geodesy.js';
 import { MAP_SPACE, shapeLayer, weaponRanges, createIconCache, markHvt } from './drawing.js';
 
@@ -30,13 +31,13 @@ export function mountPlacementPreview({ client, L, map, selection, onDone = () =
 
   const iconFor = createIconCache(client, SYMBOL_SIZE);
 
-  const content = () => placePlay(session.model, { play: session.play, anchor: session.anchor, bearing: session.bearing, positions: session.positions });
+  const content = () => placePlay(session.model, { play: session.play, phase: session.phase, anchor: session.anchor, bearing: session.bearing, positions: session.positions });
 
   async function render() {
     if (!session) return;
     const seq = ++renderSeq;
     const placed = content();
-    const template = session.play === 'formation' ? session.model.formation : session.model.coas.find((c) => c.id === session.play)?.template;
+    const template = playTemplate(session.model, session.play, session.phase);
     if (!placed || !template) { cancel(); return; }
     shapes.clearLayers();
     const ranges = weaponRanges(placed.symbols.map((u, i) => ({ ...u, id: `p${i}` })));
@@ -126,7 +127,7 @@ export function mountPlacementPreview({ client, L, map, selection, onDone = () =
     const result = s.coa // moving or turning a placed COA (D30): its georeference changes, nothing is copied
       ? await client.send('coa.re-place', { coaId: s.coa.id, expectedRevision: s.coa.revision, anchor: s.anchor, bearing: s.bearing, positions: s.positions })
       : await client.send('threat-coa.place', {
-        modelId: s.model.id, play: s.play, anchor: s.anchor, bearing: s.bearing, positions: s.positions, ...(name ? { name } : {}),
+        modelId: s.model.id, play: s.play, ...(s.phase ? { phase: s.phase } : {}), anchor: s.anchor, bearing: s.bearing, positions: s.positions, ...(name ? { name } : {}),
       });
     if (session !== s) return;
     if (!result.ok) { control.fail(describeError(result.error)); return; }
@@ -157,13 +158,14 @@ export function mountPlacementPreview({ client, L, map, selection, onDone = () =
    * Start previewing a play. With `coa` (a COA placed from this play), the preview starts at its
    * georeference and Apply moves or turns that COA (coa.re-place) instead of creating a new one.
    */
-  function start({ model, play, coa = null }) {
+  function start({ model, play, coa = null, phase = coa?.source.phase }) {
     stop();
-    const template = play === 'formation' ? model.formation : model.coas.find((c) => c.id === play)?.template;
+    const template = playTemplate(model, play, phase);
     if (!template) return;
     if (coa) map.setView(ll(coa.source.anchor), map.getZoom(), { animate: false });
     const c = map.getCenter();
     session = {
+      phase, // of a COA by phase (D70): the one shown; the first when none is named
       model, play, coa, anchor: coa ? { ...coa.source.anchor } : { lat: c.lat, lng: c.lng }, bearing: coa ? coa.source.bearing : 0,
       positions: coa ? coa.source.positions : template.units.some((u) => u.end) ? 'endWithMoves' : 'start', name: null,
     };

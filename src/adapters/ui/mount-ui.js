@@ -170,7 +170,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     const model = threatStore.get();
     if (!model) return;
     setWorkspace('map');
-    placement.start({ model, play });
+    placement.start({ model, play, phase: threatStore.phased()?.phase.id });
   };
   // Move or turn a placed COA (D30): the same preview, starting where the COA is.
   const rePlaceOnMap = async (coa) => {

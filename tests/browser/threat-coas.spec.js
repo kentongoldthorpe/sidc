@@ -34,7 +34,7 @@ async function setup() {
   cleanups.push(() => { coas.destroy(); editor.destroy(); canvas.destroy(); store.destroy(); host.remove(); });
   await Promise.all([store.ready, canvas.ready, editor.ready, coas.ready]);
   const stored = async () => (await fixture.client.ask('threat-model.get', { modelId: model.id })).value;
-  return { ...fixture, model, playSelection, unitSelection, canvas, canvasEl, coasEl, editorEl, stored };
+  return { ...fixture, model, playSelection, unitSelection, canvas, canvasEl, coasEl, editorEl, stored, store };
 }
 const field = (root, name) => root.querySelector(`[name="${name}"]`);
 const button = (root, label) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
@@ -138,5 +138,26 @@ describe('plays: moves with start and end positions (D26)', () => {
     await waitFor(() => field(s.editorEl, 'unit-x'));
     assert.equal(field(s.editorEl, 'end-x'), null);
     assert.match(s.editorEl.textContent, /Editing the formation/);
+  });
+});
+
+describe('a threat COA by phase (D70)', () => {
+  it('lists its phases; choosing one shows the formation with that phase’s changes; the canvas does not edit it', async () => {
+    const { client, model, playSelection, coasEl, store } = await setup();
+    let m = (await client.send('threat-coa.add', { modelId: model.id, expectedRevision: model.revision, name: 'Envelopment' })).value;
+    const coaId = m.coas[0].id;
+    m = (await client.send('threat-coa.set-phases', { modelId: m.id, expectedRevision: m.revision, coaId, phases: [
+      { name: 'Fix', time: 'H', units: [{ unit: 'u1', task: 'Fix' }] },
+      { name: 'Envelop', time: 'H+3', units: [{ unit: 'u2', x: 2500, y: 1500, task: 'Envelop' }] },
+    ] })).value;
+    playSelection.set(coaId);
+    await waitFor(() => coasEl.querySelectorAll('[data-phases] button').length === 2);
+    assert.deepEqual(texts(coasEl, '[data-phases] button'), ['Fix (H) · 1', 'Envelop (H+3) · 1']);
+    assert.deepEqual(store.template().units.map((u) => [u.label, u.x, u.task ?? '']), [['1 MRC', -900, 'Fix'], ['2 MRC', 900, '']]);
+    coasEl.querySelector(`[data-phase="${m.coas[0].phases[1].id}"]`).click();
+    await waitFor(() => store.template().units[1].x === 2500);
+    assert.deepEqual(store.template().units.map((u) => u.task), ['Fix', 'Envelop'], 'the second phase starts from the first');
+    const refused = await store.saveTemplate((t) => t);
+    assert.match(refused.error.message, /laid out by phase/);
   });
 });

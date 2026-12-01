@@ -4,7 +4,7 @@
 // placePlay builds the content of the situation template (SITTEMP) COA; the core creates it.
 import { gridGraphics } from './zone-grid.js';
 import { destination } from './geodesy.js';
-import { STATEMENT_PARTS } from './threat-model.js';
+import { STATEMENT_PARTS, playTemplate, phaseTemplate, phaseIndex } from './threat-model.js';
 
 const deg = (r) => (r * 180) / Math.PI;
 const RANK_TEXT = Object.freeze({ mostLikely: 'Most likely', mostDangerous: 'Most dangerous', other: '' });
@@ -39,10 +39,15 @@ function describe(model, coa) {
  * @param {{ play: string, anchor: {lat, lng}, bearing: number, positions: 'start'|'end'|'endWithMoves', systems: Map<string, object> }} placement
  * @returns {object|null} null when the play does not exist
  */
-export function placePlay(model, { play, anchor, bearing, positions }) {
+export function placePlay(model, { play, phase, anchor, bearing, positions }) {
   const coa = play === 'formation' ? null : model.coas.find((c) => c.id === play);
   if (play !== 'formation' && !coa) return null;
-  const template = coa ? coa.template : model.formation;
+  // A COA with phases (D70) is the formation with that phase's exceptions; the first when none is named.
+  const phased = Boolean(coa?.phases?.length);
+  const at0 = phased ? phaseIndex(coa, phase) : -1;
+  const shownPhase = phased ? coa.phases[at0] : null;
+  const template = playTemplate(model, play, phase);
+  const before = phased && at0 > 0 ? new Map(phaseTemplate(model, coa, coa.phases[at0 - 1].id).units.map((u) => [u.id, u])) : null;
   const toMap = (p) => round(templateToMap(anchor, bearing, p));
   const at = (u) => (positions === 'start' || !u.end ? u : u.end);
 
@@ -73,12 +78,17 @@ export function placePlay(model, { play, anchor, bearing, positions }) {
     if (positions === 'endWithMoves' && u.end) {
       graphics.push({ kind: 'axisOfAdvance', side: 'hostile', label: '', points: [toMap(u), center], link: { key: `move:${u.id}` } });
     }
+    // By phase: an arrow from where the unit was in the phase before.
+    const was = before?.get(u.id);
+    if (positions === 'endWithMoves' && was && Math.hypot(was.x - u.x, was.y - u.y) > 1) {
+      graphics.push({ kind: 'axisOfAdvance', side: 'hostile', label: '', points: [toMap(was), center], link: { key: `move:${u.id}` } });
+    }
   });
   return {
-    name: `${coa ? coa.name : model.name} (SITTEMP)`,
+    name: `${coa ? coa.name : model.name} (SITTEMP)`, // the phase is not in the name: it changes (source.phase)
     description: describe(model, coa),
     symbols, graphics,
-    source: { threatModelId: model.id, play, anchor, bearing, positions, modelRevision: model.revision },
+    source: { threatModelId: model.id, play, ...(shownPhase ? { phase: shownPhase.id } : {}), anchor, bearing, positions, modelRevision: model.revision },
   };
 }
 
