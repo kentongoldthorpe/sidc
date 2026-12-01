@@ -164,7 +164,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (error) say(describeError(error));
     if (coa === null) { units.clearLayers(); markers.clear(); return; }
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
-    coa = orbatList ? coaAsShown(coa, orbatList.get()) : coa;
+    coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
     if (destroyed || seq !== showSeq) return;
     syncMarkers(coa, icons);

@@ -164,7 +164,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     const seq = ++renderSeq;
     const formation = (model ? store.template() : null) ?? { units: [], graphics: [] }; // the formation or a COA's play
     // Units as task-organised within the template (D60): (-), (+), or the headquarters.
-    const shownUnits = orbatList ? templateAsShown(formation, orbatList.get()).units : formation.units;
+    const shownUnits = orbatList ? templateAsShown(formation, orbatList.get(), { systems: orbatList.systems() }).units : formation.units;
     const icons = await Promise.all(shownUnits.map(iconFor));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();
@@ -174,7 +174,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     graphics.clearLayers();
 
     // Weapon ranges, drawn like the map's (D30). In a play a unit fights where it ends up: show them there.
-    for (const g of weaponRanges(formation.units, (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y }))) {
+    for (const g of weaponRanges(shownUnits, (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y }))) { // rings from equipment too (D63)
       const ring = g.kind === 'rangeRing';
       shapeLayer(L, g, TEMPLATE_SPACE, { weight: 1.5, fillOpacity: 0.07, dashArray: null, interactive: false, className: `coverage coverage-${ring ? 'ring' : 'sector'} role-${g.role}` }).addTo(coverage);
     }

@@ -8,6 +8,7 @@ Each unit holds only its own equipment; the app adds up the units under it (D55,
 | `21_MECH_APC_BDE_master.xlsx` | 21 MECH APC BDE as an app workbook: 67 units with their own equipment, strength, battle book page and notes |
 | `ORBAT_21_MECH_APC_BDE.csv` | The same order of battle as CSV (the ORBAT columns, no strength, page or notes). Use it when a download unpacks the `.xlsx` into a folder of XML files. Import it as it is: opening it in Excel and saving turns the 20-digit symbol codes into numbers |
 | `olvana-equipment-table-checked.csv` | The equipment table, each row checked against the battle book (`Battle book pages`, `Check`) |
+| `olvana-systems.csv` | The equipment catalogue for **Systems › Import CSV…** (D63): each system's role and range, so units get their range rings from their equipment. Only systems the battle book gives a range for (two from the equipment table, marked unverified); EW, radars without a range, UAVs and command vehicles are left out |
 | `build-21-mech-apc-bde.mjs` | Builds the workbook and the CSV: `node docs/orbats/build-21-mech-apc-bde.mjs` |
 
 ## 21 MECH APC BDE

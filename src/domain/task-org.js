@@ -11,6 +11,7 @@
 // Every order-of-battle unit is accounted for: placed, inside a placed unit above it, or missing.
 import { orbatTree, coaStrength, matchOrbatUnits } from './equipment.js';
 import { standardSidc, sidcExtras, joinSidcExtras } from './sidc.js';
+import { withEquipmentWeapons } from './catalogue.js';
 
 const key = (text) => String(text ?? '').trim().toLowerCase();
 export const AMPLIFIERS = Object.freeze({ reduced: '(-)', reinforced: '(+)', both: '(±)' });
@@ -94,9 +95,9 @@ export function asHeadquarters(sidc) {
  * drawn as its headquarters when everything under it is placed, and (with `totals`) its equipment
  * with the units under it that are not placed (D55).
  */
-export function coaAsShown(coa, orbats = [], { totals = false } = {}) {
+export function coaAsShown(coa, orbats = [], { totals = false, systems = [] } = {}) {
   const { units } = taskOrganisation(coa.symbols, orbats);
-  const strength = totals ? coaStrength(coa, orbats) : null;
+  const strength = totals || systems.length ? coaStrength(coa, orbats) : null;
   return {
     ...coa,
     symbols: coa.symbols.map((s) => {
@@ -105,14 +106,16 @@ export function coaAsShown(coa, orbats = [], { totals = false } = {}) {
       let out = s;
       if (t?.state === 'hq') out = { ...out, sidc: asHeadquarters(out.sidc) };
       if (t?.amplifier) out = { ...out, modifiers: { ...(out.modifiers ?? {}), reinforcedReduced: t.amplifier } };
-      if (total && total.includes.length) out = { ...out, details: { ...(out.details ?? {}), equipment: total.total } };
+      if (totals && total && total.includes.length) out = { ...out, details: { ...(out.details ?? {}), equipment: total.total } };
+      // Weapons from its equipment (D63): what it stands for, so a battalion's rings cover its companies' systems.
+      if (systems.length) out = { ...out, weapons: withEquipmentWeapons(out.weapons ?? [], total?.total ?? out.details?.equipment ?? [], systems) };
       return out;
     }),
   };
 }
 
 /** The same for a threat template's units (they are "placed" in the template). */
-export function templateAsShown(template, orbats = []) {
-  const shown = coaAsShown({ symbols: template.units.map((u) => ({ ...u, modifiers: u.modifiers ?? {} })) }, orbats);
+export function templateAsShown(template, orbats = [], { systems = [] } = {}) {
+  const shown = coaAsShown({ symbols: template.units.map((u) => ({ ...u, modifiers: u.modifiers ?? {} })) }, orbats, { systems });
   return { ...template, units: shown.symbols };
 }

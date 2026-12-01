@@ -7,6 +7,7 @@
 // Every edit is one graphic.update through the app client; the layer redraws from events.
 // With a snapper (B-2), a dragged handle snaps: to points (not its own start), to angles from its
 // neighbouring point (a sector's rim from its centre), or to the grid.
+import { coaAsShown } from '../../../domain/task-org.js';
 import { describeError } from './dom.js';
 import { graphicColor, shapeOf } from '../../../domain/graphic.js';
 import { sectorOutlineGeo, destination, initialBearing } from '../../../domain/geodesy.js';
@@ -21,7 +22,7 @@ const MIN_POINTS = { line: 2, area: 3 };
  *   activeCoa: the shared active-COA store (one is created when the layer is mounted on its own).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null }) {
+export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null }) {
   let destroyed = false;
   let coa = null;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -172,7 +173,9 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
   function render() {
     if (destroyed) return;
     handles.clearLayers();
-    const ranges = weaponRanges(coa?.symbols ?? []);
+    // Range rings: units' own weapons and those their equipment brings (D63), as task-organised (D60).
+    const shown = coa && orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
+    const ranges = weaponRanges(shown?.symbols ?? []);
     const wanted = new Map([...ranges, ...(coa?.graphics ?? [])].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
@@ -200,6 +203,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
   document.addEventListener('keydown', onKeydown);
   const unsubscribes = [
     store.subscribe(apply),
+    ...(orbatList ? [orbatList.subscribe(() => render())] : []),
     selection.subscribe(() => graphicSelection.set(null)),
     graphicSelection.subscribe(render),
     ...(drawer ? [drawer.subscribe(render)] : []),

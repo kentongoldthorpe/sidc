@@ -221,8 +221,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   /** Render one COA as a PNG slide with `frame`. @returns {Promise<{ ok: true, png: Blob, fileName: string } | { ok: false, message: string }>} */
   async function renderSlide(coaOnly, frame, dtg) {
     // The project's layers under the COA (Epic 8); its units as task-organised (D60).
-    const orbats = await client.ask('orbat.list');
-    const target = withLayers(orbats.ok ? coaAsShown(coaOnly, orbats.value) : coaOnly, layers?.get() ?? []);
+    const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+    const target = withLayers(orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly, layers?.get() ?? []);
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
     const size = Math.round(SLIDE_SYMBOL_SIZE * k);
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
@@ -305,8 +305,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     // Other systems get each unit as task-organised ((-), (+), HQ: D60) with its equipment and the units
     // under it that are not on the map (D55); the app's own files (JSON, CSV) keep each unit as stored.
     if (!['json', 'csv', 'weapons'].includes(dataFormat)) {
-      const orbats = await client.ask('orbat.list');
-      if (orbats.ok && orbats.value.length) coas.splice(0, coas.length, ...coas.map((c) => coaAsShown(c, orbats.value, { totals: true })));
+      const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+      if (orbats.ok) coas.splice(0, coas.length, ...coas.map((c) => coaAsShown(c, orbats.value, { totals: true, systems: systems.ok ? systems.value : [] })));
     }
     const format = EXPORT_FORMATS[dataFormat];
     const fileName = slideFileName(baseName, formatDtg(new Date().toISOString()), format.extension);

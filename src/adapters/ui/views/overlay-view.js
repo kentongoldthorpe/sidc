@@ -55,8 +55,8 @@ export function mountOverlayView({ client, root, activeCoa, layers = null, prefs
   async function run(action) {
     const stored = activeCoa.get();
     if (!stored) { status.textContent = 'Select a COA first.'; return; }
-    const orbats = await client.ask('orbat.list');
-    const coa = orbats.ok ? coaAsShown(stored, orbats.value) : stored; // as task-organised (D60)
+    const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+    const coa = orbats.ok ? coaAsShown(stored, orbats.value, { systems: systems.ok ? systems.value : [] }) : stored; // as task-organised (D60), rings from equipment (D63)
     const header = await client.ask('export.header', { format: 'coa-builder/overlay', coaIds: [coa.id] });
     if (destroyed) return;
     if (!header.ok) { status.textContent = describeError(header.error); return; }

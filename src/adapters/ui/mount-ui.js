@@ -26,6 +26,7 @@ import { mountTemplateEditorView } from './views/template-editor-view.js';
 import { mountZoneGridView } from './views/zone-grid-view.js';
 import { createOrbatList } from './orbat-list.js';
 import { mountPanelResizer } from './panel-resizer.js';
+import { mountSystemsView } from './views/systems-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
 import { mountThreatCoasView } from './views/threat-coas-view.js';
@@ -195,10 +196,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
     mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
+    mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
-    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper }),
+    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper, orbatList }),
     mountDrawTool({ L, map, drawer, snapper }),
     mountGraphicsView({ client, root: root.querySelector('[data-region="graphics"]'), selection, graphicSelection, drawer, activeCoa }),
     exportView,

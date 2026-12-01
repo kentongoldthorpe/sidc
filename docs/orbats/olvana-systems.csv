@@ -1,0 +1,11 @@
+name,role,maxRange,minRange,arc,source
+"IFV, ZBL-08",direct,4000,,360,"Battle book p.144: 30mm autocannon, 4,000 m"
+"AG, ZTL-11 (105mm)",direct,2000,,360,"Battle book p.145: 105mm rifled gun, 2,000 m"
+"APC, ZSL-08",direct,1500,,360,"Not in the battle book: 12.7mm HMG, 1,500 m from the equipment table (unverified)"
+"MTR, PLL-05 (120mm)",indirect,9500,,360,"Battle book p.146: HE 9.5 km (RAP 13.5 km)"
+"SPG, PLL-09 (122mm)",indirect,18000,,360,"Battle book p.147: HE 18 km (RAP 27 km)"
+"MRL, Type-90B (122mm)",indirect,40000,,360,"Battle book p.148: 40 km"
+"AA, ZBL-08AA",airDefence,4000,,360,"Battle book p.149: 35mm, 4,000 m"
+"SHORAD, HQ-17A",airDefence,12000,,360,"Battle book p.150: 9M330, 12 km"
+"MANPAD, QW-18",airDefence,5000,,360,"Not in the battle book: 5,000 m from the equipment table (unverified)"
+"RDR, SLC-2E",sensor,35000,,360,"Battle book p.148: artillery 35 km, rockets 50 km (p.159 says artillery 27 km)"

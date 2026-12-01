@@ -16,13 +16,16 @@ export async function exportTemplateSlide({ client, model, play, saveFile, doc, 
   if (!settings.ok) return { ok: false, message: describeError(settings.error) };
   const aspect = settings.value.frame?.aspect ?? '16:9';
   const size = Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080));
-  const orbats = await client.ask('orbat.list'); // units as task-organised (D60)
-  const units = orbats.ok ? templateAsShown(shown.template, orbats.value).units : shown.template.units;
+  // Units as task-organised (D60), with the rings their equipment brings (D63).
+  const [orbats, systems] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
+  const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;
+  const units = template.units;
+  const shownModel = play === 'formation' ? { ...model, formation: template } : { ...model, coas: model.coas.map((c) => (c.id === play ? { ...c, template } : c)) };
   const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: u.label, modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size })));
   const failed = previews.find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());
-  const slide = layoutTemplateSlide({ model, play, aspect, marking: settings.value.marking, dtg, symbols: previews.map((r) => r.value), gridStep });
+  const slide = layoutTemplateSlide({ model: shownModel, play, aspect, marking: settings.value.marking, dtg, symbols: previews.map((r) => r.value), gridStep });
   const fileName = slideFileName(shown.title, dtg);
   await saveFile(await canvasToPng(await paintSlide(slide, doc)), fileName);
   return { ok: true, fileName };
