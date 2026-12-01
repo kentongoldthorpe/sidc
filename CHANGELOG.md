@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Coverage on the zone grid** (D65): the panel names units outside air defence and key points (key terrain, DPs, objectives, NAIs/TAIs) out of fires range, offers each air defence and fires unit the cell where it covers the most (*Move there*), or places them all at once (*Place all for coverage*), never uncovering more than it covers.
 - **Import from a battle book (PDF)** (D64) in Orders of battle: pick the PDF, pick one of its organisation charts (all 58 in the Olvana book), name it; each kind of unit gets its symbol and its equipment page (filled in for the medium CA brigade, set once for others and remembered), and the whole order of battle is imported in a second.
 - **Systems (equipment catalogue)** (D63): each system's role and range gives range rings to every unit whose equipment names it, on the map, the threat canvas, slides and overlays, with no weapons typed in; a battalion standing for its companies shows their systems' rings. Import the battle book's catalogue from `docs/orbats/olvana-systems.csv`; the panel names equipment it does not cover yet.
 - A unit placed from an order of battle remembers which unit it is (D62): rename it on the COA and it still counts as placed, with its roll-up and (-)/(+). Units pasted in Excel are matched by name as before; a name used in two orders of battle is flagged.

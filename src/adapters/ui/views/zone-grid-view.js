@@ -8,7 +8,8 @@ import {
   BAND_NAME_MAX, MAX_ARRANGE, MAX_BANDS, MAX_SIZE, MIN_SIZE, addBand, arrange, arrangementOf, assign, bandSize, cellUnits, cells, createGrid, joinBand, layout, leafName, leaves, moveBand, moveInCell, removeBand, renameBand, resizeBand, reverse, setFacing, splitBand, unassign, withGrid,
 } from '../../../domain/zone-grid.js';
 import { orbatTree } from '../../../domain/equipment.js';
-import { taskOrganisation } from '../../../domain/task-org.js';
+import { taskOrganisation, templateAsShown } from '../../../domain/task-org.js';
+import { coverageChecks, suggestCells, placeAllForCoverage, isSupportByFire } from '../../../domain/coverage.js';
 import { distanceText } from './template-canvas.js';
 
 const FACINGS = Object.freeze([[0, 'Up'], [90, 'Right'], [180, 'Down'], [270, 'Left']]);
@@ -18,6 +19,7 @@ const AXIS_WORDS = Object.freeze({ zones: { one: 'zone', title: 'Zones, front to
 export function mountZoneGridView({ client, root, store, cellSelection, summary = null }) {
   let destroyed = false;
   let orbats = [];
+  let systems = [];
   let ids = 0;
   const newId = (p) => `${p}${Date.now().toString(36)}${(ids += 1)}`;
 
@@ -124,6 +126,47 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     }));
   }
 
+  /**
+   * Coverage (D65): units outside every air defence ring, key points out of every fires ring, and for
+   * each air defence and fires unit the cell where it covers the most; or all of them placed at once.
+   * Worked out on the units as shown, with the rings their equipment gives them (D63).
+   */
+  function coverage(t) {
+    const shown = templateAsShown(t, orbats, { systems });
+    const r = coverageChecks(shown);
+    const movers = shown.units.filter(isSupportByFire);
+    const anyRings = shown.units.some((u) => (u.weapons ?? []).some((w) => w.role === 'airDefence' || w.role === 'indirect'));
+    const names = (list, f) => `${list.slice(0, 6).map(f).join(', ')}${list.length > 6 ? ', …' : ''}`;
+    const lines = [];
+    if (!anyRings) lines.push(el('p', { class: 'hint', text: 'No unit here has air defence or indirect-fire rings. Rings come from equipment and the Systems catalogue.' }));
+    else {
+      lines.push(el('p', { class: r.uncoveredUnits.length ? 'hint is-warning' : 'hint', dataset: { coverageAd: '' },
+        text: !r.hasAirDefence ? 'No air defence: every unit is uncovered.' : r.uncoveredUnits.length ? `Outside air defence: ${names(r.uncoveredUnits, (u) => u.label || u.sidc)}.` : 'Every unit is under air defence.' }));
+      lines.push(el('p', { class: r.uncoveredPoints.length ? 'hint is-warning' : 'hint', dataset: { coverageFires: '' },
+        text: !r.points.length ? 'No key points yet: add key terrain, decision points, objectives or NAIs/TAIs for fires to cover.' : r.uncoveredPoints.length ? `Out of fires range: ${names(r.uncoveredPoints, (p) => p.label)}.` : `Fires reach every key point (${r.points.length}).` }));
+      const moves = movers.map((u) => ({ u, best: suggestCells(shown, u.id, { limit: 1 })[0] })).filter(({ best }) => best && !best.here && best.units + best.points * 2 > 0);
+      if (moves.length) {
+        lines.push(el('ul', { class: 'graphic-items', dataset: { coverageMoves: '' } }, ...moves.map(({ u, best }) => el('li', { dataset: { coverageMove: u.id } },
+          el('div', { class: 'list-row' }, el('span', { class: 'unit-label', text: `${u.label || u.sidc} → ${best.name}` }),
+            el('span', { class: 'system-meta', text: [best.units > 0 ? `+${best.units} under AD` : '', best.points > 0 ? `+${best.points} in range` : '', best.units < 0 ? `${best.units} under AD` : '', best.points < 0 ? `${best.points} in range` : ''].filter(Boolean).join(', ') }),
+            el('span', { class: 'actions' }, button('Move there', () => change((x) => assign(x, [u.id], { zone: best.zone, lane: best.lane }), `${u.label} moved to ${best.name}.`))))))));
+        lines.push(el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { placeForCoverage: '' }, text: 'Place all for coverage', on: { click: placeAll } })));
+      } else lines.push(el('p', { class: 'hint', text: movers.length ? 'No move of an air defence or fires unit covers more without uncovering something else.' : 'No air defence or fires unit to move (by its symbol).' }));
+    }
+    return group('coverage', `Coverage${anyRings ? ` · ${r.uncoveredUnits.length + r.uncoveredPoints.length} gap${r.uncoveredUnits.length + r.uncoveredPoints.length === 1 ? '' : 's'}` : ''}`, { gridCoverage: '' }, ...lines);
+  }
+
+  /** A generated layout: every air defence and fires unit to its best cell; the others stay. */
+  function placeAll() {
+    let moved = [];
+    change((x) => {
+      const result = placeAllForCoverage(templateAsShown(x, orbats, { systems }));
+      moved = result.moved;
+      const cellOf = new Map(result.template.units.map((u) => [u.id, u.cell]));
+      return withGrid({ ...x, units: x.units.map((u) => (cellOf.get(u.id) ? { ...u, cell: cellOf.get(u.id) } : u)) }, (g) => g);
+    }).then((ok) => { if (ok) say(moved.length ? `Moved ${moved.map((m) => `${m.label} to ${m.to}`).join('; ')}.` : 'Already placed for the best coverage.'); });
+  }
+
   function renderCell(t) {
     const grid = t.grid;
     const all = cells(grid);
@@ -215,15 +258,17 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
         button('Turn 90°', () => change((x) => setFacing(x, x.grid.facing + 90))),
         button('Reverse front and rear', () => change((x) => reverse(x), 'Front and rear reversed.'))),
       accounting(t),
+      coverage(t),
       bandRows(t, 'zones'), bandRows(t, 'lanes'),
       renderCell(t),
       el('div', { class: 'actions' }, button('Remove zone grid', () => { if (root.ownerDocument.defaultView.confirm('Remove the zone grid? Its units stay where they are.')) change((x) => withGrid(x, () => null), 'Zone grid removed; the units stay where they are.'); }, { class: 'link danger' })));
   }
 
   async function loadOrbats() {
-    const r = await client.ask('orbat.list');
+    const [r, s] = await Promise.all([client.ask('orbat.list'), client.ask('system.list')]);
     if (destroyed) return;
     orbats = r.ok ? r.value : [];
+    systems = s.ok ? s.value : [];
     render();
   }
 
@@ -231,6 +276,7 @@ export function mountZoneGridView({ client, root, store, cellSelection, summary 
     store.subscribe(() => render()),
     cellSelection.subscribe(() => render()),
     client.subscribe('orbat.*', () => loadOrbats()),
+    client.subscribe('system.*', () => loadOrbats()),
   ];
   return { ready: store.ready.then(loadOrbats), destroy() { destroyed = true; offs.forEach((off) => off()); } };
 }

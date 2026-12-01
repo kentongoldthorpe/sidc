@@ -107,3 +107,31 @@ describe('zone grid', () => {
     await waitFor(async () => !(await formation()).units.find((u) => u.label === '2/2-21').cell, { message: 'step 12' });
   });
 });
+
+describe('zone grid coverage (D65)', () => {
+  it('names units outside air defence, and places air defence where it covers them', async () => {
+    const { panel, client, cellSelection, formation } = await setup();
+    await client.send('system.create', { name: 'SAM', role: 'airDefence', maxRange: 4000, arc: 360 });
+    const ad = (await client.send('orbat.create', { name: 'AD', units: [
+      { sidc: '10061000151301020000', label: 'SHORAD', details: { equipment: [{ name: 'SAM', count: 4 }] } },
+      { sidc: APC, label: 'FWD 1' }, { sidc: APC, label: 'FWD 2' },
+    ] })).value;
+    panel.querySelector('[data-make-grid]').click();
+    await waitFor(() => panel.querySelector('[data-grid-axis="zones"]'));
+    const t = await formation();
+    const put = async (index, zone, n) => {
+      cellSelection.set(`${t.grid.zones[zone].id}|${t.grid.lanes[1].id}`);
+      await waitFor(() => panel.querySelector(`[data-grid-cell="${t.grid.zones[zone].id}|${t.grid.lanes[1].id}"]`));
+      choose(field(panel, 'grid-orbat'), ad.id);
+      choose(field(panel, 'grid-orbat-unit'), String(index));
+      button(panel, 'Add to cell').click();
+      await waitFor(async () => (await formation()).units.length === n);
+    };
+    await put(1, 1, 1); await put(2, 1, 2); await put(0, 4, 3); // the forward units in front, the SAM at the rear
+    await waitFor(() => /Outside air defence: FWD 1, FWD 2/.test(panel.querySelector('[data-coverage-ad]')?.textContent ?? ''), { message: 'the gap named' });
+    assert.ok(panel.querySelector('[data-coverage-move]'), 'a better cell offered');
+    panel.querySelector('[data-place-for-coverage]').click();
+    await waitFor(() => /Every unit is under air defence/.test(panel.querySelector('[data-coverage-ad]')?.textContent ?? ''), { message: 'the gap closed' });
+    assert.match(panel.querySelector('[data-grid-status]').textContent, /Moved SHORAD to/);
+  });
+});
