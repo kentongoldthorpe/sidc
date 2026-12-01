@@ -6,6 +6,7 @@ import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
 import { equipmentText, readEquipmentText, rollUp, orbatTree } from '../../../domain/equipment.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
+import { readOrbatFile, importPlan, importOrbats } from '../../files/orbat-import.js';
 
 const DEFAULT_SIDC = '10061000001211000000';
 const THUMB = 28;
@@ -28,6 +29,10 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
   const placedLine = el('p', { class: 'hint', dataset: { orbatPlaced: '' } });
   const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
   const editor = el('div', {});
+  // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
+  const importInput = el('input', { attrs: { type: 'file', hidden: true, accept: '.xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv', 'aria-label': 'Import orders of battle from a file', tabindex: '-1' }, on: { change: onImportFile } });
+  const importPanel = el('div', { dataset: { orbatImport: '' } });
+  let importId = 0;
   const current = () => orbats.find((o) => o.id === currentId) ?? null;
   pick.addEventListener('change', () => { currentId = pick.value || null; prefs?.set('orbat', currentId); editing = null; render(); });
 
@@ -38,6 +43,9 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       el('button', { class: 'link', attrs: { type: 'button' }, text: 'Rename', on: { click: onRename } }),
       el('button', { class: 'link danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onDelete } })),
     el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, newName, el('button', { attrs: { type: 'submit' }, text: 'New ORBAT' })),
+    el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { importOrbat: '' }, text: 'Import ORBAT…', on: { click: () => importInput.click() } }), importInput),
+    el('p', { class: 'hint', text: 'From a workbook (its ORBAT_ sheets: one saved by this app, the master ORBAT, or one made by hand) or a CSV in the ORBAT columns. Only orders of battle are taken; an order of battle with the same name is replaced.' }),
+    importPanel,
     placedLine, table,
     el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
     editor, status));
@@ -82,6 +90,38 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
           el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))),
       equipmentLine(u) ? el('p', { class: 'hint orbat-equipment', dataset: { orbatEquipment: '' }, text: equipmentLine(u) }) : null)));
+  }
+
+  async function onImportFile() {
+    const file = importInput.files?.[0];
+    importInput.value = '';
+    importPanel.replaceChildren();
+    alert.textContent = '';
+    if (!file) return;
+    const read = await readOrbatFile(new Uint8Array(await file.arrayBuffer()), { fileName: file.name, newId: (p) => `${p}-import-${++importId}` });
+    if (destroyed) return;
+    const problemList = (list) => el('ul', { class: 'import-problems' }, ...list.slice(0, 30).map((p) => el('li', { text: `${p.tab}${p.row ? `, row ${p.row}` : ''}${p.column ? `, column ${p.column}` : ''}: ${p.reason}` })));
+    if (read.problems.length) {
+      importPanel.replaceChildren(el('p', { class: 'alert', attrs: { role: 'alert' }, text: `${file.name} was not imported: fix these and try again.` }), problemList(read.problems));
+      return;
+    }
+    if (!read.orbats.length) { alert.textContent = read.notes[0] ?? `${file.name} has no order of battle.`; return; }
+    const plan = importPlan(read.orbats, orbats);
+    const confirm = async () => {
+      const r = await importOrbats(client, plan);
+      if (destroyed) return;
+      if (!r.ok) { importPanel.replaceChildren(el('p', { class: 'alert', attrs: { role: 'alert' }, text: `Imported ${r.imported.length ? r.imported.join(', ') : 'nothing'}; these were not:` }), problemList(r.problems)); return; }
+      importPanel.replaceChildren();
+      await load();
+      const first = orbats.find((o) => o.name.toLowerCase() === plan[0].name.toLowerCase());
+      if (first) { currentId = first.id; prefs?.set('orbat', currentId); render(); }
+      status.textContent = `Imported ${r.imported.join(', ')} from ${file.name}.`;
+    };
+    importPanel.replaceChildren(el('fieldset', { class: 'group' }, el('legend', { text: `Import from ${file.name}` }),
+      el('ul', { class: 'plain' }, ...plan.map((o) => el('li', { dataset: { importRow: o.name }, text: `${o.name}: ${o.units.length} unit${o.units.length === 1 ? '' : 's'}${o.replaces ? ` (replaces the ${o.name} here, ${o.replaces.units} unit${o.replaces.units === 1 ? '' : 's'})` : ' (new)'}` }))),
+      el('div', { class: 'actions' },
+        el('button', { class: 'primary', attrs: { type: 'button' }, text: plan.length === 1 ? 'Import it' : `Import all ${plan.length}`, on: { click: confirm } }),
+        el('button', { attrs: { type: 'button' }, text: 'Cancel', on: { click: () => importPanel.replaceChildren() } }))));
   }
 
   async function load() {

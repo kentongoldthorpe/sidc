@@ -86,6 +86,16 @@ the unit's own, at most twice), `+T:` and up to 4 letters (text in the icon). Fo
 `10061000151100000000+T:SS` a frame with SS in it. The symbol picker writes these; you can type
 them. Other systems (TAK, NVG, GeoJSON) get the code without the extension.
 
+### Importing orders of battle (D56)
+
+**Orders of battle › Import ORBAT…** adds orders of battle to the open workbook without opening
+another project: pick a workbook (`.xlsx`) and every `ORBAT_<NAME>` sheet in it is read (from a
+workbook saved by the app, each unit's details come too; edits made in its sheets count), or a CSV
+file in the ORBAT columns (one order of battle, named after the file: `ORBAT_9_TK_BN.csv` is
+`9 TK BN`). The app lists what it will do, each one **new** or **replaces** the order of battle of the
+same name here, and imports on **Import**. Nothing else in the file is taken; problems are named by
+sheet, row and column and nothing is imported.
+
 ### Equipment and the roll-up (D55)
 
 An order of battle is a tree: a unit's `higherFormation` names its parent (a unit of the same order

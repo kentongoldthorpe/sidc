@@ -69,3 +69,31 @@ describe('orders of battle', () => {
     assert.equal(line('2-21'), 'ZBL-08C ACV x2; ZBL-08 IFV x24; QW-18 x2 with its 2 units (its own: ZBL-08C ACV x2)');
   });
 });
+
+describe('importing orders of battle (D56)', () => {
+  it('reads a CSV, says what it adds or replaces, and imports it on confirm', async () => {
+    const { client } = createTestApp();
+    const APC = '10061000001211020000';
+    await client.send('orbat.create', { name: '9 TK BN', units: [{ sidc: APC, label: 'old' }] });
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    const selection = createSelection(coa.id);
+    const activeCoa = createActiveCoa({ client, selection });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    const input = host.querySelector('input[type="file"]');
+    const csv = 'label,sidc,higherFormation,equipment\r\n9 TK BN,' + APC + ',,\r\n1/9,' + APC + ',9 TK BN,T-72 x10\r\n';
+    const data = new DataTransfer();
+    data.items.add(new File([csv], 'ORBAT_9_TK_BN.csv', { type: 'text/csv' }));
+    input.files = data.files;
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => host.querySelector('[data-import-row]'));
+    assert.equal(host.querySelector('[data-import-row]').textContent, '9 TK BN: 2 units (replaces the 9 TK BN here, 1 unit)');
+    button(host.querySelector('[data-orbat-import]'), 'Import it').click();
+    await waitFor(() => host.querySelector('[data-orbat-unit="1/9"]'));
+    const [o] = (await client.ask('orbat.list')).value;
+    assert.deepEqual(o.units.map((u) => [u.label, u.modifiers.higherFormation ?? '', u.details?.equipment?.[0]?.count ?? 0]), [['9 TK BN', '', 0], ['1/9', '9 TK BN', 10]]);
+    assert.match(host.querySelector('[data-orbat-status]').textContent, /Imported 9 TK BN from ORBAT_9_TK_BN\.csv/);
+  });
+});
