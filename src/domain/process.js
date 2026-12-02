@@ -48,7 +48,7 @@ export function ipoeProcess(project = {}) {
   const steps = [
     { n: 1, title: 'Define the operational environment', items: [
       item('ao', 'Area of operations drawn', ao?.points?.length >= 3, ao?.points?.length >= 3 ? `${ao.name || 'AO'}: ${count(ao.points.length, 'point')}` : 'Map › Area of operations: type or paste its corner grids.', 'map'),
-      item('aoi', 'Area of interest drawn', aoi, aoi ? 'In a layer.' : 'Draw an area labelled AOI in a layer: how far out the enemy can affect the fight.', 'layers'),
+      item('aoi', 'Area of interest drawn', aoi, aoi ? 'In a layer.' : 'Map › Area of interest drafts it: the AO pushed out by the reach of the enemy\'s longest artillery.', 'map'),
       item('gaps', 'Gaps and assumptions written down', gaps.total > 0, gaps.total ? `${gaps.open} open of ${gaps.total}` : 'What the order does not say, and what you assume meanwhile: the table below.', 'process'),
     ] },
     { n: 2, title: 'Describe the environmental effects', items: [

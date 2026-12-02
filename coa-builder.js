@@ -3306,6 +3306,8 @@ Object.defineProperties(__exports, {
   "boxAo": { get: () => boxAo, enumerable: true },
   "insideAo": { get: () => insideAo, enumerable: true },
   "itemsOutside": { get: () => itemsOutside, enumerable: true },
+  "bufferOutline": { get: () => bufferOutline, enumerable: true },
+  "longestIndirectFire": { get: () => longestIndirectFire, enumerable: true },
 });
 // The area of operations (Epic 6 E6-6, D47): one per project, kept with its settings. Items outside it
 // are flagged (never refused): a transposed grid digit usually puts a point kilometres away, outside
@@ -3377,6 +3379,55 @@ function itemsOutside(coa, ao) {
     if (first) out.push({ kind: 'line', id: g.id, name: g.label, position: first });
   }
   return out;
+}
+
+// ---- the area of interest, as a rule of thumb (D77) ----
+
+/**
+ * The outline `metres` beyond a polygon: its hull, pushed out, with rounded corners (hollows in the
+ * outline closer than the buffer fill in anyway). Worked in metres about the polygon's middle.
+ * @param {{ lat: number, lng: number }[]} points @returns {{ lat: number, lng: number }[]} [] for fewer than 3 points or no distance
+ */
+function bufferOutline(points, metres, { stepDegrees = 15 } = {}) {
+  if (!Array.isArray(points) || points.length < 3 || !(metres > 0)) return [];
+  const M = 111320; // metres per degree of latitude
+  const lat0 = points.reduce((s, p) => s + p.lat, 0) / points.length;
+  const lng0 = points.reduce((s, p) => s + p.lng, 0) / points.length;
+  const k = Math.cos((lat0 * Math.PI) / 180);
+  const xy = points.map((p) => [(p.lng - lng0) * M * k, (p.lat - lat0) * M]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => { const h = []; for (const p of list) { while (h.length >= 2 && cross(h.at(-2), h.at(-1), p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+  const hull = [...half(xy), ...half([...xy].reverse())]; // counter-clockwise
+  if (hull.length < 3) return [];
+  const out = [];
+  const step = (stepDegrees * Math.PI) / 180;
+  hull.forEach((v, i) => {
+    const prev = hull[(i - 1 + hull.length) % hull.length];
+    const next = hull[(i + 1) % hull.length];
+    const a1 = Math.atan2(v[1] - prev[1], v[0] - prev[0]) - Math.PI / 2; // outward of the edge arriving
+    let a2 = Math.atan2(next[1] - v[1], next[0] - v[0]) - Math.PI / 2; // outward of the edge leaving
+    while (a2 < a1) a2 += 2 * Math.PI;
+    const n = Math.max(1, Math.ceil((a2 - a1) / step));
+    for (let j = 0; j <= n; j += 1) { const a = a1 + ((a2 - a1) * j) / n; out.push([v[0] + metres * Math.cos(a), v[1] + metres * Math.sin(a)]); }
+  });
+  return out.map(([x, y]) => ({ lat: lat0 + y / M, lng: lng0 + x / (M * k) }));
+}
+
+/**
+ * The longest indirect-fire system in the orders of battle: the usual distance to push the area of
+ * interest out from the area of operations. Units' equipment is looked up in the systems catalogue
+ * by name; a unit's own weapons count too.
+ * @returns {{ name: string, range: number, unit: string } | null}
+ */
+function longestIndirectFire(orbats = [], systems = []) {
+  const byName = new Map(systems.filter((s) => s.role === 'indirect' && s.maxRange > 0).map((s) => [s.name.trim().toLowerCase(), s]));
+  let best = null;
+  const take = (name, range, unit) => { if (!best || range > best.range) best = { name, range, unit }; };
+  for (const u of orbats.flatMap((o) => o.units ?? [])) {
+    for (const e of u.details?.equipment ?? []) { const s = byName.get(e.name.trim().toLowerCase()); if (s) take(s.name, s.maxRange, u.label); }
+    for (const w of u.weapons ?? []) if (w.role === 'indirect' && w.maxRange > 0) take(w.name ?? 'weapon', w.maxRange, u.label);
+  }
+  return best;
 }
 });
 
@@ -7486,7 +7537,7 @@ function ipoeProcess(project = {}) {
   const steps = [
     { n: 1, title: 'Define the operational environment', items: [
       item('ao', 'Area of operations drawn', ao?.points?.length >= 3, ao?.points?.length >= 3 ? `${ao.name || 'AO'}: ${count(ao.points.length, 'point')}` : 'Map › Area of operations: type or paste its corner grids.', 'map'),
-      item('aoi', 'Area of interest drawn', aoi, aoi ? 'In a layer.' : 'Draw an area labelled AOI in a layer: how far out the enemy can affect the fight.', 'layers'),
+      item('aoi', 'Area of interest drawn', aoi, aoi ? 'In a layer.' : 'Map › Area of interest drafts it: the AO pushed out by the reach of the enemy\'s longest artillery.', 'map'),
       item('gaps', 'Gaps and assumptions written down', gaps.total > 0, gaps.total ? `${gaps.open} open of ${gaps.total}` : 'What the order does not say, and what you assume meanwhile: the table below.', 'process'),
     ] },
     { n: 2, title: 'Describe the environmental effects', items: [
@@ -23935,20 +23986,23 @@ function mountOverlayView({ client, root, activeCoa, layers = null, prefs = null
 
 __define("src/adapters/ui/views/ao-view.js", function (__exports) {
 Object.defineProperties(__exports, {
+  "AOI_LAYER": { get: () => AOI_LAYER, enumerable: true },
   "mountAoView": { get: () => mountAoView, enumerable: true },
 });
 // The area of operations (Epic 6 E6-6, D47): set it from two corners (a box square to the grid), from
 // 3 or more points, or from the map view; see it outlined on the map; clear it. Items outside it are
 // flagged in the units list, the COA's panel, the unit editor and update previews (never refused).
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
-const { boxAo } = __require("src/domain/area-of-operations.js");
+const { boxAo, bufferOutline, longestIndirectFire } = __require("src/domain/area-of-operations.js");
 const { toMgrs } = __require("src/domain/mgrs.js");
 const { readTypedPoints } = __require("src/domain/typed-points.js");
 
 /**
  * @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object }} options
  */
-function mountAoView({ client, root, L, map, aoStore }) {
+const AOI_LAYER = 'AOI';
+
+function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   const outline = L.layerGroup().addTo(map);
   const summary = el('p', { dataset: { aoSummary: '' } });
@@ -23958,6 +24012,57 @@ function mountAoView({ client, root, L, map, aoStore }) {
   const note = el('p', { class: 'hint', dataset: { aoNote: '' } });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
   const zoomButton = el('button', { attrs: { type: 'button', hidden: true }, dataset: { zoomAo: '' }, text: 'Zoom to it', on: { click: () => { const ao = aoStore.get(); if (ao?.points?.length) map.fitBounds(L.latLngBounds(ao.points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false }); } } });
+  // The area of interest by rule of thumb (D77): the area of operations pushed out by the reach of the enemy's artillery.
+  const aoiKm = el('input', { attrs: { name: 'aoi-km', type: 'number', min: 1, max: 500, step: 1, inputmode: 'decimal', 'aria-label': 'Distance beyond the area of operations, km' } });
+  const aoiWhy = el('p', { class: 'hint', dataset: { aoiWhy: '' } });
+  const aoiStatus = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { aoiStatus: '' } });
+  const aoiButton = el('button', { attrs: { type: 'button' }, dataset: { draftAoi: '' }, text: 'Draft area of interest', on: { click: onDraftAoi } });
+  const aoiBox = el('fieldset', { class: 'group', dataset: { aoi: '' } }, el('legend', { text: 'Area of interest' }),
+    el('p', { class: 'hint', text: 'A rule of thumb: the area of operations pushed out by the reach of the enemy\'s longest artillery. Drawn as an area labelled AOI in a layer of that name; change the distance, or redraw it by hand.' }),
+    el('div', { class: 'row' }, el('label', { class: 'field' }, el('span', { text: 'Distance beyond the AO (km)' }), aoiKm), aoiButton),
+    aoiWhy, aoiStatus);
+  let aoiTyped = false;
+  aoiKm.addEventListener('input', () => { aoiTyped = true; });
+  async function suggestAoi() {
+    const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
+    if (destroyed || !orbats.ok || !systems.ok || !Array.isArray(orbats.value) || !Array.isArray(systems.value)) return;
+    const best = longestIndirectFire(orbats.value, systems.value);
+    aoiWhy.textContent = best ? `Longest indirect fire in the orders of battle: ${best.name}, ${Math.round(best.range / 100) / 10} km (${best.unit}).`
+      : 'No artillery with a range in the orders of battle yet (Systems gives equipment its range): type a distance.';
+    if (best && !aoiTyped) aoiKm.value = String(Math.ceil(best.range / 1000));
+  }
+  async function onDraftAoi() {
+    const ao = aoStore.get();
+    const km = Number(aoiKm.value);
+    aoiStatus.textContent = '';
+    if (!ao?.points?.length) { error.textContent = 'Set the area of operations first.'; return; }
+    if (!(km > 0)) { error.textContent = 'Give the distance beyond the area of operations, in km.'; return; }
+    const points = bufferOutline(ao.points, km * 1000);
+    const listed = await client.ask('coa.list');
+    if (destroyed) return;
+    if (!listed.ok) { error.textContent = describeError(listed.error); return; }
+    let layer = listed.value.find((c) => c.layer && c.name.toLowerCase() === AOI_LAYER.toLowerCase());
+    if (!layer) {
+      const made = await client.send('coa.create', { name: AOI_LAYER, layer: { slides: true } });
+      if (!made.ok) { error.textContent = describeError(made.error); return; }
+      layer = made.value;
+    }
+    const got = await client.ask('coa.get', { coaId: layer.id });
+    if (destroyed) return;
+    if (!got.ok) { error.textContent = describeError(got.error); return; }
+    const coa = got.value;
+    const isAoi = (g) => g.kind === 'area' && /^AOI\b/i.test(g.label ?? '');
+    const note = `Area of interest: ${ao.name || 'the area of operations'} and ${km} km beyond it (${aoiWhy.textContent.replace(/\.$/, '') || 'a distance typed'}).`;
+    const r = await client.send('coa.restore', { coaId: coa.id, expectedRevision: coa.revision,
+      content: { name: coa.name, description: note.slice(0, 2000), ...(coa.frame ? { frame: coa.frame } : {}), symbols: coa.symbols,
+        graphics: [...coa.graphics.filter((g) => !isAoi(g)), { id: newId(), kind: 'area', side: 'neutral', label: 'AOI', color: '#424242', points }] } });
+    if (destroyed) return;
+    if (!r.ok) { error.textContent = (r.error.details?.problems ?? []).slice(0, 3).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(r.error); return; }
+    error.textContent = '';
+    aoiStatus.textContent = `Drafted: ${km} km beyond ${ao.name || 'the area of operations'}, in the layer ${AOI_LAYER}.`;
+    map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false });
+  }
+
   root.replaceChildren(el('fieldset', { class: 'group', dataset: { ao: '' } }, el('legend', { text: 'Area of operations' }),
     summary,
     field('Name (optional)', name),
@@ -23968,11 +24073,12 @@ function mountAoView({ client, root, L, map, aoStore }) {
       el('button', { attrs: { type: 'button' }, text: 'Use the map view', on: { click: onView } }),
       zoomButton,
       el('button', { class: 'link danger', attrs: { type: 'button' }, dataset: { clearAo: '' }, text: 'Clear', on: { click: () => save(null) } })),
-    el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })));
+    el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })), aoiBox);
 
   function render(ao) {
     outline.clearLayers();
     zoomButton.hidden = !ao;
+    aoiButton.disabled = !ao;
     if (!ao) { summary.textContent = 'Not set.'; return; }
     summary.textContent = `${ao.name || 'Set'}: ${ao.points.length} corners, the first at ${toMgrs(ao.points[0], 2) ?? 'outside MGRS'}.`;
     const poly = L.polygon(ao.points.map((p) => [p.lat, p.lng]), { className: 'ao-outline', interactive: false, fill: false, weight: 2.5, dashArray: '10 6' }).addTo(outline);
@@ -24006,7 +24112,8 @@ function mountAoView({ client, root, L, map, aoStore }) {
 
   const off = aoStore.subscribe((ao) => { render(ao); if (ao) name.value = ao.name; });
   render(aoStore.get());
-  return { destroy() { destroyed = true; off(); outline.remove(); } };
+  const offs = ['orbat.*', 'system.*', 'unit-template.*', 'project.*'].map((t) => client.subscribe(t, () => suggestAoi()));
+  return { ready: suggestAoi(), destroy() { destroyed = true; off(); offs.forEach((x) => x()); outline.remove(); } };
 }
 });
 

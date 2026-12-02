@@ -42,6 +42,29 @@ async function setup() {
 }
 
 describe('area of operations', () => {
+  it('drafts the area of interest (D77): the AO pushed out by the longest enemy artillery in the orders of battle', async () => {
+    const s = await setup();
+    assert.equal(s.panel.querySelector('[data-draft-aoi]').disabled, true, 'needs an area of operations');
+    await s.client.send('system.create', { name: 'MRL, Type-90B (122mm)', role: 'indirect', maxRange: 40000 });
+    await s.client.send('orbat.create', { name: '21 BDE', units: [{ sidc: '10061000151303000000', label: '4/7-21', details: { equipment: [{ name: 'MRL, Type-90B (122mm)', count: 9 }] } }] });
+    await waitFor(() => /MRL, Type-90B \(122mm\), 40 km \(4\/7-21\)/.test(s.panel.querySelector('[data-aoi-why]').textContent));
+    assert.equal(s.panel.querySelector('[name="aoi-km"]').value, '40');
+    type(s.panel.querySelector('[name="ao-points"]'), '18S UJ 2000 0000\n18S UJ 3000 1000');
+    button(s.panel, 'Set').click();
+    await waitFor(() => !s.panel.querySelector('[data-draft-aoi]').disabled);
+    s.panel.querySelector('[data-draft-aoi]').click();
+    await waitFor(() => /40 km beyond/.test(s.panel.querySelector('[data-aoi-status]').textContent));
+    const layer = (await s.client.ask('coa.list')).value.find((c) => c.layer && c.name === 'AOI');
+    const area = (await s.client.ask('coa.get', { coaId: layer.id })).value.graphics;
+    assert.deepEqual(area.map((g) => [g.kind, g.label]), [['area', 'AOI']]);
+    assert.ok(s.aoStore.get().points.every((p) => L.latLngBounds(area[0].points.map((q) => [q.lat, q.lng])).contains([p.lat, p.lng])));
+    type(s.panel.querySelector('[name="aoi-km"]'), '15');
+    s.panel.querySelector('[data-draft-aoi]').click();
+    await waitFor(() => /15 km beyond/.test(s.panel.querySelector('[data-aoi-status]').textContent));
+    assert.equal((await s.client.ask('coa.get', { coaId: layer.id })).value.graphics.length, 1, 'drafted again: replaced, not added');
+    assert.equal((await s.client.ask('process.get')).value.steps[0].items.find((i) => i.key === 'aoi').done, true);
+  });
+
   it('is set from two corners as a box, outlined on the map, and cleared', async () => {
     const s = await setup();
     assert.equal(s.panel.querySelector('[data-ao-summary]').textContent, 'Not set.');

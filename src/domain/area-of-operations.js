@@ -69,3 +69,52 @@ export function itemsOutside(coa, ao) {
   }
   return out;
 }
+
+// ---- the area of interest, as a rule of thumb (D77) ----
+
+/**
+ * The outline `metres` beyond a polygon: its hull, pushed out, with rounded corners (hollows in the
+ * outline closer than the buffer fill in anyway). Worked in metres about the polygon's middle.
+ * @param {{ lat: number, lng: number }[]} points @returns {{ lat: number, lng: number }[]} [] for fewer than 3 points or no distance
+ */
+export function bufferOutline(points, metres, { stepDegrees = 15 } = {}) {
+  if (!Array.isArray(points) || points.length < 3 || !(metres > 0)) return [];
+  const M = 111320; // metres per degree of latitude
+  const lat0 = points.reduce((s, p) => s + p.lat, 0) / points.length;
+  const lng0 = points.reduce((s, p) => s + p.lng, 0) / points.length;
+  const k = Math.cos((lat0 * Math.PI) / 180);
+  const xy = points.map((p) => [(p.lng - lng0) * M * k, (p.lat - lat0) * M]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => { const h = []; for (const p of list) { while (h.length >= 2 && cross(h.at(-2), h.at(-1), p) <= 0) h.pop(); h.push(p); } h.pop(); return h; };
+  const hull = [...half(xy), ...half([...xy].reverse())]; // counter-clockwise
+  if (hull.length < 3) return [];
+  const out = [];
+  const step = (stepDegrees * Math.PI) / 180;
+  hull.forEach((v, i) => {
+    const prev = hull[(i - 1 + hull.length) % hull.length];
+    const next = hull[(i + 1) % hull.length];
+    const a1 = Math.atan2(v[1] - prev[1], v[0] - prev[0]) - Math.PI / 2; // outward of the edge arriving
+    let a2 = Math.atan2(next[1] - v[1], next[0] - v[0]) - Math.PI / 2; // outward of the edge leaving
+    while (a2 < a1) a2 += 2 * Math.PI;
+    const n = Math.max(1, Math.ceil((a2 - a1) / step));
+    for (let j = 0; j <= n; j += 1) { const a = a1 + ((a2 - a1) * j) / n; out.push([v[0] + metres * Math.cos(a), v[1] + metres * Math.sin(a)]); }
+  });
+  return out.map(([x, y]) => ({ lat: lat0 + y / M, lng: lng0 + x / (M * k) }));
+}
+
+/**
+ * The longest indirect-fire system in the orders of battle: the usual distance to push the area of
+ * interest out from the area of operations. Units' equipment is looked up in the systems catalogue
+ * by name; a unit's own weapons count too.
+ * @returns {{ name: string, range: number, unit: string } | null}
+ */
+export function longestIndirectFire(orbats = [], systems = []) {
+  const byName = new Map(systems.filter((s) => s.role === 'indirect' && s.maxRange > 0).map((s) => [s.name.trim().toLowerCase(), s]));
+  let best = null;
+  const take = (name, range, unit) => { if (!best || range > best.range) best = { name, range, unit }; };
+  for (const u of orbats.flatMap((o) => o.units ?? [])) {
+    for (const e of u.details?.equipment ?? []) { const s = byName.get(e.name.trim().toLowerCase()); if (s) take(s.name, s.maxRange, u.label); }
+    for (const w of u.weapons ?? []) if (w.role === 'indirect' && w.maxRange > 0) take(w.name ?? 'weapon', w.maxRange, u.label);
+  }
+  return best;
+}
