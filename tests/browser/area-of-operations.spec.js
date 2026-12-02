@@ -56,7 +56,7 @@ describe('area of operations', () => {
     await waitFor(() => /40 km beyond/.test(s.panel.querySelector('[data-aoi-status]').textContent));
     const layer = (await s.client.ask('coa.list')).value.find((c) => c.layer && c.name === 'AOI');
     const area = (await s.client.ask('coa.get', { coaId: layer.id })).value.graphics;
-    assert.deepEqual(area.map((g) => [g.kind, g.label]), [['area', 'AOI']]);
+    assert.deepEqual(area.map((g) => [g.kind, g.label]), [['line', 'AOI']]);
     assert.ok(s.aoStore.get().points.every((p) => L.latLngBounds(area[0].points.map((q) => [q.lat, q.lng])).contains([p.lat, p.lng])));
     type(s.panel.querySelector('[name="aoi-km"]'), '15');
     s.panel.querySelector('[data-draft-aoi]').click();

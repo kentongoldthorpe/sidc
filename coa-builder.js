@@ -24018,7 +24018,7 @@ function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypt
   const aoiStatus = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { aoiStatus: '' } });
   const aoiButton = el('button', { attrs: { type: 'button' }, dataset: { draftAoi: '' }, text: 'Draft area of interest', on: { click: onDraftAoi } });
   const aoiBox = el('fieldset', { class: 'group', dataset: { aoi: '' } }, el('legend', { text: 'Area of interest' }),
-    el('p', { class: 'hint', text: 'A rule of thumb: the area of operations pushed out by the reach of the enemy\'s longest artillery. Drawn as an area labelled AOI in a layer of that name; change the distance, or redraw it by hand.' }),
+    el('p', { class: 'hint', text: 'A rule of thumb: the area of operations pushed out by the reach of the enemy\'s longest artillery. Drawn as an outline labelled AOI in a layer of that name; change the distance, or redraw it by hand.' }),
     el('div', { class: 'row' }, el('label', { class: 'field' }, el('span', { text: 'Distance beyond the AO (km)' }), aoiKm), aoiButton),
     aoiWhy, aoiStatus);
   let aoiTyped = false;
@@ -24051,11 +24051,11 @@ function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypt
     if (destroyed) return;
     if (!got.ok) { error.textContent = describeError(got.error); return; }
     const coa = got.value;
-    const isAoi = (g) => g.kind === 'area' && /^AOI\b/i.test(g.label ?? '');
+    const isAoi = (g) => /^AOI\b/i.test(g.label ?? '');
     const note = `Area of interest: ${ao.name || 'the area of operations'} and ${km} km beyond it (${aoiWhy.textContent.replace(/\.$/, '') || 'a distance typed'}).`;
     const r = await client.send('coa.restore', { coaId: coa.id, expectedRevision: coa.revision,
       content: { name: coa.name, description: note.slice(0, 2000), ...(coa.frame ? { frame: coa.frame } : {}), symbols: coa.symbols,
-        graphics: [...coa.graphics.filter((g) => !isAoi(g)), { id: newId(), kind: 'area', side: 'neutral', label: 'AOI', color: '#424242', points }] } });
+        graphics: [...coa.graphics.filter((g) => !isAoi(g)), { id: newId(), kind: 'line', side: 'neutral', label: 'AOI', color: '#424242', points: [...points, points[0]] }] } });
     if (destroyed) return;
     if (!r.ok) { error.textContent = (r.error.details?.problems ?? []).slice(0, 3).map((p) => `${p.field}: ${p.reason}`).join('; ') || describeError(r.error); return; }
     error.textContent = '';
