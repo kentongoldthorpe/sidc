@@ -18,7 +18,7 @@ const SLOPE_IDS = Object.freeze(['restricted', 'severe']);
 const FEATURE_CLASSES = DRAFT_CLASSES.filter((c) => !SLOPE_IDS.includes(c.id));
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
-export function mountTerrainView({ client, root, L, map, aoStore, layers = null, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
+export function mountTerrainView({ client, root, L, map, aoStore, layers = null, prefs = null, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   let file = null; // { name, bytes }
   let grid = null;
@@ -40,6 +40,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
   const opts = { restricted: num('restricted', SLOPE_CLASSES.restricted, 'Restricted from (slope %)', 1), severe: num('severe', SLOPE_CLASSES.severe, 'Severely restricted from (slope %)', 1), block: num('block', 150, 'Block size (m)', 10), minKm2: num('min', 0.5, 'Smallest area (km²)', 0.1) };
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
   const shade = el('input', { attrs: { type: 'checkbox', name: 'terrain-relief', checked: true } });
+  const legendOn = el('input', { attrs: { type: 'checkbox', name: 'terrain-legend', ...(prefs?.get('terrainLegend', true) === false ? {} : { checked: true }) } });
   // Only the ground inside the area of operations' outline (not the rectangle round it): on when the AO is used for the area.
   const within = el('input', { attrs: { type: 'checkbox', name: 'terrain-within' } });
   const withinLabel = el('label', { class: 'check' }, within, el('span', { text: 'Only inside the area of operations' }));
@@ -59,12 +60,14 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     withinLabel,
     el('label', { class: 'check' }, show, el('span', { text: 'Show the slope classes on the map' })),
     el('label', { class: 'check' }, shade, el('span', { text: 'Shade the relief (to find your way on the map; works offline)' })),
+    el('label', { class: 'check' }, legendOn, el('span', { text: 'Show the legend on the map' })),
     stats,
     el('div', { class: 'actions' }, draftButton),
     status));
   for (const i of [...Object.values(box), ...Object.values(opts)]) i.addEventListener('change', () => analyse());
   show.addEventListener('change', () => drawOverlay());
   shade.addEventListener('change', () => drawRelief());
+  legendOn.addEventListener('change', () => { prefs?.set('terrainLegend', legendOn.checked); showLegend(); });
   within.addEventListener('change', () => { analyse(); renderFeatures(); });
 
   const value = (i) => (i.value.trim() === '' ? NaN : Number(i.value));
@@ -146,7 +149,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
   };
   let legendShown = false;
   function showLegend() {
-    const want = drafted.length > 0 || Boolean(overlay);
+    const want = legendOn.checked && (drafted.length > 0 || Boolean(overlay));
     if (legendShown) legend.remove();
     if (want) legend.addTo(map);
     legendShown = want;

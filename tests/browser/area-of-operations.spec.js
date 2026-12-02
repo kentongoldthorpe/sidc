@@ -51,8 +51,15 @@ describe('area of operations', () => {
     await waitFor(() => /^AO IRON: 4 corners, the first at 18S UJ 20 00\.$/.test(s.panel.querySelector('[data-ao-summary]').textContent));
     assert.ok(s.container.querySelector('path.ao-outline'));
     assert.equal(mgrsOf(s.aoStore.get().points[2]), '18S UJ 3000 1000');
+    // Zoom to it: the whole AO in view, filling most of the map.
+    s.map.setView([10, 10], 5, { animate: false });
+    s.panel.querySelector('[data-zoom-ao]').click();
+    const view = s.map.getBounds(); const ao = L.latLngBounds(s.aoStore.get().points.map((p) => [p.lat, p.lng]));
+    assert.ok(view.contains(ao), 'the AO is in view');
+    assert.ok((ao.getEast() - ao.getWest()) / (view.getEast() - view.getWest()) > 0.25, 'and fills a good part of the map');
     s.panel.querySelector('[data-clear-ao]').click();
     await waitFor(() => s.panel.querySelector('[data-ao-summary]').textContent === 'Not set.');
+    assert.equal(s.panel.querySelector('[data-zoom-ao]').hidden, true);
     assert.equal(s.container.querySelector('path.ao-outline'), null);
   });
 

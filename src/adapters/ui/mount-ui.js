@@ -138,7 +138,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const coaList = mountCoaListView({ client, root: root.querySelector('[data-region="coa-list"]'), selection, levels: true, prefs: uiPrefs, summary: summary('coas'), backup });
   const layers = createLayersStore({ client, prefs: uiPrefs }); // the project's own graphics, under every COA (Epic 8)
   cleanups.push(() => layers.destroy());
-  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers });
+  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
   const workbookView = session
     ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
@@ -196,11 +196,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
-    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
+    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
-    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, summary: summary('terrain') }), // D71
+    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),

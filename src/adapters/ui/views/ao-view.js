@@ -18,6 +18,7 @@ export function mountAoView({ client, root, L, map, aoStore }) {
   const error = el('p', { class: 'field-error', attrs: { role: 'alert' } });
   const note = el('p', { class: 'hint', dataset: { aoNote: '' } });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+  const zoomButton = el('button', { attrs: { type: 'button', hidden: true }, dataset: { zoomAo: '' }, text: 'Zoom to it', on: { click: () => { const ao = aoStore.get(); if (ao?.points?.length) map.fitBounds(L.latLngBounds(ao.points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false }); } } });
   root.replaceChildren(el('fieldset', { class: 'group', dataset: { ao: '' } }, el('legend', { text: 'Area of operations' }),
     summary,
     field('Name (optional)', name),
@@ -26,11 +27,13 @@ export function mountAoView({ client, root, L, map, aoStore }) {
     el('div', { class: 'actions' },
       el('button', { attrs: { type: 'button' }, text: 'Set', on: { click: onSet } }),
       el('button', { attrs: { type: 'button' }, text: 'Use the map view', on: { click: onView } }),
+      zoomButton,
       el('button', { class: 'link danger', attrs: { type: 'button' }, dataset: { clearAo: '' }, text: 'Clear', on: { click: () => save(null) } })),
     el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })));
 
   function render(ao) {
     outline.clearLayers();
+    zoomButton.hidden = !ao;
     if (!ao) { summary.textContent = 'Not set.'; return; }
     summary.textContent = `${ao.name || 'Set'}: ${ao.points.length} corners, the first at ${toMgrs(ao.points[0], 2) ?? 'outside MGRS'}.`;
     const poly = L.polygon(ao.points.map((p) => [p.lat, p.lng]), { className: 'ao-outline', interactive: false, fill: false, weight: 2.5, dashArray: '10 6' }).addTo(outline);

@@ -76,7 +76,7 @@ const DATA_FORMAT_HINTS = Object.freeze({
   nvg: 'NATO Vector Graphics 2.0, for C2 systems that take NVG overlays.',
 });
 
-export function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa, layers = null }) {
+export function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa, layers = null, aoStore = null }) {
   let destroyed = false;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
   const store = activeCoa ?? ownStore;
@@ -97,6 +97,10 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   const setOwn = el('button', { attrs: { type: 'button' }, text: 'Give this COA its own frame', on: { click: onSetOwn } });
   const useShared = el('button', { attrs: { type: 'button' }, text: 'Use shared frame', on: { click: onUseShared } });
   const zoomTo = el('button', { attrs: { type: 'button' }, text: 'Zoom to frame', on: { click: onZoomTo } });
+  // The slide centred on the area of operations: the map is fitted to it, then that view is the shared frame.
+  const frameAo = el('button', { attrs: { type: 'button', hidden: true }, dataset: { frameAo: '' }, text: 'Frame the area of operations', on: { click: onFrameAo } });
+  const offAo = aoStore?.subscribe((ao) => { frameAo.hidden = !ao; }) ?? null;
+  frameAo.hidden = !aoStore?.get();
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -125,7 +129,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slide frame' }),
       el('div', { class: 'segmented', attrs: { 'aria-label': 'Slide shape' } }, ...aspectRadios.map((r) => segment(r, r.value))),
       status,
-      el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo),
+      el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo, frameAo),
       el('label', { class: 'check' }, showToggle, el('span', { text: 'Show frame on map' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Classification marking' }),
       el('label', { class: 'field' }, el('span', { text: 'Banner text' }), markingText),
@@ -212,6 +216,13 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
 
   async function onSetShared() {
     report(await client.send('settings.update', { expectedRevision: settings.revision, frame: frameFromView(map, preferredAspect) }));
+  }
+
+  async function onFrameAo() {
+    const ao = aoStore?.get();
+    if (!ao?.points?.length) return;
+    map.fitBounds(L.latLngBounds(ao.points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false });
+    await onSetShared();
   }
 
   async function onSetOwn() {
@@ -370,6 +381,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     /** Reload the shared frame and marking (e.g. after a change in another window). */
     refreshSettings: () => loadSettings(),
     destroy() {
+      offAo?.();
       destroyed = true;
       unsubscribes.forEach((off) => off());
       ownStore?.destroy();

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Zoom and framing**: *Zoom to it* for the area of operations, *Zoom* on each layer, and *Frame the area of operations* in Export, which centres the shared slide frame on the AO. The terrain legend on the map can be turned off (Terrain › Show the legend on the map).
 - **Relief shading** in Terrain (D73): the loaded elevation drawn as a shaded picture under the map's lines and units, to find your way offline. **USGS topo** and **Imagery** base maps (United States, need the internet) beside the grid and OpenStreetMap.
 - Terrain drafts can be held to the area of operations' outline (**Only inside the area of operations**), and local roads are drafted only from a length you set (2 km by default), joined through their junctions so a road is one line.
 - **Terrain: water and roads** (D72): load USGS topo map vector sheets (one small zip per 7.5-minute sheet); the Terrain section lists the sheets your area still needs, and drafts streams, water bodies, dry lakes and roads into the MCOO layer in their own colours. The terrain legend is now on slides and printed overlays too.

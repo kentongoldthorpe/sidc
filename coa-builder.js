@@ -15946,7 +15946,7 @@ const SLOPE_IDS = Object.freeze(['restricted', 'severe']);
 const FEATURE_CLASSES = DRAFT_CLASSES.filter((c) => !SLOPE_IDS.includes(c.id));
 
 /** @param {{ client: object, root: HTMLElement, L: object, map: object, aoStore: object, summary?: HTMLElement|null, newId?: () => string }} options */
-function mountTerrainView({ client, root, L, map, aoStore, layers = null, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
+function mountTerrainView({ client, root, L, map, aoStore, layers = null, prefs = null, summary = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   let file = null; // { name, bytes }
   let grid = null;
@@ -15968,6 +15968,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   const opts = { restricted: num('restricted', SLOPE_CLASSES.restricted, 'Restricted from (slope %)', 1), severe: num('severe', SLOPE_CLASSES.severe, 'Severely restricted from (slope %)', 1), block: num('block', 150, 'Block size (m)', 10), minKm2: num('min', 0.5, 'Smallest area (km²)', 0.1) };
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
   const shade = el('input', { attrs: { type: 'checkbox', name: 'terrain-relief', checked: true } });
+  const legendOn = el('input', { attrs: { type: 'checkbox', name: 'terrain-legend', ...(prefs?.get('terrainLegend', true) === false ? {} : { checked: true }) } });
   // Only the ground inside the area of operations' outline (not the rectangle round it): on when the AO is used for the area.
   const within = el('input', { attrs: { type: 'checkbox', name: 'terrain-within' } });
   const withinLabel = el('label', { class: 'check' }, within, el('span', { text: 'Only inside the area of operations' }));
@@ -15987,12 +15988,14 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     withinLabel,
     el('label', { class: 'check' }, show, el('span', { text: 'Show the slope classes on the map' })),
     el('label', { class: 'check' }, shade, el('span', { text: 'Shade the relief (to find your way on the map; works offline)' })),
+    el('label', { class: 'check' }, legendOn, el('span', { text: 'Show the legend on the map' })),
     stats,
     el('div', { class: 'actions' }, draftButton),
     status));
   for (const i of [...Object.values(box), ...Object.values(opts)]) i.addEventListener('change', () => analyse());
   show.addEventListener('change', () => drawOverlay());
   shade.addEventListener('change', () => drawRelief());
+  legendOn.addEventListener('change', () => { prefs?.set('terrainLegend', legendOn.checked); showLegend(); });
   within.addEventListener('change', () => { analyse(); renderFeatures(); });
 
   const value = (i) => (i.value.trim() === '' ? NaN : Number(i.value));
@@ -16074,7 +16077,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   };
   let legendShown = false;
   function showLegend() {
-    const want = drafted.length > 0 || Boolean(overlay);
+    const want = legendOn.checked && (drafted.length > 0 || Boolean(overlay));
     if (legendShown) legend.remove();
     if (want) legend.addTo(map);
     legendShown = want;
@@ -19495,7 +19498,7 @@ const DATA_FORMAT_HINTS = Object.freeze({
   nvg: 'NATO Vector Graphics 2.0, for C2 systems that take NVG overlays.',
 });
 
-function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa, layers = null }) {
+function mountExportView({ client, root, L, map, selection, prefs = createMemoryPrefs(), saveFile = (blob, name) => downloadBlob(blob, name), activeCoa, layers = null, aoStore = null }) {
   let destroyed = false;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
   const store = activeCoa ?? ownStore;
@@ -19516,6 +19519,10 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   const setOwn = el('button', { attrs: { type: 'button' }, text: 'Give this COA its own frame', on: { click: onSetOwn } });
   const useShared = el('button', { attrs: { type: 'button' }, text: 'Use shared frame', on: { click: onUseShared } });
   const zoomTo = el('button', { attrs: { type: 'button' }, text: 'Zoom to frame', on: { click: onZoomTo } });
+  // The slide centred on the area of operations: the map is fitted to it, then that view is the shared frame.
+  const frameAo = el('button', { attrs: { type: 'button', hidden: true }, dataset: { frameAo: '' }, text: 'Frame the area of operations', on: { click: onFrameAo } });
+  const offAo = aoStore?.subscribe((ao) => { frameAo.hidden = !ao; }) ?? null;
+  frameAo.hidden = !aoStore?.get();
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -19544,7 +19551,7 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slide frame' }),
       el('div', { class: 'segmented', attrs: { 'aria-label': 'Slide shape' } }, ...aspectRadios.map((r) => segment(r, r.value))),
       status,
-      el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo),
+      el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo, frameAo),
       el('label', { class: 'check' }, showToggle, el('span', { text: 'Show frame on map' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Classification marking' }),
       el('label', { class: 'field' }, el('span', { text: 'Banner text' }), markingText),
@@ -19631,6 +19638,13 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
 
   async function onSetShared() {
     report(await client.send('settings.update', { expectedRevision: settings.revision, frame: frameFromView(map, preferredAspect) }));
+  }
+
+  async function onFrameAo() {
+    const ao = aoStore?.get();
+    if (!ao?.points?.length) return;
+    map.fitBounds(L.latLngBounds(ao.points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false });
+    await onSetShared();
   }
 
   async function onSetOwn() {
@@ -19789,6 +19803,7 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     /** Reload the shared frame and marking (e.g. after a change in another window). */
     refreshSettings: () => loadSettings(),
     destroy() {
+      offAo?.();
       destroyed = true;
       unsubscribes.forEach((off) => off());
       ownStore?.destroy();
@@ -20821,6 +20836,7 @@ function mountCoaSyncView({ client, root, activeCoa, saveFile, now = () => new D
 
 __define("src/adapters/ui/views/layers-view.js", function (__exports) {
 Object.defineProperties(__exports, {
+  "pointsOf": { get: () => pointsOf, enumerable: true },
   "mountLayersView": { get: () => mountLayersView, enumerable: true },
   "mountLayersOnMap": { get: () => mountLayersOnMap, enumerable: true },
 });
@@ -20831,11 +20847,14 @@ Object.defineProperties(__exports, {
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { MAP_SPACE, shapeLayer, addLabel } = __require("src/adapters/ui/views/drawing.js");
 
+/** Every point of a COA or layer (its units, the corners of its lines and areas, the centres of its rings): what a zoom must show. */
+const pointsOf = (coa) => [...(coa.symbols ?? []).map((s) => s.position), ...(coa.graphics ?? []).flatMap((g) => g.points ?? (g.center ? [g.center] : []))].filter(Boolean);
+
 /**
  * @param {{ client: object, root: HTMLElement, layers: ReturnType<import('../layers-store.js').createLayersStore>,
  *           selection: object, summary?: HTMLElement|null }} options
  */
-function mountLayersView({ client, root, layers, selection, summary = null }) {
+function mountLayersView({ client, root, layers, selection, summary = null, onZoom = null }) {
   let destroyed = false;
   let renaming = null;
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
@@ -20874,6 +20893,7 @@ function mountLayersView({ client, root, layers, selection, summary = null }) {
         el('div', { class: 'coa-actions' },
           el('label', { class: 'check' }, shown, el('span', { text: 'Map' })),
           el('label', { class: 'check' }, slides, el('span', { text: 'Slides' })),
+          onZoom && pointsOf(l).length ? el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom to ${l.name}` }, dataset: { zoomLayer: '' }, text: 'Zoom', on: { click: () => onZoom(pointsOf(l)) } }) : null,
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Rename ${l.name}` }, text: 'Rename', on: { click: () => { renaming = l.id; render(); } } }),
           el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Delete ${l.name}` }, text: 'Delete', on: { click: () => askDelete(l) } })));
     }));
@@ -23497,6 +23517,7 @@ function mountAoView({ client, root, L, map, aoStore }) {
   const error = el('p', { class: 'field-error', attrs: { role: 'alert' } });
   const note = el('p', { class: 'hint', dataset: { aoNote: '' } });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+  const zoomButton = el('button', { attrs: { type: 'button', hidden: true }, dataset: { zoomAo: '' }, text: 'Zoom to it', on: { click: () => { const ao = aoStore.get(); if (ao?.points?.length) map.fitBounds(L.latLngBounds(ao.points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false }); } } });
   root.replaceChildren(el('fieldset', { class: 'group', dataset: { ao: '' } }, el('legend', { text: 'Area of operations' }),
     summary,
     field('Name (optional)', name),
@@ -23505,11 +23526,13 @@ function mountAoView({ client, root, L, map, aoStore }) {
     el('div', { class: 'actions' },
       el('button', { attrs: { type: 'button' }, text: 'Set', on: { click: onSet } }),
       el('button', { attrs: { type: 'button' }, text: 'Use the map view', on: { click: onView } }),
+      zoomButton,
       el('button', { class: 'link danger', attrs: { type: 'button' }, dataset: { clearAo: '' }, text: 'Clear', on: { click: () => save(null) } })),
     el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })));
 
   function render(ao) {
     outline.clearLayers();
+    zoomButton.hidden = !ao;
     if (!ao) { summary.textContent = 'Not set.'; return; }
     summary.textContent = `${ao.name || 'Set'}: ${ao.points.length} corners, the first at ${toMgrs(ao.points[0], 2) ?? 'outside MGRS'}.`;
     const poly = L.polygon(ao.points.map((p) => [p.lat, p.lng]), { className: 'ao-outline', interactive: false, fill: false, weight: 2.5, dashArray: '10 6' }).addTo(outline);
@@ -24081,7 +24104,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   const coaList = mountCoaListView({ client, root: root.querySelector('[data-region="coa-list"]'), selection, levels: true, prefs: uiPrefs, summary: summary('coas'), backup });
   const layers = createLayersStore({ client, prefs: uiPrefs }); // the project's own graphics, under every COA (Epic 8)
   cleanups.push(() => layers.destroy());
-  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers });
+  const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
   const workbookView = session
     ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
@@ -24139,11 +24162,11 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
-    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers') }), // Epic 8
+    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
-    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, summary: summary('terrain') }), // D71
+    mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
     mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),

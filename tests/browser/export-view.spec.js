@@ -324,3 +324,35 @@ function readZip(bytes) {
   }
   return files;
 }
+
+describe('framing the area of operations', () => {
+  it('the map goes to the AO and that view becomes the shared frame, so slides are centred on it', async () => {
+    const fixture = createTestApp();
+    const coa = (await fixture.client.send('coa.create', { name: 'COA 1' })).value;
+    await fixture.client.send('settings.update', { expectedRevision: 0, ao: { name: 'AO', points: [{ lat: 35.1, lng: -116.7 }, { lat: 35.1, lng: -116.3 }, { lat: 35.5, lng: -116.3 }, { lat: 35.5, lng: -116.7 }] } });
+    const { createAoStore } = await import('../../src/adapters/ui/ao-store.js');
+    const aoStore = createAoStore({ client: fixture.client });
+    await aoStore.ready;
+    host = sandbox();
+    const panel = document.createElement('div'); const container = document.createElement('div');
+    container.style.cssText = 'width: 900px; height: 600px;';
+    host.append(panel, container);
+    map = window.L.map(container, { center: [10, 10], zoom: 5 });
+    view = mountExportView({ client: fixture.client, root: panel, L: window.L, map, selection: createSelection(coa.id), prefs: createMemoryPrefs(), aoStore });
+    await view.ready;
+    const frame = panel.querySelector('[data-frame-ao]');
+    assert.equal(frame.hidden, false);
+    frame.click();
+    await waitFor(async () => (await fixture.client.ask('settings.get')).value?.frame);
+    const f = (await fixture.client.ask('settings.get')).value.frame;
+    assert.ok(Math.abs(f.center.lat - 35.3) < 0.05 && Math.abs(f.center.lng - -116.5) < 0.05, JSON.stringify(f.center));
+    aoStore.destroy();
+  });
+
+  it('a layer’s extent is every point of its units, lines, areas and rings', async () => {
+    const { pointsOf } = await import('../../src/adapters/ui/views/layers-view.js');
+    const p = (lat, lng) => ({ lat, lng });
+    assert.deepEqual(pointsOf({ symbols: [{ position: p(1, 2) }], graphics: [{ points: [p(3, 4), p(5, 6)] }, { center: p(7, 8), radius: 100 }] }), [p(1, 2), p(3, 4), p(5, 6), p(7, 8)]);
+    assert.deepEqual(pointsOf({ symbols: [], graphics: [] }), []);
+  });
+});

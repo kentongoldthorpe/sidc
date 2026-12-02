@@ -62,6 +62,11 @@ describe('terrain', () => {
     assert.deepEqual(coa.graphics.map((g) => [g.label, g.color]), [['', '#2e7d32'], ['', '#8a4b08']], 'no labels: the colours and the legend say what they are');
     await waitFor(() => mapEl.querySelector('.terrain-legend'));
     assert.match(mapEl.querySelector('.terrain-legend').textContent, /Restricted terrain \(slope 30 to 45 %\)Severely restricted terrain \(slope over 45 %\)/);
+    const legendOn = panel.querySelector('[name="terrain-legend"]');
+    legendOn.checked = false; legendOn.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(mapEl.querySelector('.terrain-legend'), null, 'the legend can be turned off');
+    legendOn.checked = true; legendOn.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.ok(mapEl.querySelector('.terrain-legend'));
     assert.ok(coa.layer && coa.graphics[0].points.length >= 8);
     // Your own area in the layer stays when the draft is made again with other slopes.
     await client.send('graphic.add', { coaId: coa.id, expectedRevision: coa.revision, kind: 'area', label: 'WADI', points: coa.graphics[1].points.slice(0, 3) });

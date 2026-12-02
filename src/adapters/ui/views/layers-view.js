@@ -5,11 +5,14 @@
 import { el, describeError } from './dom.js';
 import { MAP_SPACE, shapeLayer, addLabel } from './drawing.js';
 
+/** Every point of a COA or layer (its units, the corners of its lines and areas, the centres of its rings): what a zoom must show. */
+export const pointsOf = (coa) => [...(coa.symbols ?? []).map((s) => s.position), ...(coa.graphics ?? []).flatMap((g) => g.points ?? (g.center ? [g.center] : []))].filter(Boolean);
+
 /**
  * @param {{ client: object, root: HTMLElement, layers: ReturnType<import('../layers-store.js').createLayersStore>,
  *           selection: object, summary?: HTMLElement|null }} options
  */
-export function mountLayersView({ client, root, layers, selection, summary = null }) {
+export function mountLayersView({ client, root, layers, selection, summary = null, onZoom = null }) {
   let destroyed = false;
   let renaming = null;
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
@@ -48,6 +51,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
         el('div', { class: 'coa-actions' },
           el('label', { class: 'check' }, shown, el('span', { text: 'Map' })),
           el('label', { class: 'check' }, slides, el('span', { text: 'Slides' })),
+          onZoom && pointsOf(l).length ? el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom to ${l.name}` }, dataset: { zoomLayer: '' }, text: 'Zoom', on: { click: () => onZoom(pointsOf(l)) } }) : null,
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Rename ${l.name}` }, text: 'Rename', on: { click: () => { renaming = l.id; render(); } } }),
           el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Delete ${l.name}` }, text: 'Delete', on: { click: () => askDelete(l) } })));
     }));

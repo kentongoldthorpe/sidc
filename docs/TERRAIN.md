@@ -86,6 +86,16 @@ depth here, a dry lake no season. Decide which are obstacles; delete the rest.
   photography) from the USGS National Map, beside the grid and OpenStreetMap. They need the internet
   and cover the United States; nothing is requested from them unless you choose one.
 
+## Centring the map and the products
+
+- **Map › Area of operations › Zoom to it** brings the whole AO into view; **Layers › Zoom** does the
+  same for a layer (the MCOO, an event template).
+- **Export › Slide frame › Frame the area of operations** goes to the AO and makes that view the
+  shared frame, so every slide is centred on it. For another extent, zoom to it and use *Set shared
+  frame from current view*.
+- **Terrain › Show the legend on the map** turns the map's legend off and on (remembered). Slides and
+  printed overlays keep theirs.
+
 ## What it is not
 
 Slope is all elevation says. The table that gives 30 % and 45 % also classes ground by streams,
