@@ -4,7 +4,9 @@
 // unit template it came from. Placing one copies it into a COA (matched again by name: a COA unit
 // called like an ORBAT unit is that unit); the ORBAT does not move.
 //
-//   Orbat     { id, revision, name, createdAt, updatedAt, units: OrbatUnit[] }
+//   Orbat     { id, revision, name, createdAt, updatedAt, strength?, units: OrbatUnit[] }
+//   strength: the force's strength in percent (1–99, D81); none is full strength. The units keep their
+//   full-strength equipment; the reduced counts are worked out where they are shown (equipment.js).
 //   OrbatUnit { id, sidc, label, modifiers, hvt?, weapons?, details?, template? }
 import { parseSymbolFields } from './map-symbol.js';
 import { isObject } from '../shared/values.js';
@@ -18,6 +20,13 @@ export const ORBAT_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'modifiers'
 const TEMPLATE_NAME_MAX = 60;
 
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The order of battle is not valid', { problems });
+
+/** A strength in percent: a whole number 1–100, or null / nothing for full strength. */
+export function checkOrbatStrength(strength, field = 'strength') {
+  if (strength === undefined || strength === null) return [];
+  return Number.isInteger(strength) && strength >= 1 && strength <= 100 ? [] : [{ field, reason: 'must be a whole number from 1 to 100 (percent)' }];
+}
+const strengthField = (strength) => (Number.isInteger(strength) && strength < 100 ? { strength } : {});
 
 export function checkOrbatName(name, field = 'name') {
   if (typeof name !== 'string' || name.trim() === '') return [{ field, reason: 'must not be blank' }];
@@ -67,22 +76,24 @@ export function parseOrbatUnits(raw, newId, field = 'units', isKnownSidc = () =>
   return problems.length ? { problems } : { problems: [], value: units };
 }
 
-export function createOrbat({ id, name, units = [] }, { now, newId, isKnownSidc }) {
-  const problems = checkOrbatName(name);
+export function createOrbat({ id, name, units = [], strength }, { now, newId, isKnownSidc }) {
+  const problems = [...checkOrbatName(name), ...checkOrbatStrength(strength)];
   const parsed = parseOrbatUnits(units, newId, 'units', isKnownSidc);
   problems.push(...parsed.problems);
   if (problems.length) return invalid(problems);
-  const orbat = deepFreeze({ id, revision: 1, name: name.trim(), createdAt: now, updatedAt: now, units: parsed.value });
+  const orbat = deepFreeze({ id, revision: 1, name: name.trim(), createdAt: now, updatedAt: now, ...strengthField(strength), units: parsed.value });
   return ok({ orbat, events: [{ type: 'orbat.created', v: 1, payload: { orbat } }] });
 }
 
-/** Change the name and/or replace the units (the whole list: the editor sends it). */
+/** Change the name, the strength (null or 100: full) and/or replace the units (the whole list: the editor sends it). */
 export function updateOrbat(orbat, changes, { now, newId, isKnownSidc }) {
   const problems = 'name' in changes ? checkOrbatName(changes.name) : [];
   const parsed = 'units' in changes ? parseOrbatUnits(changes.units, newId, 'units', isKnownSidc) : null;
   if (parsed) problems.push(...parsed.problems);
+  if ('strength' in changes) problems.push(...checkOrbatStrength(changes.strength));
   if (problems.length) return invalid(problems);
-  const next = { ...orbat, ...('name' in changes ? { name: changes.name.trim() } : {}), ...(parsed ? { units: parsed.value } : {}) };
+  const { strength: had, units: hadUnits, ...rest } = orbat;
+  const next = { ...rest, ...('name' in changes ? { name: changes.name.trim() } : {}), ...strengthField('strength' in changes ? changes.strength : had), units: parsed ? parsed.value : hadUnits };
   if (JSON.stringify(next) === JSON.stringify(orbat)) return ok({ orbat, events: [] });
   const updated = deepFreeze({ ...next, revision: orbat.revision + 1, updatedAt: now });
   return ok({ orbat: updated, events: [{ type: 'orbat.updated', v: 1, payload: { orbat: updated } }] });
@@ -93,7 +104,7 @@ export function readOrbat(doc) {
   if (!isObject(doc) || typeof doc.id !== 'string' || !Number.isInteger(doc.revision) || doc.revision < 1 || checkOrbatName(doc.name).length) return null;
   const parsed = parseOrbatUnits(doc.units ?? [], () => null);
   if (parsed.problems.length) return null;
-  return deepFreeze({ id: doc.id, revision: doc.revision, name: doc.name.trim(), createdAt: doc.createdAt ?? null, updatedAt: doc.updatedAt ?? null, units: parsed.value });
+  return deepFreeze({ id: doc.id, revision: doc.revision, name: doc.name.trim(), createdAt: doc.createdAt ?? null, updatedAt: doc.updatedAt ?? null, ...(checkOrbatStrength(doc.strength).length ? {} : strengthField(doc.strength)), units: parsed.value });
 }
 
 /** A COA unit's fields from an ORBAT unit (placing copies; the template name stays with the ORBAT). */

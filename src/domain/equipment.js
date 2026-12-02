@@ -22,6 +22,24 @@ export function readEquipmentText(text) {
 
 const key = (name) => String(name ?? '').trim().toLowerCase();
 
+// Strength (D81): an order of battle at 45% has every unit's own equipment at 45%, line by line,
+// rounded to the nearest whole number and never below 1 (3 → 1, 14 → 6, 2 → 1; 0 stays 0). No unit
+// and no kind of equipment disappears, so the result is close to the percentage, not exactly it.
+export const reducedCount = (count, percent) => (count <= 0 ? 0 : Math.max(1, Math.round((count * percent) / 100)));
+const full = (percent) => !Number.isInteger(percent) || percent >= 100;
+/** Units with their own equipment at the strength given (the same units when it is full). */
+export function atStrength(units = [], percent) {
+  if (full(percent)) return units;
+  return units.map((u) => (u.details?.equipment?.length ? { ...u, details: { ...u.details, equipment: u.details.equipment.map((e) => ({ ...e, count: reducedCount(e.count, percent) })) } } : u));
+}
+/** What a strength comes to: { full, reduced, percent } over every item of every unit (percent to the nearest whole; null with nothing listed). */
+export function strengthReached(units = [], percent) {
+  const count = (list) => list.reduce((n, u) => n + (u.details?.equipment ?? []).reduce((m, e) => m + e.count, 0), 0);
+  const whole = count(units);
+  const reduced = count(atStrength(units, percent));
+  return { full: whole, reduced, percent: whole ? Math.round((reduced / whole) * 100) : null };
+}
+
 /** Lists added together, item by item (names compared without case; the first spelling is kept). */
 export function mergeEquipment(...lists) {
   const out = new Map();
@@ -115,17 +133,20 @@ export function matchOrbatUnits(symbols = [], orbats = []) {
  * @returns {Map<string, { own: object[], total: object[], includes: string[], orbat: string|null }>} by symbol id
  */
 export function coaStrength(coa, orbats = []) {
-  const symbols = matchOrbatUnits(coa?.symbols ?? [], orbats).units; // by orbatRef, else label (D62)
+  const match = matchOrbatUnits(coa?.symbols ?? [], orbats);
+  const symbols = match.units; // by orbatRef, else label (D62)
   const placed = new Set(symbols.map((s) => key(s.label)).filter(Boolean));
   // A unit on the COA counts its own equipment as the COA has it (edits there count); with none there,
   // its order-of-battle unit's (which may be its type's, D66).
-  const ownOnCoa = new Map(symbols.filter((s) => key(s.label) && s.details?.equipment?.length).map((s) => [key(s.label), s.details.equipment]));
+  // The COA holds full-strength numbers: a unit of an order of battle at a strength is reduced like the rest of it (D81).
+  const reduced = (s) => { const pct = match.matched.get(s.id)?.orbat.strength; return full(pct) ? s.details.equipment : s.details.equipment.map((e) => ({ ...e, count: reducedCount(e.count, pct) })); };
+  const ownOnCoa = new Map(symbols.filter((s) => key(s.label) && s.details?.equipment?.length).map((s) => [key(s.label), reduced(s)]));
   const inOrbat = new Map();
   for (const o of orbats) for (const u of o.units) if (key(u.label) && !inOrbat.has(key(u.label))) inOrbat.set(key(u.label), u.details?.equipment ?? []);
   const tables = orbats.map((o) => ({ orbat: o, totals: rollUp(o.units, { placed, own: (u) => ownOnCoa.get(key(u.label)) ?? u.details?.equipment ?? [] }), labels: new Set(o.units.map((u) => key(u.label))) }));
   const out = new Map();
   for (const s of symbols) {
-    const own = ownOnCoa.get(key(s.label)) ?? (s.details?.equipment?.length ? s.details.equipment : inOrbat.get(key(s.label)) ?? []);
+    const own = ownOnCoa.get(key(s.label)) ?? (s.details?.equipment?.length ? reduced(s) : inOrbat.get(key(s.label)) ?? []);
     const found = tables.find((t) => t.labels.has(key(s.label)));
     if (!found) { out.set(s.id, { own, total: own, includes: [], orbat: null }); continue; }
     const t = found.totals.get(key(s.label));

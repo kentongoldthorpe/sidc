@@ -370,6 +370,7 @@ an order of battle). Carried in: the project file (`orbats`); the workbook (an `
 | `id` | text | |
 | `revision` | integer | |
 | `name` | text | ≤ 60, e.g. 21 APC |
+| `strength` | integer | Optional, 1–99 percent (D81); none is full strength. The units keep their full-strength equipment; shown and worked-out counts are each rounded to the nearest whole number and never below 1. Set in the app; kept in the workbook's `_data` sheet |
 | `createdAt` | ISO time | |
 | `updatedAt` | ISO time | |
 | `units` | list | up to 500 (below) |

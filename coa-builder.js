@@ -2931,6 +2931,7 @@ Object.defineProperties(__exports, {
   "ORBAT_NAME_MAX": { get: () => ORBAT_NAME_MAX, enumerable: true },
   "ORBAT_UNITS_MAX": { get: () => ORBAT_UNITS_MAX, enumerable: true },
   "ORBAT_UNIT_KEYS": { get: () => ORBAT_UNIT_KEYS, enumerable: true },
+  "checkOrbatStrength": { get: () => checkOrbatStrength, enumerable: true },
   "checkOrbatName": { get: () => checkOrbatName, enumerable: true },
   "parseOrbatUnits": { get: () => parseOrbatUnits, enumerable: true },
   "createOrbat": { get: () => createOrbat, enumerable: true },
@@ -2944,7 +2945,9 @@ Object.defineProperties(__exports, {
 // unit template it came from. Placing one copies it into a COA (matched again by name: a COA unit
 // called like an ORBAT unit is that unit); the ORBAT does not move.
 //
-//   Orbat     { id, revision, name, createdAt, updatedAt, units: OrbatUnit[] }
+//   Orbat     { id, revision, name, createdAt, updatedAt, strength?, units: OrbatUnit[] }
+//   strength: the force's strength in percent (1–99, D81); none is full strength. The units keep their
+//   full-strength equipment; the reduced counts are worked out where they are shown (equipment.js).
 //   OrbatUnit { id, sidc, label, modifiers, hvt?, weapons?, details?, template? }
 const { parseSymbolFields } = __require("src/domain/map-symbol.js");
 const { isObject } = __require("src/shared/values.js");
@@ -2958,6 +2961,13 @@ const ORBAT_UNIT_KEYS = Object.freeze(['id', 'sidc', 'label', 'modifiers', 'hvt'
 const TEMPLATE_NAME_MAX = 60;
 
 const invalid = (problems) => err(ErrorCode.VALIDATION_FAILED, 'The order of battle is not valid', { problems });
+
+/** A strength in percent: a whole number 1–100, or null / nothing for full strength. */
+function checkOrbatStrength(strength, field = 'strength') {
+  if (strength === undefined || strength === null) return [];
+  return Number.isInteger(strength) && strength >= 1 && strength <= 100 ? [] : [{ field, reason: 'must be a whole number from 1 to 100 (percent)' }];
+}
+const strengthField = (strength) => (Number.isInteger(strength) && strength < 100 ? { strength } : {});
 
 function checkOrbatName(name, field = 'name') {
   if (typeof name !== 'string' || name.trim() === '') return [{ field, reason: 'must not be blank' }];
@@ -3007,22 +3017,24 @@ function parseOrbatUnits(raw, newId, field = 'units', isKnownSidc = () => true) 
   return problems.length ? { problems } : { problems: [], value: units };
 }
 
-function createOrbat({ id, name, units = [] }, { now, newId, isKnownSidc }) {
-  const problems = checkOrbatName(name);
+function createOrbat({ id, name, units = [], strength }, { now, newId, isKnownSidc }) {
+  const problems = [...checkOrbatName(name), ...checkOrbatStrength(strength)];
   const parsed = parseOrbatUnits(units, newId, 'units', isKnownSidc);
   problems.push(...parsed.problems);
   if (problems.length) return invalid(problems);
-  const orbat = deepFreeze({ id, revision: 1, name: name.trim(), createdAt: now, updatedAt: now, units: parsed.value });
+  const orbat = deepFreeze({ id, revision: 1, name: name.trim(), createdAt: now, updatedAt: now, ...strengthField(strength), units: parsed.value });
   return ok({ orbat, events: [{ type: 'orbat.created', v: 1, payload: { orbat } }] });
 }
 
-/** Change the name and/or replace the units (the whole list: the editor sends it). */
+/** Change the name, the strength (null or 100: full) and/or replace the units (the whole list: the editor sends it). */
 function updateOrbat(orbat, changes, { now, newId, isKnownSidc }) {
   const problems = 'name' in changes ? checkOrbatName(changes.name) : [];
   const parsed = 'units' in changes ? parseOrbatUnits(changes.units, newId, 'units', isKnownSidc) : null;
   if (parsed) problems.push(...parsed.problems);
+  if ('strength' in changes) problems.push(...checkOrbatStrength(changes.strength));
   if (problems.length) return invalid(problems);
-  const next = { ...orbat, ...('name' in changes ? { name: changes.name.trim() } : {}), ...(parsed ? { units: parsed.value } : {}) };
+  const { strength: had, units: hadUnits, ...rest } = orbat;
+  const next = { ...rest, ...('name' in changes ? { name: changes.name.trim() } : {}), ...strengthField('strength' in changes ? changes.strength : had), units: parsed ? parsed.value : hadUnits };
   if (JSON.stringify(next) === JSON.stringify(orbat)) return ok({ orbat, events: [] });
   const updated = deepFreeze({ ...next, revision: orbat.revision + 1, updatedAt: now });
   return ok({ orbat: updated, events: [{ type: 'orbat.updated', v: 1, payload: { orbat: updated } }] });
@@ -3033,7 +3045,7 @@ function readOrbat(doc) {
   if (!isObject(doc) || typeof doc.id !== 'string' || !Number.isInteger(doc.revision) || doc.revision < 1 || checkOrbatName(doc.name).length) return null;
   const parsed = parseOrbatUnits(doc.units ?? [], () => null);
   if (parsed.problems.length) return null;
-  return deepFreeze({ id: doc.id, revision: doc.revision, name: doc.name.trim(), createdAt: doc.createdAt ?? null, updatedAt: doc.updatedAt ?? null, units: parsed.value });
+  return deepFreeze({ id: doc.id, revision: doc.revision, name: doc.name.trim(), createdAt: doc.createdAt ?? null, updatedAt: doc.updatedAt ?? null, ...(checkOrbatStrength(doc.strength).length ? {} : strengthField(doc.strength)), units: parsed.value });
 }
 
 /** A COA unit's fields from an ORBAT unit (placing copies; the template name stays with the ORBAT). */
@@ -6570,6 +6582,9 @@ __define("src/domain/equipment.js", function (__exports) {
 Object.defineProperties(__exports, {
   "equipmentText": { get: () => equipmentText, enumerable: true },
   "readEquipmentText": { get: () => readEquipmentText, enumerable: true },
+  "reducedCount": { get: () => reducedCount, enumerable: true },
+  "atStrength": { get: () => atStrength, enumerable: true },
+  "strengthReached": { get: () => strengthReached, enumerable: true },
   "mergeEquipment": { get: () => mergeEquipment, enumerable: true },
   "orbatTree": { get: () => orbatTree, enumerable: true },
   "rollUp": { get: () => rollUp, enumerable: true },
@@ -6600,6 +6615,24 @@ function readEquipmentText(text) {
 }
 
 const key = (name) => String(name ?? '').trim().toLowerCase();
+
+// Strength (D81): an order of battle at 45% has every unit's own equipment at 45%, line by line,
+// rounded to the nearest whole number and never below 1 (3 → 1, 14 → 6, 2 → 1; 0 stays 0). No unit
+// and no kind of equipment disappears, so the result is close to the percentage, not exactly it.
+const reducedCount = (count, percent) => (count <= 0 ? 0 : Math.max(1, Math.round((count * percent) / 100)));
+const full = (percent) => !Number.isInteger(percent) || percent >= 100;
+/** Units with their own equipment at the strength given (the same units when it is full). */
+function atStrength(units = [], percent) {
+  if (full(percent)) return units;
+  return units.map((u) => (u.details?.equipment?.length ? { ...u, details: { ...u.details, equipment: u.details.equipment.map((e) => ({ ...e, count: reducedCount(e.count, percent) })) } } : u));
+}
+/** What a strength comes to: { full, reduced, percent } over every item of every unit (percent to the nearest whole; null with nothing listed). */
+function strengthReached(units = [], percent) {
+  const count = (list) => list.reduce((n, u) => n + (u.details?.equipment ?? []).reduce((m, e) => m + e.count, 0), 0);
+  const whole = count(units);
+  const reduced = count(atStrength(units, percent));
+  return { full: whole, reduced, percent: whole ? Math.round((reduced / whole) * 100) : null };
+}
 
 /** Lists added together, item by item (names compared without case; the first spelling is kept). */
 function mergeEquipment(...lists) {
@@ -6694,17 +6727,20 @@ function matchOrbatUnits(symbols = [], orbats = []) {
  * @returns {Map<string, { own: object[], total: object[], includes: string[], orbat: string|null }>} by symbol id
  */
 function coaStrength(coa, orbats = []) {
-  const symbols = matchOrbatUnits(coa?.symbols ?? [], orbats).units; // by orbatRef, else label (D62)
+  const match = matchOrbatUnits(coa?.symbols ?? [], orbats);
+  const symbols = match.units; // by orbatRef, else label (D62)
   const placed = new Set(symbols.map((s) => key(s.label)).filter(Boolean));
   // A unit on the COA counts its own equipment as the COA has it (edits there count); with none there,
   // its order-of-battle unit's (which may be its type's, D66).
-  const ownOnCoa = new Map(symbols.filter((s) => key(s.label) && s.details?.equipment?.length).map((s) => [key(s.label), s.details.equipment]));
+  // The COA holds full-strength numbers: a unit of an order of battle at a strength is reduced like the rest of it (D81).
+  const reduced = (s) => { const pct = match.matched.get(s.id)?.orbat.strength; return full(pct) ? s.details.equipment : s.details.equipment.map((e) => ({ ...e, count: reducedCount(e.count, pct) })); };
+  const ownOnCoa = new Map(symbols.filter((s) => key(s.label) && s.details?.equipment?.length).map((s) => [key(s.label), reduced(s)]));
   const inOrbat = new Map();
   for (const o of orbats) for (const u of o.units) if (key(u.label) && !inOrbat.has(key(u.label))) inOrbat.set(key(u.label), u.details?.equipment ?? []);
   const tables = orbats.map((o) => ({ orbat: o, totals: rollUp(o.units, { placed, own: (u) => ownOnCoa.get(key(u.label)) ?? u.details?.equipment ?? [] }), labels: new Set(o.units.map((u) => key(u.label))) }));
   const out = new Map();
   for (const s of symbols) {
-    const own = ownOnCoa.get(key(s.label)) ?? (s.details?.equipment?.length ? s.details.equipment : inOrbat.get(key(s.label)) ?? []);
+    const own = ownOnCoa.get(key(s.label)) ?? (s.details?.equipment?.length ? reduced(s) : inOrbat.get(key(s.label)) ?? []);
     const found = tables.find((t) => t.labels.has(key(s.label)));
     if (!found) { out.set(s.id, { own, total: own, includes: [], orbat: null }); continue; }
     const t = found.totals.get(key(s.label));
@@ -7016,7 +7052,7 @@ Object.defineProperties(__exports, {
 // queries. Stored in the open project's "orbats" collection; carried by the project file.
 const { defineMessage, checkId, checkRevision, validationFailed } = __require("src/application/message-definition.js");
 const { createOrbat, updateOrbat, readOrbat } = __require("src/domain/orbat.js");
-const { coaStrength } = __require("src/domain/equipment.js");
+const { coaStrength, atStrength } = __require("src/domain/equipment.js");
 const { taskOrganisation } = __require("src/domain/task-org.js");
 const { withTypes } = __require("src/domain/unit-type.js");
 const { listTemplates } = __require("src/application/commands/unit-template-commands.js");
@@ -7048,9 +7084,9 @@ async function listOrbats(documents) {
 
 /** orbat.create { name, units? } → ok(Orbat); emits orbat.created. */
 const createOrbatMessage = defineMessage({
-  kind: 'command', type: 'orbat.create', v: 1, required: ['name'], optional: ['units'],
-  async handle({ payload: { name, units }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
-    const created = createOrbat({ id: ids.next('ob'), name, ...(units ? { units } : {}) }, { now: clock.now(), newId: (p) => ids.next(p), isKnownSidc: knownSidc(symbolRenderer) });
+  kind: 'command', type: 'orbat.create', v: 1, required: ['name'], optional: ['units', 'strength'],
+  async handle({ payload: { name, units, strength }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
+    const created = createOrbat({ id: ids.next('ob'), name, ...(units ? { units } : {}), ...(strength !== undefined ? { strength } : {}) }, { now: clock.now(), newId: (p) => ids.next(p), isKnownSidc: knownSidc(symbolRenderer) });
     if (!created.ok) return created;
     const saved = await documentRepository.save(ORBATS, created.value.orbat, { expectedRevision: 0 });
     if (!saved.ok) return asOrbatError(saved, created.value.orbat.id);
@@ -7061,7 +7097,7 @@ const createOrbatMessage = defineMessage({
 
 /** orbat.update { orbatId, expectedRevision, name?, units? } → ok(Orbat); units replace the list (new ones without an id). */
 const updateOrbatMessage = defineMessage({
-  kind: 'command', type: 'orbat.update', v: 1, required: ['orbatId', 'expectedRevision'], optional: ['name', 'units'],
+  kind: 'command', type: 'orbat.update', v: 1, required: ['orbatId', 'expectedRevision'], optional: ['name', 'units', 'strength'],
   async handle({ payload: { orbatId, expectedRevision, ...changes }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
     const problems = [...checkId('orbatId', orbatId), ...checkRevision('expectedRevision', expectedRevision)];
     if (problems.length) return validationFailed('Invalid orbat.update payload', problems);
@@ -7095,7 +7131,8 @@ const deleteOrbatMessage = defineMessage({
 async function listResolvedOrbats(documents) {
   const [orbats, types] = await Promise.all([listOrbats(documents), listTemplates(documents)]);
   if (!orbats.ok) return orbats;
-  return ok(withTypes(orbats.value, types.ok ? types.value : []));
+  // Then the force's strength (D81): every unit's own equipment reduced, so what is shown and worked out is the force as it stands.
+  return ok(withTypes(orbats.value, types.ok ? types.value : []).map((o) => (o.strength ? { ...o, units: atStrength(o.units, o.strength) } : o)));
 }
 
 /**
@@ -23612,7 +23649,7 @@ Object.defineProperties(__exports, {
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { mountSymbolPicker } = __require("src/adapters/ui/views/symbol-picker.js");
-const { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } = __require("src/domain/equipment.js");
+const { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits, atStrength, strengthReached } = __require("src/domain/equipment.js");
 const { taskOrganisation } = __require("src/domain/task-org.js");
 const { unitFromOrbat } = __require("src/domain/orbat.js");
 const { withTypes, typesByName } = __require("src/domain/unit-type.js");
@@ -23638,6 +23675,10 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
   const pick = el('select', { attrs: { name: 'orbat', 'aria-label': 'Order of battle' } });
   const newName = el('input', { attrs: { name: 'orbat-name', autocomplete: 'off', maxlength: 60, placeholder: 'e.g. 21 APC', 'aria-label': 'New order of battle name' } });
   const placedLine = el('p', { class: 'hint', dataset: { orbatPlaced: '' } });
+  // Strength (D81): the whole force at a percentage; the units keep their full numbers.
+  const strengthInput = el('input', { attrs: { type: 'number', name: 'orbat-strength', min: 1, max: 100, step: 1, placeholder: '100', 'aria-label': 'Strength of the order of battle, percent' }, on: { change: onStrength } });
+  const strengthLine = el('span', { class: 'hint', dataset: { orbatStrength: '' } });
+  const strengthRow = el('label', { class: 'row', dataset: { orbatStrengthRow: '' } }, el('span', { text: 'Strength %' }), strengthInput, strengthLine);
   const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
   const editor = el('div', {});
   // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
@@ -23659,7 +23700,7 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
     el('p', { class: 'hint', text: 'From a workbook (its ORBAT_ sheets: one saved by this app, the master ORBAT, or one made by hand) or a CSV in the ORBAT columns. Only orders of battle are taken; an order of battle with the same name is replaced.' }),
     importPanel,
     bookSlot,
-    placedLine, table,
+    strengthRow, placedLine, table,
     el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
     editor, status));
 
@@ -23676,6 +23717,7 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
     pick.value = current() ? currentId : '';
     if (summary) summary.textContent = current()?.name ?? '';
     const o = current();
+    strengthRow.hidden = !o;
     if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
     const coa = activeCoa.get();
     // A COA unit is an ORBAT unit by its orbatRef (kept through renames), else by its label (D62).
@@ -23703,7 +23745,11 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
     };
     // Each unit's equipment: its own, and with every unit under it (D55; the master view: nothing placed).
     // A unit of a type has the type's equipment unless it gives its own (D66).
-    const resolved = new Map(withTypes([o], templates)[0].units.map((x) => [x.id, x]));
+    const whole = withTypes([o], templates)[0].units;
+    const resolved = new Map(atStrength(whole, o.strength).map((x) => [x.id, x]));
+    const reached = strengthReached(whole, o.strength);
+    strengthInput.value = o.strength ?? '';
+    strengthLine.textContent = !o.strength ? 'Full strength.' : reached.full ? `Counts below are at ${o.strength}%: each rounded, never below 1. ${reached.reduced} of ${reached.full} items (${reached.percent}%).` : `At ${o.strength}%: no equipment listed yet.`;
     const types = typesByName(templates);
     const typeText = (u) => (!u.template ? '' : !types.has(u.template.trim().toLowerCase()) ? `type ${u.template} (not found)` : u.details?.equipment?.length && types.get(u.template.trim().toLowerCase()).details?.equipment?.length ? `${u.template}, its own equipment` : u.template);
     const totals = rollUp([...resolved.values()]);
@@ -23886,6 +23932,15 @@ function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs
     currentId = r.value.id;
     prefs?.set('orbat', currentId);
     alert.textContent = '';
+  }
+  async function onStrength() {
+    const o = current();
+    if (!o) return;
+    const t = strengthInput.value.trim();
+    const r = await client.send('orbat.update', { orbatId: o.id, expectedRevision: o.revision, strength: t === '' ? null : Number(t) });
+    if (destroyed) return;
+    alert.textContent = r.ok ? '' : (r.error.details?.problems?.[0] ? `Strength ${r.error.details.problems[0].reason}.` : describeError(r.error));
+    if (!r.ok) strengthInput.value = o.strength ?? '';
   }
   async function onRename() {
     const o = current();

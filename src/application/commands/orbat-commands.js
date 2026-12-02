@@ -2,7 +2,7 @@
 // queries. Stored in the open project's "orbats" collection; carried by the project file.
 import { defineMessage, checkId, checkRevision, validationFailed } from '../message-definition.js';
 import { createOrbat, updateOrbat, readOrbat } from '../../domain/orbat.js';
-import { coaStrength } from '../../domain/equipment.js';
+import { coaStrength, atStrength } from '../../domain/equipment.js';
 import { taskOrganisation } from '../../domain/task-org.js';
 import { withTypes } from '../../domain/unit-type.js';
 import { listTemplates } from './unit-template-commands.js';
@@ -34,9 +34,9 @@ export async function listOrbats(documents) {
 
 /** orbat.create { name, units? } → ok(Orbat); emits orbat.created. */
 export const createOrbatMessage = defineMessage({
-  kind: 'command', type: 'orbat.create', v: 1, required: ['name'], optional: ['units'],
-  async handle({ payload: { name, units }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
-    const created = createOrbat({ id: ids.next('ob'), name, ...(units ? { units } : {}) }, { now: clock.now(), newId: (p) => ids.next(p), isKnownSidc: knownSidc(symbolRenderer) });
+  kind: 'command', type: 'orbat.create', v: 1, required: ['name'], optional: ['units', 'strength'],
+  async handle({ payload: { name, units, strength }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
+    const created = createOrbat({ id: ids.next('ob'), name, ...(units ? { units } : {}), ...(strength !== undefined ? { strength } : {}) }, { now: clock.now(), newId: (p) => ids.next(p), isKnownSidc: knownSidc(symbolRenderer) });
     if (!created.ok) return created;
     const saved = await documentRepository.save(ORBATS, created.value.orbat, { expectedRevision: 0 });
     if (!saved.ok) return asOrbatError(saved, created.value.orbat.id);
@@ -47,7 +47,7 @@ export const createOrbatMessage = defineMessage({
 
 /** orbat.update { orbatId, expectedRevision, name?, units? } → ok(Orbat); units replace the list (new ones without an id). */
 export const updateOrbatMessage = defineMessage({
-  kind: 'command', type: 'orbat.update', v: 1, required: ['orbatId', 'expectedRevision'], optional: ['name', 'units'],
+  kind: 'command', type: 'orbat.update', v: 1, required: ['orbatId', 'expectedRevision'], optional: ['name', 'units', 'strength'],
   async handle({ payload: { orbatId, expectedRevision, ...changes }, ctx, ports: { documentRepository, ids, clock, symbolRenderer } }) {
     const problems = [...checkId('orbatId', orbatId), ...checkRevision('expectedRevision', expectedRevision)];
     if (problems.length) return validationFailed('Invalid orbat.update payload', problems);
@@ -81,7 +81,8 @@ export const deleteOrbatMessage = defineMessage({
 export async function listResolvedOrbats(documents) {
   const [orbats, types] = await Promise.all([listOrbats(documents), listTemplates(documents)]);
   if (!orbats.ok) return orbats;
-  return ok(withTypes(orbats.value, types.ok ? types.value : []));
+  // Then the force's strength (D81): every unit's own equipment reduced, so what is shown and worked out is the force as it stands.
+  return ok(withTypes(orbats.value, types.ok ? types.value : []).map((o) => (o.strength ? { ...o, units: atStrength(o.units, o.strength) } : o)));
 }
 
 /**

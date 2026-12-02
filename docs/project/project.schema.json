@@ -214,6 +214,12 @@
             "type": "string",
             "maxLength": 60
           },
+          "strength": {
+            "description": "D81: the force's strength in percent; absent is full strength. Units keep their full-strength equipment.",
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 99
+          },
           "createdAt": {
             "type": [
               "string",

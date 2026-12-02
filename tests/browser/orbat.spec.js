@@ -76,6 +76,42 @@ describe('orders of battle', () => {
   });
 });
 
+describe('strength of an order of battle (D81)', () => {
+  it('reduces every unit evenly: counts rounded, never below 1; the units keep their full numbers', async () => {
+    const { client } = createTestApp();
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    const APC = '10061000001211020000';
+    await client.send('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '4-21', details: { equipment: [{ name: 'MBT', count: 2 }] } },
+      { sidc: APC, label: '1/4-21', modifiers: { higherFormation: '4-21' }, details: { equipment: [{ name: 'MBT', count: 14 }, { name: 'MANPAD', count: 3 }] } },
+    ] });
+    const activeCoa = createActiveCoa({ client, selection: createSelection(coa.id) });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    const line = (label) => host.querySelector(`[data-orbat-unit="${label}"] [data-orbat-equipment]`)?.textContent;
+    await waitFor(() => line('1/4-21'));
+    assert.equal(host.querySelector('[data-orbat-strength]').textContent, 'Full strength.');
+    const input = host.querySelector('[name="orbat-strength"]');
+    type(input, '45');
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => line('1/4-21') === 'MBT x6; MANPAD x1');
+    assert.equal(line('4-21'), 'MBT x7; MANPAD x1 with its 1 unit (its own: MBT x1)');
+    assert.equal(host.querySelector('[data-orbat-strength]').textContent, 'Counts below are at 45%: each rounded, never below 1. 8 of 19 items (42%).');
+    host.querySelectorAll('[data-orbat-unit="1/4-21"] button')[1].click(); // Edit: the full numbers
+    await waitFor(() => host.querySelector('[name="orbat-equipment"]'));
+    assert.equal(host.querySelector('[name="orbat-equipment"]').value, 'MBT x14; MANPAD x3');
+    type(input, '140');
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => /Strength must be a whole number from 1 to 100/.test(host.textContent));
+    assert.equal(input.value, '45');
+    type(input, '');
+    input.dispatchEvent(new Event('change'));
+    await waitFor(() => line('1/4-21') === 'MBT x14; MANPAD x3');
+  });
+});
+
 describe('importing orders of battle (D56)', () => {
   it('reads a CSV, says what it adds or replaces, and imports it on confirm', async () => {
     const { client } = createTestApp();

@@ -4,7 +4,7 @@
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
 import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
-import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits } from '../../../domain/equipment.js';
+import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits, atStrength, strengthReached } from '../../../domain/equipment.js';
 import { taskOrganisation } from '../../../domain/task-org.js';
 import { unitFromOrbat } from '../../../domain/orbat.js';
 import { withTypes, typesByName } from '../../../domain/unit-type.js';
@@ -30,6 +30,10 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
   const pick = el('select', { attrs: { name: 'orbat', 'aria-label': 'Order of battle' } });
   const newName = el('input', { attrs: { name: 'orbat-name', autocomplete: 'off', maxlength: 60, placeholder: 'e.g. 21 APC', 'aria-label': 'New order of battle name' } });
   const placedLine = el('p', { class: 'hint', dataset: { orbatPlaced: '' } });
+  // Strength (D81): the whole force at a percentage; the units keep their full numbers.
+  const strengthInput = el('input', { attrs: { type: 'number', name: 'orbat-strength', min: 1, max: 100, step: 1, placeholder: '100', 'aria-label': 'Strength of the order of battle, percent' }, on: { change: onStrength } });
+  const strengthLine = el('span', { class: 'hint', dataset: { orbatStrength: '' } });
+  const strengthRow = el('label', { class: 'row', dataset: { orbatStrengthRow: '' } }, el('span', { text: 'Strength %' }), strengthInput, strengthLine);
   const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
   const editor = el('div', {});
   // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
@@ -51,7 +55,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     el('p', { class: 'hint', text: 'From a workbook (its ORBAT_ sheets: one saved by this app, the master ORBAT, or one made by hand) or a CSV in the ORBAT columns. Only orders of battle are taken; an order of battle with the same name is replaced.' }),
     importPanel,
     bookSlot,
-    placedLine, table,
+    strengthRow, placedLine, table,
     el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
     editor, status));
 
@@ -68,6 +72,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     pick.value = current() ? currentId : '';
     if (summary) summary.textContent = current()?.name ?? '';
     const o = current();
+    strengthRow.hidden = !o;
     if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
     const coa = activeCoa.get();
     // A COA unit is an ORBAT unit by its orbatRef (kept through renames), else by its label (D62).
@@ -95,7 +100,11 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     };
     // Each unit's equipment: its own, and with every unit under it (D55; the master view: nothing placed).
     // A unit of a type has the type's equipment unless it gives its own (D66).
-    const resolved = new Map(withTypes([o], templates)[0].units.map((x) => [x.id, x]));
+    const whole = withTypes([o], templates)[0].units;
+    const resolved = new Map(atStrength(whole, o.strength).map((x) => [x.id, x]));
+    const reached = strengthReached(whole, o.strength);
+    strengthInput.value = o.strength ?? '';
+    strengthLine.textContent = !o.strength ? 'Full strength.' : reached.full ? `Counts below are at ${o.strength}%: each rounded, never below 1. ${reached.reduced} of ${reached.full} items (${reached.percent}%).` : `At ${o.strength}%: no equipment listed yet.`;
     const types = typesByName(templates);
     const typeText = (u) => (!u.template ? '' : !types.has(u.template.trim().toLowerCase()) ? `type ${u.template} (not found)` : u.details?.equipment?.length && types.get(u.template.trim().toLowerCase()).details?.equipment?.length ? `${u.template}, its own equipment` : u.template);
     const totals = rollUp([...resolved.values()]);
@@ -278,6 +287,15 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     currentId = r.value.id;
     prefs?.set('orbat', currentId);
     alert.textContent = '';
+  }
+  async function onStrength() {
+    const o = current();
+    if (!o) return;
+    const t = strengthInput.value.trim();
+    const r = await client.send('orbat.update', { orbatId: o.id, expectedRevision: o.revision, strength: t === '' ? null : Number(t) });
+    if (destroyed) return;
+    alert.textContent = r.ok ? '' : (r.error.details?.problems?.[0] ? `Strength ${r.error.details.problems[0].reason}.` : describeError(r.error));
+    if (!r.ok) strengthInput.value = o.strength ?? '';
   }
   async function onRename() {
     const o = current();
