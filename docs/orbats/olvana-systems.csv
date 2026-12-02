@@ -1,5 +1,6 @@
 name,role,maxRange,minRange,arc,source
 "IFV, ZBL-08",direct,4000,,360,"Battle book p.144: 30mm autocannon, 4,000 m"
+"MBT, Type-96B",direct,4000,,360,"Battle book p.142: 125mm smoothbore, HE 4,000 m (HEAT and sabot 3,000 m)"
 "AG, ZTL-11 (105mm)",direct,2000,,360,"Battle book p.145: 105mm rifled gun, 2,000 m"
 "APC, ZSL-08",direct,1500,,360,"Not in the battle book: 12.7mm HMG, 1,500 m from the equipment table (unverified)"
 "MTR, PLL-05 (120mm)",indirect,9500,,360,"Battle book p.146: HE 9.5 km (RAP 13.5 km)"

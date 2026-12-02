@@ -36,6 +36,10 @@ where 2525D puts modifier 1, not below it).
 
 Where the battle book disagrees with itself, the choice made is in the unit's notes:
 
+- **DESERT VICTORY change:** the fourth CA battalion is a tank battalion, `4-21 TANK BN` (the order's
+  "24 TANK BN"), built as the book's heavy tank CA-Bn (p.65: MBT 44, IFV 14, ATGM 6, ARV 3, APC 4,
+  MTR 6, MANPAD 6). Assumed: Type-96B tanks (p.76 allows Type-96B, Type-99A2 or VT4) and the
+  brigade's ZBL-08 for its rifle company. The battalion's own 2 MBT are the 44 less three companies of 14.
 - p.114's brigade totals count three CA battalions for assault guns and mortars (AG 51, MTR 18);
   with four they are 65 and 24. Its ZBL-08 family total (249) is one more than its units hold (248).
 - Hunter SHH100 ×2 and DJI Matrice ×3 per CA battalion are on p.114 but on no company page: they

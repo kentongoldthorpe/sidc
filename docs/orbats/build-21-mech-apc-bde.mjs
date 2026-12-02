@@ -28,7 +28,7 @@ const ECH = { plt: '14', coy: '15', bn: '16', bde: '18' };
 const sidc = (ech, entity, m1 = '00', m2 = '00', ext = '') => `10061000${ECH[ech]}${entity}${m1}${m2}${ext}`;
 const W = '51';
 const SYM = {
-  mechInf: (e) => sidc(e, '121100', '58', W), atArmd: (e) => sidc(e, '120400', '58', W),
+  mechInf: (e) => sidc(e, '121100', '58', W), armor: (e) => sidc(e, '120500'), atArmd: (e) => sidc(e, '120400', '58', W),
   fireSpt: (e) => sidc(e, '130300', '00', '00', '+C:120400+C:130100'), recon: (e) => sidc(e, '121300', '58', W),
   miRadar: (e) => sidc(e, '151000', '50'), uas: (e) => sidc(e, '121900'), ss: (e) => sidc(e, '000000', '00', '00', '+T:SS'),
   os: (e) => sidc(e, '000000', '00', '00', '+T:OS'), fa: (e) => sidc(e, '130300'), faWh: (e) => sidc(e, '130300', '00', W),
@@ -49,7 +49,7 @@ const add = (label, code, higher, info, own = '', strength = '', ref = '', notes
 });
 const BB = (p) => `Olvana Battle Book (AY25) p.${p}`;
 
-add(BDE, SYM.mechInf('bde'), '', 'MEDIUM CA BDE (714)', '', '', BB('52, 114'), 'Brigade totals are the sum of its units (the roll-up). Battle book p.114 totals list AG 51 and MTR 18, which count three battalions, not four: the four-battalion totals are AG 65 and MTR 24.');
+add(BDE, SYM.mechInf('bde'), '', 'MEDIUM CA BDE (714)', '', '', BB('52, 114'), 'Brigade totals are the sum of its units (the roll-up). Battle book p.114 totals list AG 51 and MTR 18, which count three battalions, not four: the four-battalion totals are AG 65 and MTR 24. For DESERT VICTORY the fourth battalion is a tank battalion (4-21 TANK BN), so this brigade has MBT 44 and AG 51 (42 in its three medium battalions, 9 in the FA battalion).');
 add('HQ/21 MECH APC BDE', SYM.hq('coy'), BDE, 'BDE HQ', '', '', BB('52'), 'Under the brigade (p.52: HQ CA-Bde), drawn in the SSB column.');
 
 // 1-21 Service Support Battalion
@@ -59,8 +59,8 @@ add('MNT/1-21', SYM.maint('coy'), '1-21 SSB', 'MAINT COY', '', '', BB('71'));
 add('MED/1-21', SYM.med('coy'), '1-21 SSB', 'MEDICAL COY', '', '', BB('71'));
 add('UAS/1-21', SYM.uas('coy'), '1-21 SSB', 'UAS COY', 'UAV, H16-V12 x16', '', BB('71, 114'), 'p.114 lists 16 H16-V12 under the service support battalion; the UAS company is its only UAS unit.');
 
-// 2-21 to 5-21 Combined Arms Battalions (Medium)
-for (const b of [2, 3, 4, 5]) {
+// 2-21, 3-21 and 5-21 Combined Arms Battalions (Medium)
+for (const b of [2, 3, 5]) {
   const bn = `${b}-21 CA BN`;
   add(bn, SYM.mechInf('bn'), BDE, 'CA BN (MEDIUM)', 'ACV, ZBL-08C x2; Hunter, SHH100 x2; UAV, DJI Matrice x3', '', BB('64, 114'),
     'Own: the HQ’s 2 ACV (p.64), and the 2 Hunter SHH100 and 3 DJI Matrice p.114 lists for the battalion without giving them to a company.');
@@ -69,6 +69,19 @@ for (const b of [2, 3, 4, 5]) {
   add(`5/${b}-21`, SYM.fireSpt('coy'), bn, 'FIREPOWER COY', 'APC, ZSL-08 x10; MTR, PLL-05 (120mm) x6; AGL, QLZ-04 x6; ATGM, PF-98 x6; MANPAD, QW-18 x6', '118 pers', BB('86'));
   add(`REC/${b}-21`, SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('64, 114'), 'p.64 lists these 3 as ARV; p.114 as REC, ZBL-08R.');
   add(`SSC/${b}-21`, SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('64'));
+}
+
+// 4-21 Tank Battalion: the unit's own change to the book's 714 CA-Bde (DESERT VICTORY: the order's "24 TANK BN",
+// the striking force). Built as the book's heavy tank CA-Bn (p.65).
+{
+  const bn = '4-21 TANK BN';
+  add(bn, SYM.armor('bn'), BDE, 'CA BN (HEAVY - TANK)', 'MBT, Type-96B x2', '', BB('65'),
+    'Replaces the fourth medium CA battalion (the unit’s decision for DESERT VICTORY; the order calls it 24 TANK BN). Organised as the heavy tank CA-Bn, p.65: MBT 44, IFV 14, ATGM 6, ARV 3, APC 4, MTR 6, MANPAD 6. Own: the 2 MBT the three companies of 14 do not account for. Assumptions: Type-96B (p.76 allows Type-96B, Type-99A2 or VT4); the rifle company keeps the brigade’s ZBL-08.');
+  for (const c of [1, 2, 3]) add(`${c}/4-21`, SYM.armor('coy'), bn, 'TANK COY', 'MBT, Type-96B x14', '53 pers', BB('76'));
+  add('4/4-21', SYM.mechInf('coy'), bn, 'MECH RIFLE COY', 'IFV, ZBL-08 x14', '181 pers', BB('65, 74'));
+  add('5/4-21', SYM.fireSpt('coy'), bn, 'FIREPOWER COY', 'APC, ZSL-08 x4; MTR, PLL-05 (120mm) x6; ATGM, PF-98 x6; MANPAD, QW-18 x6', '', BB('65'), 'Counts from the heavy tank CA-Bn totals (p.65); the systems are the brigade’s.');
+  add('REC/4-21', SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('65'), 'p.65 lists these 3 as ARV.');
+  add('SSC/4-21', SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('65'));
 }
 
 // 6-21 Reconnaissance Battalion
@@ -112,5 +125,5 @@ writeFileSync(new URL('21_MECH_APC_BDE_master.xlsx', HERE), await workbookBytes(
 // The CSV: the ORBAT sheet's columns without ids (Import ORBAT… names it after the file).
 writeFileSync(new URL('ORBAT_21_MECH_APC_BDE.csv', HERE), writeCsv(ORBAT_COLUMNS.slice(0, -1), r.value.units.map((u) => orbatRow(u).slice(0, -1))));
 const totals = rollUp(r.value.units);
-for (const l of ['21 MECH APC BDE', '2-21 CA BN', '6-21 REC BN', '7-21 FA BN', '8-21 AD BN', '9-21 OSB']) console.log(l, '=>', equipmentText(totals.get(l.toLowerCase()).equipment));
+for (const l of ['21 MECH APC BDE', '2-21 CA BN', '4-21 TANK BN', '6-21 REC BN', '7-21 FA BN', '8-21 AD BN', '9-21 OSB']) console.log(l, '=>', equipmentText(totals.get(l.toLowerCase()).equipment));
 console.log(r.value.units.length, 'units');
