@@ -134,6 +134,45 @@ describe('Weather workspace', () => {
     assert.equal(createTemperatureUnit({ prefs }).get(), 'C');
   });
 
+  it('types the forecast in from the weather page, row for row (D80)', async () => {
+    const temperatureUnit = createTemperatureUnit({ prefs: createMemoryPrefs() });
+    const s = await workspace({ temperatureUnit });
+    await createForecast(s);
+    const entry = s.board.querySelector('[data-page-entry]');
+    assert.equal(entry.open, true, 'open while the forecast is empty');
+    field(entry, 'page-start').value = '2026-12-03';
+    type(field(entry, 'page-days'), '2');
+    field(entry, 'page-days').dispatchEvent(new Event('change'));
+    assert.deepEqual(texts(entry, 'thead tr:first-child th').slice(1), ['THU 03 DECEMBER', 'FRI 04 DECEMBER']);
+    assert.deepEqual(texts(entry, 'thead tr:last-child th'), ['0600', '1800', '0600', '1800']);
+    assert.deepEqual(texts(entry, 'tbody th'), ['Temp Hi | Lo', 'Weather', 'Winds', 'Gusts', 'Precipitation', 'Dew Pt', 'Humidity', 'Visibility', 'Pressure', 'Cloud Ceiling']);
+    type(field(entry, 'page-hilo-2026-12-03'), '58°F | 44°F');
+    choose(field(entry, 'page-weather-2026-12-03-1800'), 'cloudy');
+    type(field(entry, 'page-winds-2026-12-03-1800'), 'SW 3 kt');
+    type(field(entry, 'page-gusts-2026-12-03-1800'), 'strong');
+    type(field(entry, 'page-visibility-2026-12-03-1800'), '15413.69 m');
+    type(field(entry, 'page-ceiling-2026-12-03-1800'), '4776 m');
+    type(field(entry, 'page-ceiling-2026-12-04-1800'), '—');
+    entry.querySelector('[data-save-page]').click();
+    await waitFor(() => /Gusts, THU 03 DECEMBER 1800: "strong" is not a gust/.test(entry.textContent));
+    assert.equal(field(entry, 'page-gusts-2026-12-03-1800').getAttribute('aria-invalid'), 'true');
+    type(field(entry, 'page-gusts-2026-12-03-1800'), '3 - 17 kt');
+    entry.querySelector('[data-save-page]').click();
+    await waitFor(() => s.board.querySelector('[data-forecast-table]'));
+    const f = (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value;
+    assert.deepEqual(f.periods, [
+      { date: '2026-12-03', half: '1200-2400', temperatureMaxC: 14.44, temperatureMinC: 6.67, windSpeedKt: 3, windGustKt: 17, windDirectionDeg: 225, visibilityKm: 15.414, ceilingFt: 15669, precipitation: 'none', notes: 'Cloudy' },
+      { date: '2026-12-04', half: '1200-2400', ceilingFt: 100000 },
+    ]);
+    // What is kept reads back the way the page shows it.
+    const again = s.board.querySelector('[data-page-entry]');
+    await waitFor(() => field(again, 'page-winds-2026-12-03-1800').value === 'SW 3 kt');
+    assert.equal(field(again, 'page-hilo-2026-12-03').value, '58°F | 44°F');
+    assert.equal(field(again, 'page-ceiling-2026-12-03-1800').value, '4776 m');
+    assert.equal(field(again, 'page-ceiling-2026-12-04-1800').value, '—');
+    assert.equal(field(again, 'page-weather-2026-12-03-1800').value, 'cloudy');
+  });
+
   it('types light data in for a day', async () => {
     const s = await workspace();
     await createForecast(s);

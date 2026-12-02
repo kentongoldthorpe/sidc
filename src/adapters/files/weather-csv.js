@@ -27,6 +27,13 @@ const NUMBER_COLUMNS = Object.freeze({
 // A cell as a weather page shows it (D79): a unit after the number ("17045.08 m", "93%", "58°F", "26.99 in/Hg"),
 // a range ("4 - 15 kt": the higher end), "Trace" (0), a compass point for the wind ("NW").
 const UNIT_TAIL = /\s*(?:°\s*[CF]?|[CF]|kts?|mph|km\/?h|km|m|mm|in|ft|sm|%|in\/?hg|hpa|mb|oktas?)$/i;
+/** One cell of a named column ("vis_m", "17045.08 m") → the value kept (17.045), or null when it is not a number. */
+export function readColumnCell(column, cell) {
+  const def = NUMBER_COLUMNS[column];
+  if (!def) return null;
+  const n = readNumberCell(cell, def[0]);
+  return n === null ? null : def[1](n);
+}
 function readNumberCell(cell, field) {
   let t = cell.trim();
   if (field === 'precipitationMm' && /^(trace|tr)$/i.test(t)) return 0;

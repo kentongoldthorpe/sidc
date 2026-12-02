@@ -461,6 +461,10 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .rating-unknown { background: #e0e0e0; color: #5b6157; }
 .example-badge { margin-left: 6px; padding: 0 4px; border-radius: 3px; background: #fff3cd; color: #6b4f00; font: 700 0.6875rem/1.4 var(--font-sans); }
 .weather-form summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; }
+.weather-table.page-entry td { padding: 2px; }
+.weather-table.page-entry input, .weather-table.page-entry select { width: 100%; min-width: 6.5rem; text-align: center; }
+.weather-table.page-entry td[colspan] input { min-width: 13rem; }
+.weather-table.page-entry [aria-invalid="true"] { outline: 2px solid var(--color-danger, #b3261e); }
 .weather-grid { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
 .rule-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); }
 .rule-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 5rem) minmax(0, 5rem) auto; gap: var(--space-2); align-items: end; }

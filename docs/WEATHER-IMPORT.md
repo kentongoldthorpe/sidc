@@ -48,6 +48,8 @@ critical value needs it). **Units are part of the column name**: give each value
 | `pressure_inhg` / `pressure_hpa` / `pressure_mb` | pressure | converted to inHg |
 | `notes` | free text, at most 200 characters | |
 
+**Typing it in instead of a file** (D80): when the weather page has no CSV export, open the forecast on the Weather board and use *Type it in from the weather page*. The grid has the page's rows in the page's order and a day per pair of columns (0600, 1800); type each cell as it reads on the page. A dash in Cloud Ceiling means no ceiling. An empty cell changes nothing.
+
 **Cells may be typed as a weather page shows them** (D79): a unit after the number is ignored
 (`17045.08 m`, `93%`, `58°F`, `26.99 in/Hg`; the unit that counts is the column's), a range gives its
 higher end (`4 - 15 kt` is a gust of 15), `Trace` is 0 mm, and `period` may be `0600` (the first half

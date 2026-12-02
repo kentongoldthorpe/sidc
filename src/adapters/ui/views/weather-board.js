@@ -4,6 +4,7 @@
 import { el, describeError } from './dom.js';
 import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures, compassPoint } from '../../../domain/weather.js';
 import { createTemperatureUnit } from '../temperature-unit.js';
+import { createWeatherPageEntry } from './weather-page-entry.js';
 
 const RATING_TEXT = Object.freeze({ green: 'G', amber: 'A', red: 'R', unknown: '?' });
 const RATING_NAME = Object.freeze({ green: 'Favourable', amber: 'Marginal', red: 'Unfavourable', unknown: 'No data' });
@@ -93,7 +94,7 @@ export function mountWeatherBoard({ client, root, forecastSelection, temperature
         el('h3', { text: 'Forecast' }),
         el('div', { class: 'table-scroll' }, el('table', { class: 'weather-table' }, el('thead', {}, ...periodHead(f.periods)), el('tbody', {}, ...factorRows, ...extra)))));
     } else {
-      sections.push(el('p', { class: 'placeholder', text: 'No periods yet: import a CSV (Forecasts section) or add a period below.' }));
+      sections.push(el('p', { class: 'placeholder', text: 'No periods yet: type them in from the weather page below, or import a CSV (Forecasts section).' }));
     }
 
     // Light data: one row per day.
@@ -107,9 +108,14 @@ export function mountWeatherBoard({ client, root, forecastSelection, temperature
             ...LIGHT_FIELDS.map((k) => el('td', { text: l[k] === undefined ? '' : String(l[k]) })))))))));
     }
 
-    sections.push(periodForm, lightForm.element);
+    pageEntry.show();
+    if (!f.periods.length) pageEntry.element.open = true;
+    sections.push(pageEntry.element, periodForm, lightForm.element);
     body.replaceChildren(...sections);
   }
+
+  // ---- the grid typed from the weather page (D80) ----
+  const pageEntry = createWeatherPageEntry({ client, forecast: () => forecast, unit, say });
 
   // ---- the period form ----
   const pDate = el('input', { attrs: { type: 'date', name: 'period-date', 'aria-label': 'Date' } });
@@ -123,7 +129,7 @@ export function mountWeatherBoard({ client, root, forecastSelection, temperature
   const factorSpans = {};
   const factorField = (key, def) => { const f = field(factorLabel(key, def), pInputs[key]); factorSpans[key] = f.querySelector('span'); return f; };
   const periodForm = el('details', { class: 'weather-section weather-form', dataset: { periodForm: '' } },
-    el('summary', { text: 'Add or edit a period' }),
+    el('summary', { text: 'Add or edit one period' }),
     el('div', { class: 'stack' },
       el('div', { class: 'position' }, field('Date', pDate), field('Period', pHalf)),
       el('div', { class: 'weather-grid' }, ...Object.entries(FACTORS).map(([key, def]) => factorField(key, def)), field('Precipitation type', pPrecip)),
