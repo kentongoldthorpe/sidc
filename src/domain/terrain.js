@@ -35,6 +35,32 @@ export function slopePercent(grid) {
   return out;
 }
 
+/**
+ * Relief shading: how lit each post is (0 dark to 255 bright) by a sun in the north-west (azimuth 315°,
+ * 45° up, the convention of shaded maps), from the slope and the way it faces. The edge is flat grey.
+ */
+export function hillshade(grid, { azimuth = 315, altitude = 45, exaggeration = 2 } = {}) {
+  const { cols, rows, data } = grid;
+  const out = new Uint8Array(cols * rows).fill(180);
+  const sy = grid.dy * M_PER_DEG;
+  const az = ((360 - azimuth + 90) * Math.PI) / 180; const alt = (altitude * Math.PI) / 180;
+  const sinAlt = Math.sin(alt); const cosAlt = Math.cos(alt);
+  for (let r = 1; r < rows - 1; r += 1) {
+    const sx = grid.dx * M_PER_DEG * Math.cos(((grid.north - (r + 0.5) * grid.dy) * Math.PI) / 180);
+    for (let c = 1; c < cols - 1; c += 1) {
+      const i = r * cols + c;
+      const dzdx = (((data[i - cols + 1] + 2 * data[i + 1] + data[i + cols + 1]) - (data[i - cols - 1] + 2 * data[i - 1] + data[i + cols - 1])) / (8 * sx)) * exaggeration;
+      const dzdy = (((data[i + cols - 1] + 2 * data[i + cols] + data[i + cols + 1]) - (data[i - cols - 1] + 2 * data[i - cols] + data[i - cols + 1])) / (8 * sy)) * exaggeration; // southwards, as rows run
+      if (Number.isNaN(dzdx) || Number.isNaN(dzdy)) continue;
+      const slope = Math.atan(Math.hypot(dzdx, dzdy));
+      const aspect = Math.atan2(dzdy, -dzdx);
+      const lit = sinAlt * Math.cos(slope) + cosAlt * Math.sin(slope) * Math.cos(az - aspect);
+      out[i] = Math.max(0, Math.min(255, Math.round(lit * 255)));
+    }
+  }
+  return out;
+}
+
 /** 0 unrestricted, 1 restricted, 2 severely restricted (a post with no slope is 0). */
 export function classify(slope, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe } = {}) {
   const out = new Uint8Array(slope.length);

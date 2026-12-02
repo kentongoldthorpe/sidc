@@ -77,6 +77,15 @@ within 25 m), cut at the edge of the area, and short lines (under 500 m) and sma
 The data says where water and roads are, not what they do to movement: a stream has no width or
 depth here, a dry lake no season. Decide which are obstacles; delete the rest.
 
+## Finding your way on the map (D73)
+
+- **Shade the relief** (Terrain, on by default once an elevation file is loaded): the ground drawn as
+  a shaded picture under everything else, lit from the north-west as shaded maps are. It needs no
+  internet. Like the slope picture it is not kept: it is drawn again when the file is loaded.
+- **Map › Base map**: *USGS topo* (the topographic map: contours, names, roads) and *Imagery* (aerial
+  photography) from the USGS National Map, beside the grid and OpenStreetMap. They need the internet
+  and cover the United States; nothing is requested from them unless you choose one.
+
 ## What it is not
 
 Slope is all elevation says. The table that gives 30 % and 45 % also classes ground by streams,

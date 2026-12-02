@@ -27,7 +27,7 @@ describe('Content-Security-Policy', () => {
     assert.deepEqual(d['connect-src'], ["'self'"]);
     assert.deepEqual(d['object-src'], ["'none'"]);
     assert.deepEqual(d['base-uri'], ["'none'"]);
-    assert.deepEqual(d['img-src'], ["'self'", 'data:', 'blob:', 'https://tile.openstreetmap.org']);
+    assert.deepEqual(d['img-src'], ["'self'", 'data:', 'blob:', 'https://tile.openstreetmap.org', 'https://basemap.nationalmap.gov']); // map tiles, only when chosen
     assert.ok(!policy.includes('unsafe-eval'));
   });
 

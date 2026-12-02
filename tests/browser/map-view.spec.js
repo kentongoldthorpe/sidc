@@ -54,8 +54,9 @@ describe('map view', () => {
     const { container, layersRoot } = await mountMap();
     await waitFor(() => container.querySelectorAll('canvas.leaflet-tile').length > 0, { message: 'no grid tiles' });
     const radios = [...layersRoot.querySelectorAll('input[type="radio"]')];
-    assert.deepEqual(radios.map((r) => r.closest('label').textContent.trim()), ['Grid', 'OpenStreetMap']);
-    assert.deepEqual(radios.map((r) => r.checked), [true, false]);
+    assert.deepEqual(radios.map((r) => r.closest('label').textContent.trim()), ['Grid', 'OSM', 'USGS topo', 'Imagery']);
+    assert.equal(container.querySelector('img[src*="nationalmap"]'), null, 'USGS tiles must not load unless chosen');
+    assert.deepEqual(radios.map((r) => r.checked), [true, false, false, false]);
     assert.equal(container.querySelector('.leaflet-control-layers'), null, 'no floating layer control on the map');
     assert.equal(container.querySelector('img[src*="openstreetmap"]'), null, 'OSM tiles must not load unless chosen');
   });
@@ -70,7 +71,7 @@ describe('map view', () => {
     assert.equal(first.container.querySelectorAll('canvas.leaflet-tile').length, 0, 'grid removed');
     view.destroy(); map.remove(); host.remove(); view = null;
     const second = await mountMap({ prefs });
-    assert.deepEqual([...second.layersRoot.querySelectorAll('input[type="radio"]')].map((r) => r.checked), [false, true]);
+    assert.deepEqual([...second.layersRoot.querySelectorAll('input[type="radio"]')].map((r) => r.checked), [false, true, false, false]);
   });
 
   it('labels each visible grid line once, along the map edges, and relabels on zoom', async () => {

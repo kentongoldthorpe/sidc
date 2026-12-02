@@ -10174,6 +10174,7 @@ Object.defineProperties(__exports, {
   "SLOPE_CLASSES": { get: () => SLOPE_CLASSES, enumerable: true },
   "CLASS_NAMES": { get: () => CLASS_NAMES, enumerable: true },
   "slopePercent": { get: () => slopePercent, enumerable: true },
+  "hillshade": { get: () => hillshade, enumerable: true },
   "classify": { get: () => classify, enumerable: true },
   "OUTSIDE": { get: () => OUTSIDE, enumerable: true },
   "maskOutside": { get: () => maskOutside, enumerable: true },
@@ -10219,6 +10220,32 @@ function slopePercent(grid) {
       const dzdx = ((d + 2 * f + k) - (a + 2 * e + g)) / (8 * sx);
       const dzdy = ((g + 2 * h + k) - (a + 2 * b + d)) / (8 * sy);
       out[i] = Math.hypot(dzdx, dzdy) * 100; // NaN when any neighbour is
+    }
+  }
+  return out;
+}
+
+/**
+ * Relief shading: how lit each post is (0 dark to 255 bright) by a sun in the north-west (azimuth 315°,
+ * 45° up, the convention of shaded maps), from the slope and the way it faces. The edge is flat grey.
+ */
+function hillshade(grid, { azimuth = 315, altitude = 45, exaggeration = 2 } = {}) {
+  const { cols, rows, data } = grid;
+  const out = new Uint8Array(cols * rows).fill(180);
+  const sy = grid.dy * M_PER_DEG;
+  const az = ((360 - azimuth + 90) * Math.PI) / 180; const alt = (altitude * Math.PI) / 180;
+  const sinAlt = Math.sin(alt); const cosAlt = Math.cos(alt);
+  for (let r = 1; r < rows - 1; r += 1) {
+    const sx = grid.dx * M_PER_DEG * Math.cos(((grid.north - (r + 0.5) * grid.dy) * Math.PI) / 180);
+    for (let c = 1; c < cols - 1; c += 1) {
+      const i = r * cols + c;
+      const dzdx = (((data[i - cols + 1] + 2 * data[i + 1] + data[i + cols + 1]) - (data[i - cols - 1] + 2 * data[i - 1] + data[i + cols - 1])) / (8 * sx)) * exaggeration;
+      const dzdy = (((data[i + cols - 1] + 2 * data[i + cols] + data[i + cols + 1]) - (data[i - cols - 1] + 2 * data[i - cols] + data[i - cols + 1])) / (8 * sy)) * exaggeration; // southwards, as rows run
+      if (Number.isNaN(dzdx) || Number.isNaN(dzdy)) continue;
+      const slope = Math.atan(Math.hypot(dzdx, dzdy));
+      const aspect = Math.atan2(dzdy, -dzdx);
+      const lit = sinAlt * Math.cos(slope) + cosAlt * Math.sin(slope) * Math.cos(az - aspect);
+      out[i] = Math.max(0, Math.min(255, Math.round(lit * 255)));
     }
   }
   return out;
@@ -15906,7 +15933,7 @@ Object.defineProperties(__exports, {
 // elevation is held while the app is open; the layer is what is kept.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { readGeoTiff, GeoTiffError } = __require("src/adapters/files/geotiff.js");
-const { mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } = __require("src/domain/terrain.js");
+const { mcooAreas, hillshade, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } = __require("src/domain/terrain.js");
 const { readTopoZip, ShapefileError, sheetFile, sheetUrl } = __require("src/adapters/files/shapefile.js");
 const { draftFeatures } = __require("src/domain/map-features.js");
 
@@ -15925,6 +15952,9 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   let grid = null;
   let draft = null; // mcooAreas(grid, options)
   let overlay = null;
+  let relief = null; // the relief shading, under everything drawn (kept only while the elevation is loaded)
+  // Terrain pictures go under the lines, areas and units: their own pane between the base map and the overlays.
+  if (!map.getPane('terrain')) { map.createPane('terrain'); map.getPane('terrain').style.zIndex = 250; map.getPane('terrain').style.pointerEvents = 'none'; }
   let drafted = []; // the legend entries of what the MCOO layer holds
   const sheets = new Map(); // map sheets read, by name (D72)
 
@@ -15937,6 +15967,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   const box = { north: num('north', '', 'North (latitude)'), west: num('west', '', 'West (longitude)'), south: num('south', '', 'South (latitude)'), east: num('east', '', 'East (longitude)') };
   const opts = { restricted: num('restricted', SLOPE_CLASSES.restricted, 'Restricted from (slope %)', 1), severe: num('severe', SLOPE_CLASSES.severe, 'Severely restricted from (slope %)', 1), block: num('block', 150, 'Block size (m)', 10), minKm2: num('min', 0.5, 'Smallest area (km²)', 0.1) };
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
+  const shade = el('input', { attrs: { type: 'checkbox', name: 'terrain-relief', checked: true } });
   // Only the ground inside the area of operations' outline (not the rectangle round it): on when the AO is used for the area.
   const within = el('input', { attrs: { type: 'checkbox', name: 'terrain-within' } });
   const withinLabel = el('label', { class: 'check' }, within, el('span', { text: 'Only inside the area of operations' }));
@@ -15955,11 +15986,13 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     el('div', { class: 'position' }, field('Block (m)', opts.block), field('Smallest area (km²)', opts.minKm2)),
     withinLabel,
     el('label', { class: 'check' }, show, el('span', { text: 'Show the slope classes on the map' })),
+    el('label', { class: 'check' }, shade, el('span', { text: 'Shade the relief (to find your way on the map; works offline)' })),
     stats,
     el('div', { class: 'actions' }, draftButton),
     status));
   for (const i of [...Object.values(box), ...Object.values(opts)]) i.addEventListener('change', () => analyse());
   show.addEventListener('change', () => drawOverlay());
+  shade.addEventListener('change', () => drawRelief());
   within.addEventListener('change', () => { analyse(); renderFeatures(); });
 
   const value = (i) => (i.value.trim() === '' ? NaN : Number(i.value));
@@ -16014,11 +16047,12 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   function render() {
     draftButton.disabled = !draft;
     if (summary) summary.textContent = draft ? `${draft.areas.length} areas` : '';
-    if (!draft) { stats.textContent = ''; drawOverlay(); return; }
+    if (!draft) { stats.textContent = ''; drawOverlay(); drawRelief(); return; }
     const pct = (x) => `${Math.round(x * 100)} %`;
     const n = (level) => draft.areas.filter((a) => a.level === level).length;
     stats.textContent = `${draft.stats.km2.toLocaleString('en-US')} km²${outline() ? ' inside the area of operations' : ''} at ${Math.round(grid.dy * 111320)} m posts: ${pct(draft.stats.share[0])} unrestricted, ${pct(draft.stats.share[1])} restricted, ${pct(draft.stats.share[2])} severely restricted. Draft: ${n(1)} restricted and ${n(2)} severely restricted areas (blocks of ${draft.stats.block} m)${draft.stats.dropped ? `; ${draft.stats.dropped} of the smallest left out` : ''}.`;
     drawOverlay();
+    drawRelief();
   }
 
   // The legend, on the map while the slope classes or drafted areas are shown.
@@ -16066,21 +16100,35 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     if (overlay) { overlay.remove(); overlay = null; }
     if (!grid || !draft || !show.checked) { showLegend(); return; }
     const classes = draft.classes; // as drafted: outside the outline is not drawn
+    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170], [0, 0, 0, 0]];
+    overlay = picture((i) => rgba[classes[i]], 'terrain-overlay');
+    showLegend();
+  }
+
+  /** A picture of the grid, one pixel per `step` posts, coloured by `pixel(index) → [r, g, b, a]`, placed on the map. */
+  function picture(pixel, className, opacity = 1) {
     const step = Math.max(1, Math.ceil(Math.max(grid.cols, grid.rows) / 2000)); // at most 2000 pixels a side
     const w = Math.floor(grid.cols / step); const h = Math.floor(grid.rows / step);
     const canvas = root.ownerDocument.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d');
     const image = ctx.createImageData(w, h);
-    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170], [0, 0, 0, 0]];
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
-      const c = rgba[classes[y * step * grid.cols + x * step]];
+      const c = pixel(y * step * grid.cols + x * step);
       const p = (y * w + x) * 4;
       image.data[p] = c[0]; image.data[p + 1] = c[1]; image.data[p + 2] = c[2]; image.data[p + 3] = c[3];
     }
     ctx.putImageData(image, 0, 0);
-    overlay = L.imageOverlay(canvas.toDataURL('image/png'), [[grid.north - grid.rows * grid.dy, grid.west], [grid.north, grid.west + grid.cols * grid.dx]], { interactive: false, className: 'terrain-overlay' }).addTo(map);
-    showLegend();
+    return L.imageOverlay(canvas.toDataURL('image/png'), [[grid.north - grid.rows * grid.dy, grid.west], [grid.north, grid.west + grid.cols * grid.dx]], { interactive: false, className, pane: 'terrain', opacity }).addTo(map);
+  }
+
+  /** The relief, shaded (not kept: it is drawn again from the file). */
+  function drawRelief() {
+    if (relief) { relief.remove(); relief = null; }
+    if (!grid || !shade.checked) return;
+    const lit = hillshade(grid);
+    relief = picture((i) => [lit[i], lit[i], lit[i], 255], 'terrain-relief', 0.75);
+    if (overlay) overlay.bringToFront();
   }
 
   /**
@@ -16207,7 +16255,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     el('div', { class: 'actions' }, featureButton)), status);
 
   const offs = ['coa.*', 'graphic.*', 'project.*'].map((t) => client.subscribe(t, () => findDraft()));
-  return { ready: findDraft(), state: () => ({ grid, draft }), destroy() { destroyed = true; offs.forEach((off) => off()); if (overlay) overlay.remove(); if (legendShown) legend.remove(); } };
+  return { ready: findDraft(), state: () => ({ grid, draft }), destroy() { destroyed = true; offs.forEach((off) => off()); if (overlay) overlay.remove(); if (relief) relief.remove(); if (legendShown) legend.remove(); } };
 }
 });
 
@@ -18285,7 +18333,9 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
   });
-  const baseLayers = { grid: { label: 'Grid', layer: grid }, osm: { label: 'OpenStreetMap', layer: osm } };
+  // The USGS National Map's base maps (public domain; United States only): the topographic map, and imagery.
+  const usgs = (service) => L.tileLayer(`https://basemap.nationalmap.gov/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 16, maxZoom: 19, attribution: 'USGS The National Map' });
+  const baseLayers = { grid: { label: 'Grid', layer: grid }, osm: { label: 'OSM', layer: osm }, usgsTopo: { label: 'USGS topo', layer: usgs('USGSTopo') }, usgsImagery: { label: 'Imagery', layer: usgs('USGSImageryOnly') } };
   let base = prefs.get('baseLayer', 'grid') in baseLayers ? prefs.get('baseLayer', 'grid') : 'grid';
   const useBase = (key) => {
     for (const [k, { layer }] of Object.entries(baseLayers)) {
@@ -18314,7 +18364,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
         ...Object.entries(baseLayers).map(([key, { label }]) => el('label', {},
           el('input', { attrs: { type: 'radio', name: 'base-layer', value: key, checked: key === base }, on: { change: () => useBase(key) } }),
           el('span', { text: label })))),
-      el('p', { class: 'hint', text: 'The grid works offline; OpenStreetMap needs the internet.' }),
+      el('p', { class: 'hint', text: 'The grid works offline. OSM (OpenStreetMap), the USGS topographic map and USGS imagery need the internet; the USGS ones cover the United States. Offline, Terrain can shade the relief from an elevation file.' }),
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'mgrs-grid', checked: mgrsOn }, on: { change: (e) => setMgrs(e.target.checked) } }),
         el('span', { text: 'MGRS grid (over either base map)' })),

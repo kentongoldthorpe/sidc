@@ -17,7 +17,7 @@ import urllib.parse
 
 
 # Same policy as index.html and serve.ps1 (tests/csp.test.js checks they agree).
-CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
+CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org https://basemap.nationalmap.gov; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'"
 
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {

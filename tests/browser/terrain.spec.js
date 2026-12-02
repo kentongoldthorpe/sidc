@@ -49,6 +49,11 @@ describe('terrain', () => {
     await waitFor(() => /unrestricted/.test(panel.querySelector('[data-terrain-stats]').textContent), { timeout: 4000 });
     assert.match(panel.querySelector('[data-terrain-stats]').textContent, /1 restricted and 1 severely restricted areas/);
     assert.ok(mapEl.querySelector('img.terrain-overlay'), 'the slope classes are over the map');
+    assert.ok(mapEl.querySelector('.leaflet-terrain-pane img.terrain-relief'), 'the relief is shaded, under what is drawn');
+    const relief = panel.querySelector('[name="terrain-relief"]');
+    relief.checked = false; relief.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(mapEl.querySelector('img.terrain-relief'), null);
+    relief.checked = true; relief.dispatchEvent(new Event('change', { bubbles: true }));
     assert.equal(panel.querySelector('[name="terrain-north"]').value !== '', true, 'the area the file covers is filled in');
     panel.querySelector('[data-draft-mcoo]').click();
     await waitFor(() => /Drafted 2 areas into the layer MCOO/.test(panel.querySelector('[data-terrain-status]').textContent), { timeout: 4000 });

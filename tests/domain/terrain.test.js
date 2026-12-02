@@ -80,3 +80,15 @@ describe('the legend for drafted terrain', () => {
     assert.deepEqual(terrainLegend([{ kind: 'phaseLine', points: [] }]), []);
   });
 });
+
+describe('relief shading', () => {
+  it('a slope facing the north-west sun is bright, one facing away is dark, flat ground between', async () => {
+    const { hillshade } = await import('../../src/domain/terrain.js');
+    const at = (f) => hillshade(grid(5, 5, f))[12];
+    const flat = at(() => 100);
+    const facingNw = at((c, r) => (c + r) * 15); // higher to the south-east: the slope faces north-west
+    const facingSe = at((c, r) => -(c + r) * 15);
+    assert.ok(facingNw > flat && flat > facingSe, `${facingNw} > ${flat} > ${facingSe}`);
+    assert.ok(Math.abs(flat - 180) < 2, 'flat ground is lit by the sun at 45°');
+  });
+});
