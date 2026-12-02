@@ -38,21 +38,29 @@ export const FACTORS = Object.freeze({
   cloudCoverPct: { label: 'Cloud cover', unit: '%', min: 0, max: 100, worse: 'higher' },
   precipitationMm: { label: 'Precipitation', unit: 'mm', min: 0, max: 1000, worse: 'higher' },
   humidityPct: { label: 'Humidity', unit: '%', min: 0, max: 100, worse: 'higher' },
+  dewPointC: { label: 'Dew point', unit: '°C', min: -80, max: 70, worse: null },
+  pressureInHg: { label: 'Pressure', unit: 'inHg', min: 15, max: 33, worse: null },
 });
+
+const COMPASS = Object.freeze(['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']);
+/** 315 → "NW" (16 points). */
+export const compassPoint = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+/** "NW" → 315; not a compass point → null. */
+export const compassDegrees = (text) => { const i = COMPASS.indexOf(String(text ?? '').trim().toUpperCase()); return i < 0 ? null : i * 22.5; };
 /** Factors a rule can use: the numeric ones that have a worse direction, illumination and precipitation type. */
 export const RULE_FACTORS = Object.freeze([...Object.keys(FACTORS).filter((f) => FACTORS[f].worse), 'illuminationPct', 'precipitation']);
 const RULE_WORSE = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.worse])), illuminationPct: 'lower' });
 export const FACTOR_LABELS = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.label])), illuminationPct: 'Illumination', precipitation: 'Precipitation type' });
-// Temperatures are kept in °C; they can be shown and typed in °F (D78). One decimal either way, so
-// a whole °F typed comes back as typed (100 °F → 37.8 °C → 100 °F).
+// Temperatures are kept in °C; they can be shown and typed in °F (D78). Kept to two decimals of °C and
+// shown to one of °F, so a °F typed comes back as typed (58 °F → 14.44 °C → 58 °F).
 export const TEMPERATURE_UNITS = Object.freeze(['C', 'F']);
-export const isTemperature = (factor) => factor === 'temperatureMaxC' || factor === 'temperatureMinC';
+export const isTemperature = (factor) => factor === 'temperatureMaxC' || factor === 'temperatureMinC' || factor === 'dewPointC';
 const round1 = (n) => Math.round(n * 10) / 10 + 0; // + 0: never -0
 const inF = (factor, unit, v) => unit === 'F' && isTemperature(factor) && typeof v === 'number' && Number.isFinite(v);
 /** A kept value as shown in the unit chosen. */
 export const shownValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1((v * 9) / 5 + 32) : v);
 /** A value typed in the unit chosen, as kept. */
-export const keptValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1(((v - 32) * 5) / 9) : v);
+export const keptValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? Math.round((((v - 32) * 5) / 9) * 100) / 100 + 0 : v);
 /** "°F" for a temperature shown in Fahrenheit; else the factor's own unit. */
 export const shownUnit = (factor, unit = 'C') => (unit === 'F' && isTemperature(factor) ? '°F' : FACTOR_UNITS[factor] ?? '');
 /** A sentence with temperatures in it ("Max temperature 39 °C ≥ 38 °C"), in the unit chosen. */

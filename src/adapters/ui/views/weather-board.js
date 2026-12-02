@@ -2,7 +2,7 @@
 // effects matrix, the forecast table (one column per 0000–1200 / 1200–2400 period), the light data,
 // and forms to type a period or a day in (D37).
 import { el, describeError } from './dom.js';
-import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures } from '../../../domain/weather.js';
+import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures, compassPoint } from '../../../domain/weather.js';
 import { createTemperatureUnit } from '../temperature-unit.js';
 
 const RATING_TEXT = Object.freeze({ green: 'G', amber: 'A', red: 'R', unknown: '?' });
@@ -85,7 +85,7 @@ export function mountWeatherBoard({ client, root, forecastSelection, temperature
     // Forecast table: factors down, periods across.
     if (f.periods.length) {
       const factorRows = Object.entries(FACTORS).filter(([key]) => f.periods.some((p) => p[key] !== undefined)).map(([key, def]) =>
-        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${shownUnit(key, unit())})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : String(shownValue(key, p[key], unit())) }))));
+        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${shownUnit(key, unit())})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : key === 'windDirectionDeg' ? `${compassPoint(p[key])} ${p[key]}` : String(shownValue(key, p[key], unit())) }))));
       const extra = [];
       if (f.periods.some((p) => p.precipitation)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Precipitation type' }), ...f.periods.map((p) => el('td', { text: p.precipitation ? PRECIP_TEXT[p.precipitation] : '' }))));
       if (f.periods.some((p) => p.notes)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Notes' }), ...f.periods.map((p) => el('td', { class: 'notes', text: p.notes ?? '' }))));

@@ -4877,6 +4877,8 @@ Object.defineProperties(__exports, {
   "MAX_PERIODS": { get: () => MAX_PERIODS, enumerable: true },
   "MAX_RULES": { get: () => MAX_RULES, enumerable: true },
   "FACTORS": { get: () => FACTORS, enumerable: true },
+  "compassPoint": { get: () => compassPoint, enumerable: true },
+  "compassDegrees": { get: () => compassDegrees, enumerable: true },
   "RULE_FACTORS": { get: () => RULE_FACTORS, enumerable: true },
   "FACTOR_LABELS": { get: () => FACTOR_LABELS, enumerable: true },
   "TEMPERATURE_UNITS": { get: () => TEMPERATURE_UNITS, enumerable: true },
@@ -4951,21 +4953,29 @@ const FACTORS = Object.freeze({
   cloudCoverPct: { label: 'Cloud cover', unit: '%', min: 0, max: 100, worse: 'higher' },
   precipitationMm: { label: 'Precipitation', unit: 'mm', min: 0, max: 1000, worse: 'higher' },
   humidityPct: { label: 'Humidity', unit: '%', min: 0, max: 100, worse: 'higher' },
+  dewPointC: { label: 'Dew point', unit: '°C', min: -80, max: 70, worse: null },
+  pressureInHg: { label: 'Pressure', unit: 'inHg', min: 15, max: 33, worse: null },
 });
+
+const COMPASS = Object.freeze(['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW']);
+/** 315 → "NW" (16 points). */
+const compassPoint = (deg) => COMPASS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+/** "NW" → 315; not a compass point → null. */
+const compassDegrees = (text) => { const i = COMPASS.indexOf(String(text ?? '').trim().toUpperCase()); return i < 0 ? null : i * 22.5; };
 /** Factors a rule can use: the numeric ones that have a worse direction, illumination and precipitation type. */
 const RULE_FACTORS = Object.freeze([...Object.keys(FACTORS).filter((f) => FACTORS[f].worse), 'illuminationPct', 'precipitation']);
 const RULE_WORSE = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.worse])), illuminationPct: 'lower' });
 const FACTOR_LABELS = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.label])), illuminationPct: 'Illumination', precipitation: 'Precipitation type' });
-// Temperatures are kept in °C; they can be shown and typed in °F (D78). One decimal either way, so
-// a whole °F typed comes back as typed (100 °F → 37.8 °C → 100 °F).
+// Temperatures are kept in °C; they can be shown and typed in °F (D78). Kept to two decimals of °C and
+// shown to one of °F, so a °F typed comes back as typed (58 °F → 14.44 °C → 58 °F).
 const TEMPERATURE_UNITS = Object.freeze(['C', 'F']);
-const isTemperature = (factor) => factor === 'temperatureMaxC' || factor === 'temperatureMinC';
+const isTemperature = (factor) => factor === 'temperatureMaxC' || factor === 'temperatureMinC' || factor === 'dewPointC';
 const round1 = (n) => Math.round(n * 10) / 10 + 0; // + 0: never -0
 const inF = (factor, unit, v) => unit === 'F' && isTemperature(factor) && typeof v === 'number' && Number.isFinite(v);
 /** A kept value as shown in the unit chosen. */
 const shownValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1((v * 9) / 5 + 32) : v);
 /** A value typed in the unit chosen, as kept. */
-const keptValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1(((v - 32) * 5) / 9) : v);
+const keptValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? Math.round((((v - 32) * 5) / 9) * 100) / 100 + 0 : v);
 /** "°F" for a temperature shown in Fahrenheit; else the factor's own unit. */
 const shownUnit = (factor, unit = 'C') => (unit === 'F' && isTemperature(factor) ? '°F' : FACTOR_UNITS[factor] ?? '');
 /** A sentence with temperatures in it ("Max temperature 39 °C ≥ 38 °C"), in the unit chosen. */
@@ -12010,14 +12020,15 @@ Object.defineProperties(__exports, {
 // oktas → %, inches → mm. The core checks every value; problems here are only about reading the file.
 const { readCsv, undefuse, writeCsv } = __require("src/adapters/files/csv.js");
 const { headerLine } = __require("src/domain/export-header.js");
+const { compassDegrees } = __require("src/domain/weather.js");
 const { ok, err } = __require("src/shared/result.js");
 const { ErrorCode } = __require("src/shared/errors.js");
 
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 /** column → [field, convert(number) → value] */
 const NUMBER_COLUMNS = Object.freeze({
-  temp_max_c: ['temperatureMaxC', (v) => v], temp_max_f: ['temperatureMaxC', (v) => round(((v - 32) * 5) / 9, 1)],
-  temp_min_c: ['temperatureMinC', (v) => v], temp_min_f: ['temperatureMinC', (v) => round(((v - 32) * 5) / 9, 1)],
+  temp_max_c: ['temperatureMaxC', (v) => v], temp_max_f: ['temperatureMaxC', (v) => round(((v - 32) * 5) / 9, 2)],
+  temp_min_c: ['temperatureMinC', (v) => v], temp_min_f: ['temperatureMinC', (v) => round(((v - 32) * 5) / 9, 2)],
   wind_kt: ['windSpeedKt', (v) => v], wind_mph: ['windSpeedKt', (v) => round(v * 0.868976, 1)], wind_kmh: ['windSpeedKt', (v) => round(v * 0.539957, 1)],
   gust_kt: ['windGustKt', (v) => v], gust_mph: ['windGustKt', (v) => round(v * 0.868976, 1)], gust_kmh: ['windGustKt', (v) => round(v * 0.539957, 1)],
   wind_dir: ['windDirectionDeg', (v) => v],
@@ -12026,7 +12037,21 @@ const NUMBER_COLUMNS = Object.freeze({
   cloud_pct: ['cloudCoverPct', (v) => v], cloud_oktas: ['cloudCoverPct', (v) => round(v * 12.5, 1)],
   precip_mm: ['precipitationMm', (v) => v], precip_in: ['precipitationMm', (v) => round(v * 25.4, 1)],
   humidity_pct: ['humidityPct', (v) => v],
+  dew_c: ['dewPointC', (v) => v], dew_f: ['dewPointC', (v) => round(((v - 32) * 5) / 9, 2)],
+  pressure_inhg: ['pressureInHg', (v) => v], pressure_hpa: ['pressureInHg', (v) => round(v / 33.8639, 2)], pressure_mb: ['pressureInHg', (v) => round(v / 33.8639, 2)],
 });
+// A cell as a weather page shows it (D79): a unit after the number ("17045.08 m", "93%", "58°F", "26.99 in/Hg"),
+// a range ("4 - 15 kt": the higher end), "Trace" (0), a compass point for the wind ("NW").
+const UNIT_TAIL = /\s*(?:°\s*[CF]?|[CF]|kts?|mph|km\/?h|km|m|mm|in|ft|sm|%|in\/?hg|hpa|mb|oktas?)$/i;
+function readNumberCell(cell, field) {
+  let t = cell.trim();
+  if (field === 'precipitationMm' && /^(trace|tr)$/i.test(t)) return 0;
+  if (field === 'windDirectionDeg' && compassDegrees(t) !== null) return compassDegrees(t);
+  t = t.replace(UNIT_TAIL, '').trim();
+  const range = /^([-+]?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)$/i.exec(t);
+  if (range) return Math.max(Number(range[1]), Number(range[2]));
+  return NUMBER.test(t) ? Number(t) : null;
+}
 const TEXT_COLUMNS = Object.freeze({ precip: 'precipitation', notes: 'notes' });
 const LIGHT_TIME_COLUMNS = Object.freeze(['bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset']);
 const UNLIMITED = 100000; // "UNL": no ceiling
@@ -12045,8 +12070,8 @@ function readDate(text) {
 /** "0000-1200", "AM", "1", "0000" … → "0000-1200"; "1200-2400", "PM", "2", "1200" → "1200-2400". */
 function readHalf(text) {
   const t = text.trim().toUpperCase().replace(/\s|Z/g, '');
-  if (['0000-1200', '00-12', 'AM', '1', '0000', '00'].includes(t)) return '0000-1200';
-  if (['1200-2400', '12-24', 'PM', '2', '1200', '12', '1200-0000'].includes(t)) return '1200-2400';
+  if (['0000-1200', '00-12', 'AM', '1', '0000', '00', '0600', '06', '0600L'].includes(t)) return '0000-1200';
+  if (['1200-2400', '12-24', 'PM', '2', '1200', '12', '1200-0000', '1800', '18', '1800L'].includes(t)) return '1200-2400';
   return text.trim();
 }
 /** "0612" or "06:12" → "0612"; "--" or "" → no value. */
@@ -12099,7 +12124,8 @@ function readWeatherCsv(text) {
       if (cell === '') return;
       const [field, convert] = NUMBER_COLUMNS[column];
       if (field === 'ceilingFt' && /^(unl|unlimited|none|clr|skc)$/i.test(cell)) { row.ceilingFt = UNLIMITED; return; }
-      row[field] = NUMBER.test(cell) ? convert(Number(cell)) : cell;
+      const n = readNumberCell(cell, field);
+      row[field] = n === null ? cell : field === 'windDirectionDeg' || (field === 'precipitationMm' && n === 0) ? n : convert(n);
     });
     lines.push(line);
     out.push(row);
@@ -12118,8 +12144,8 @@ function readWeatherCsv(text) {
 // ---- writing (Epic 5 X-4): the same columns the import reads, so the files round-trip ----
 
 
-const FORECAST_CSV_COLUMNS = Object.freeze(['date', 'period', 'temp_max_c', 'temp_min_c', 'wind_kt', 'gust_kt', 'wind_dir', 'vis_km', 'ceiling_ft', 'cloud_pct', 'precip', 'precip_mm', 'humidity_pct', 'notes']);
-const FORECAST_FIELDS = Object.freeze({ temp_max_c: 'temperatureMaxC', temp_min_c: 'temperatureMinC', wind_kt: 'windSpeedKt', gust_kt: 'windGustKt', wind_dir: 'windDirectionDeg', vis_km: 'visibilityKm', ceiling_ft: 'ceilingFt', cloud_pct: 'cloudCoverPct', precip: 'precipitation', precip_mm: 'precipitationMm', humidity_pct: 'humidityPct', notes: 'notes' });
+const FORECAST_CSV_COLUMNS = Object.freeze(['date', 'period', 'temp_max_c', 'temp_min_c', 'wind_kt', 'gust_kt', 'wind_dir', 'vis_km', 'ceiling_ft', 'cloud_pct', 'precip', 'precip_mm', 'humidity_pct', 'dew_c', 'pressure_inhg', 'notes']);
+const FORECAST_FIELDS = Object.freeze({ temp_max_c: 'temperatureMaxC', temp_min_c: 'temperatureMinC', wind_kt: 'windSpeedKt', gust_kt: 'windGustKt', wind_dir: 'windDirectionDeg', vis_km: 'visibilityKm', ceiling_ft: 'ceilingFt', cloud_pct: 'cloudCoverPct', precip: 'precipitation', precip_mm: 'precipitationMm', humidity_pct: 'humidityPct', dew_c: 'dewPointC', pressure_inhg: 'pressureInHg', notes: 'notes' });
 const LIGHT_CSV_COLUMNS = Object.freeze(['date', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'illum_pct']);
 const PRECIP_OUT = Object.freeze({ freezingRain: 'freezing rain' });
 
@@ -12174,7 +12200,7 @@ Object.defineProperties(__exports, {
 // light data (one value per day, across its periods). A legend and, if example critical values are
 // used, a reminder to check them. Three days (six periods) per slide; more make more slides.
 const { SLIDE_SIZES, COLORS, bands, slideChrome } = __require("src/adapters/export/slide-layout.js");
-const { FACTORS, shownValue, shownUnit } = __require("src/domain/weather.js");
+const { FACTORS, shownValue, shownUnit, compassPoint } = __require("src/domain/weather.js");
 
 const PERIODS_PER_SLIDE = 6;
 const RATING_COLORS = Object.freeze({ green: '#2e7d32', amber: '#f2b600', red: '#c62828', unknown: '#9e9e9e' });
@@ -12185,7 +12211,7 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
 const PRECIP_TEXT = Object.freeze({ none: 'None', drizzle: 'Drizzle', rain: 'Rain', snow: 'Snow', sleet: 'Sleet', freezingRain: 'Freezing rain', hail: 'Hail', thunderstorm: 'Thunderstorm' });
 const LIGHT_ROWS = Object.freeze([['bmnt', 'BMNT'], ['sunrise', 'Sunrise'], ['sunset', 'Sunset'], ['eent', 'EENT'], ['moonrise', 'Moonrise'], ['moonset', 'Moonset'], ['illuminationPct', 'Moon illumination (%)']]);
 const FORECAST_ROWS = Object.freeze([
-  'temperatureMaxC', 'temperatureMinC', 'windSpeedKt', 'windGustKt', 'windDirectionDeg', 'visibilityKm', 'ceilingFt', 'cloudCoverPct', 'precipitation', 'precipitationMm', 'humidityPct',
+  'temperatureMaxC', 'temperatureMinC', 'windSpeedKt', 'windGustKt', 'windDirectionDeg', 'visibilityKm', 'ceilingFt', 'cloudCoverPct', 'precipitation', 'precipitationMm', 'humidityPct', 'dewPointC', 'pressureInHg',
 ]);
 
 /** "25 NOV 26" */
@@ -12194,6 +12220,7 @@ const valueText = (factor, v, unit = 'C') => {
   if (v === undefined || v === null) return '';
   if (factor === 'precipitation') return PRECIP_TEXT[v] ?? String(v);
   if (factor === 'ceilingFt' && v >= 100000) return 'UNL';
+  if (factor === 'windDirectionDeg') return `${compassPoint(v)} ${v}`;
   return String(shownValue(factor, v, unit));
 };
 const rowLabel = (factor, unit = 'C') => (factor === 'precipitation' ? 'Precipitation type' : `${FACTORS[factor].label} (${shownUnit(factor, unit)})`);
@@ -12825,7 +12852,7 @@ Object.defineProperties(__exports, {
 // effects matrix, the forecast table (one column per 0000–1200 / 1200–2400 period), the light data,
 // and forms to type a period or a day in (D37).
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
-const { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures } = __require("src/domain/weather.js");
+const { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures, compassPoint } = __require("src/domain/weather.js");
 const { createTemperatureUnit } = __require("src/adapters/ui/temperature-unit.js");
 
 const RATING_TEXT = Object.freeze({ green: 'G', amber: 'A', red: 'R', unknown: '?' });
@@ -12908,7 +12935,7 @@ function mountWeatherBoard({ client, root, forecastSelection, temperatureUnit = 
     // Forecast table: factors down, periods across.
     if (f.periods.length) {
       const factorRows = Object.entries(FACTORS).filter(([key]) => f.periods.some((p) => p[key] !== undefined)).map(([key, def]) =>
-        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${shownUnit(key, unit())})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : String(shownValue(key, p[key], unit())) }))));
+        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${shownUnit(key, unit())})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : key === 'windDirectionDeg' ? `${compassPoint(p[key])} ${p[key]}` : String(shownValue(key, p[key], unit())) }))));
       const extra = [];
       if (f.periods.some((p) => p.precipitation)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Precipitation type' }), ...f.periods.map((p) => el('td', { text: p.precipitation ? PRECIP_TEXT[p.precipitation] : '' }))));
       if (f.periods.some((p) => p.notes)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Notes' }), ...f.periods.map((p) => el('td', { class: 'notes', text: p.notes ?? '' }))));

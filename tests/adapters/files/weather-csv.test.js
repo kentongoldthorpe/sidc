@@ -20,7 +20,7 @@ describe('readWeatherCsv', () => {
 
   it('converts US units and reads military dates and AM/PM periods', () => {
     const { periods } = value(readWeatherCsv(example('forecast-us-units.csv')));
-    assert.deepEqual(periods[1], { date: '2026-11-25', half: '1200-2400', temperatureMaxC: 12.8, temperatureMinC: 6.1, windSpeedKt: 18.2, windGustKt: 27.8, visibilityKm: 6.44, ceilingFt: 2500, cloudCoverPct: 62.5, precipitation: 'rain', precipitationMm: 3.8 });
+    assert.deepEqual(periods[1], { date: '2026-11-25', half: '1200-2400', temperatureMaxC: 12.78, temperatureMinC: 6.11, windSpeedKt: 18.2, windGustKt: 27.8, visibilityKm: 6.44, ceilingFt: 2500, cloudCoverPct: 62.5, precipitation: 'rain', precipitationMm: 3.8 });
   });
 
   it('reads a light-data file (HHMM or HH:MM)', () => {

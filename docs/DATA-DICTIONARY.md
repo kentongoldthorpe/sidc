@@ -281,6 +281,8 @@ CSV files, in and out (`docs/WEATHER-IMPORT.md`); the weather JSON (`coa-builder
 | `precipitation` | text | `none`, `drizzle`, `rain`, `snow`, `sleet`, `freezingRain`, `hail`, `thunderstorm` |
 | `precipitationMm` | mm | in the period |
 | `humidityPct` | % | |
+| `dewPointC` | °C | shown in °F or °C as temperatures are (D78) |
+| `pressureInHg` | inHg | station pressure, as US weather pages give it |
 | `notes` | text | ≤ 200 |
 
 ### Light data

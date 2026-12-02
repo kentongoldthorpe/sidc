@@ -615,4 +615,5 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .process-text { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
 .process-text .hint { font-weight: 400; }
 [data-gap-row].is-closed .process-text { color: var(--color-text-muted); text-decoration: line-through; }
+[data-temperature-unit] { display: inline-flex; min-width: 7rem; }
 [data-gaps] textarea { width: 100%; font: inherit; resize: vertical; }

@@ -6,7 +6,7 @@
 // light data (one value per day, across its periods). A legend and, if example critical values are
 // used, a reminder to check them. Three days (six periods) per slide; more make more slides.
 import { SLIDE_SIZES, COLORS, bands, slideChrome } from './slide-layout.js';
-import { FACTORS, shownValue, shownUnit } from '../../domain/weather.js';
+import { FACTORS, shownValue, shownUnit, compassPoint } from '../../domain/weather.js';
 
 export const PERIODS_PER_SLIDE = 6;
 export const RATING_COLORS = Object.freeze({ green: '#2e7d32', amber: '#f2b600', red: '#c62828', unknown: '#9e9e9e' });
@@ -17,7 +17,7 @@ const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', '
 const PRECIP_TEXT = Object.freeze({ none: 'None', drizzle: 'Drizzle', rain: 'Rain', snow: 'Snow', sleet: 'Sleet', freezingRain: 'Freezing rain', hail: 'Hail', thunderstorm: 'Thunderstorm' });
 const LIGHT_ROWS = Object.freeze([['bmnt', 'BMNT'], ['sunrise', 'Sunrise'], ['sunset', 'Sunset'], ['eent', 'EENT'], ['moonrise', 'Moonrise'], ['moonset', 'Moonset'], ['illuminationPct', 'Moon illumination (%)']]);
 const FORECAST_ROWS = Object.freeze([
-  'temperatureMaxC', 'temperatureMinC', 'windSpeedKt', 'windGustKt', 'windDirectionDeg', 'visibilityKm', 'ceilingFt', 'cloudCoverPct', 'precipitation', 'precipitationMm', 'humidityPct',
+  'temperatureMaxC', 'temperatureMinC', 'windSpeedKt', 'windGustKt', 'windDirectionDeg', 'visibilityKm', 'ceilingFt', 'cloudCoverPct', 'precipitation', 'precipitationMm', 'humidityPct', 'dewPointC', 'pressureInHg',
 ]);
 
 /** "25 NOV 26" */
@@ -26,6 +26,7 @@ const valueText = (factor, v, unit = 'C') => {
   if (v === undefined || v === null) return '';
   if (factor === 'precipitation') return PRECIP_TEXT[v] ?? String(v);
   if (factor === 'ceilingFt' && v >= 100000) return 'UNL';
+  if (factor === 'windDirectionDeg') return `${compassPoint(v)} ${v}`;
   return String(shownValue(factor, v, unit));
 };
 const rowLabel = (factor, unit = 'C') => (factor === 'precipitation' ? 'Precipitation type' : `${FACTORS[factor].label} (${shownUnit(factor, unit)})`);

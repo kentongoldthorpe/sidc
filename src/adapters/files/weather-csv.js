@@ -4,14 +4,15 @@
 // oktas → %, inches → mm. The core checks every value; problems here are only about reading the file.
 import { readCsv, undefuse, writeCsv } from './csv.js';
 import { headerLine } from '../../domain/export-header.js';
+import { compassDegrees } from '../../domain/weather.js';
 import { ok, err } from '../../shared/result.js';
 import { ErrorCode } from '../../shared/errors.js';
 
 const round = (n, d = 2) => Math.round(n * 10 ** d) / 10 ** d;
 /** column → [field, convert(number) → value] */
 const NUMBER_COLUMNS = Object.freeze({
-  temp_max_c: ['temperatureMaxC', (v) => v], temp_max_f: ['temperatureMaxC', (v) => round(((v - 32) * 5) / 9, 1)],
-  temp_min_c: ['temperatureMinC', (v) => v], temp_min_f: ['temperatureMinC', (v) => round(((v - 32) * 5) / 9, 1)],
+  temp_max_c: ['temperatureMaxC', (v) => v], temp_max_f: ['temperatureMaxC', (v) => round(((v - 32) * 5) / 9, 2)],
+  temp_min_c: ['temperatureMinC', (v) => v], temp_min_f: ['temperatureMinC', (v) => round(((v - 32) * 5) / 9, 2)],
   wind_kt: ['windSpeedKt', (v) => v], wind_mph: ['windSpeedKt', (v) => round(v * 0.868976, 1)], wind_kmh: ['windSpeedKt', (v) => round(v * 0.539957, 1)],
   gust_kt: ['windGustKt', (v) => v], gust_mph: ['windGustKt', (v) => round(v * 0.868976, 1)], gust_kmh: ['windGustKt', (v) => round(v * 0.539957, 1)],
   wind_dir: ['windDirectionDeg', (v) => v],
@@ -20,7 +21,21 @@ const NUMBER_COLUMNS = Object.freeze({
   cloud_pct: ['cloudCoverPct', (v) => v], cloud_oktas: ['cloudCoverPct', (v) => round(v * 12.5, 1)],
   precip_mm: ['precipitationMm', (v) => v], precip_in: ['precipitationMm', (v) => round(v * 25.4, 1)],
   humidity_pct: ['humidityPct', (v) => v],
+  dew_c: ['dewPointC', (v) => v], dew_f: ['dewPointC', (v) => round(((v - 32) * 5) / 9, 2)],
+  pressure_inhg: ['pressureInHg', (v) => v], pressure_hpa: ['pressureInHg', (v) => round(v / 33.8639, 2)], pressure_mb: ['pressureInHg', (v) => round(v / 33.8639, 2)],
 });
+// A cell as a weather page shows it (D79): a unit after the number ("17045.08 m", "93%", "58°F", "26.99 in/Hg"),
+// a range ("4 - 15 kt": the higher end), "Trace" (0), a compass point for the wind ("NW").
+const UNIT_TAIL = /\s*(?:°\s*[CF]?|[CF]|kts?|mph|km\/?h|km|m|mm|in|ft|sm|%|in\/?hg|hpa|mb|oktas?)$/i;
+function readNumberCell(cell, field) {
+  let t = cell.trim();
+  if (field === 'precipitationMm' && /^(trace|tr)$/i.test(t)) return 0;
+  if (field === 'windDirectionDeg' && compassDegrees(t) !== null) return compassDegrees(t);
+  t = t.replace(UNIT_TAIL, '').trim();
+  const range = /^([-+]?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)$/i.exec(t);
+  if (range) return Math.max(Number(range[1]), Number(range[2]));
+  return NUMBER.test(t) ? Number(t) : null;
+}
 const TEXT_COLUMNS = Object.freeze({ precip: 'precipitation', notes: 'notes' });
 const LIGHT_TIME_COLUMNS = Object.freeze(['bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset']);
 const UNLIMITED = 100000; // "UNL": no ceiling
@@ -39,8 +54,8 @@ export function readDate(text) {
 /** "0000-1200", "AM", "1", "0000" … → "0000-1200"; "1200-2400", "PM", "2", "1200" → "1200-2400". */
 export function readHalf(text) {
   const t = text.trim().toUpperCase().replace(/\s|Z/g, '');
-  if (['0000-1200', '00-12', 'AM', '1', '0000', '00'].includes(t)) return '0000-1200';
-  if (['1200-2400', '12-24', 'PM', '2', '1200', '12', '1200-0000'].includes(t)) return '1200-2400';
+  if (['0000-1200', '00-12', 'AM', '1', '0000', '00', '0600', '06', '0600L'].includes(t)) return '0000-1200';
+  if (['1200-2400', '12-24', 'PM', '2', '1200', '12', '1200-0000', '1800', '18', '1800L'].includes(t)) return '1200-2400';
   return text.trim();
 }
 /** "0612" or "06:12" → "0612"; "--" or "" → no value. */
@@ -93,7 +108,8 @@ export function readWeatherCsv(text) {
       if (cell === '') return;
       const [field, convert] = NUMBER_COLUMNS[column];
       if (field === 'ceilingFt' && /^(unl|unlimited|none|clr|skc)$/i.test(cell)) { row.ceilingFt = UNLIMITED; return; }
-      row[field] = NUMBER.test(cell) ? convert(Number(cell)) : cell;
+      const n = readNumberCell(cell, field);
+      row[field] = n === null ? cell : field === 'windDirectionDeg' || (field === 'precipitationMm' && n === 0) ? n : convert(n);
     });
     lines.push(line);
     out.push(row);
@@ -112,8 +128,8 @@ export function readWeatherCsv(text) {
 // ---- writing (Epic 5 X-4): the same columns the import reads, so the files round-trip ----
 
 
-export const FORECAST_CSV_COLUMNS = Object.freeze(['date', 'period', 'temp_max_c', 'temp_min_c', 'wind_kt', 'gust_kt', 'wind_dir', 'vis_km', 'ceiling_ft', 'cloud_pct', 'precip', 'precip_mm', 'humidity_pct', 'notes']);
-const FORECAST_FIELDS = Object.freeze({ temp_max_c: 'temperatureMaxC', temp_min_c: 'temperatureMinC', wind_kt: 'windSpeedKt', gust_kt: 'windGustKt', wind_dir: 'windDirectionDeg', vis_km: 'visibilityKm', ceiling_ft: 'ceilingFt', cloud_pct: 'cloudCoverPct', precip: 'precipitation', precip_mm: 'precipitationMm', humidity_pct: 'humidityPct', notes: 'notes' });
+export const FORECAST_CSV_COLUMNS = Object.freeze(['date', 'period', 'temp_max_c', 'temp_min_c', 'wind_kt', 'gust_kt', 'wind_dir', 'vis_km', 'ceiling_ft', 'cloud_pct', 'precip', 'precip_mm', 'humidity_pct', 'dew_c', 'pressure_inhg', 'notes']);
+const FORECAST_FIELDS = Object.freeze({ temp_max_c: 'temperatureMaxC', temp_min_c: 'temperatureMinC', wind_kt: 'windSpeedKt', gust_kt: 'windGustKt', wind_dir: 'windDirectionDeg', vis_km: 'visibilityKm', ceiling_ft: 'ceilingFt', cloud_pct: 'cloudCoverPct', precip: 'precipitation', precip_mm: 'precipitationMm', humidity_pct: 'humidityPct', dew_c: 'dewPointC', pressure_inhg: 'pressureInHg', notes: 'notes' });
 export const LIGHT_CSV_COLUMNS = Object.freeze(['date', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'illum_pct']);
 const PRECIP_OUT = Object.freeze({ freezingRain: 'freezing rain' });
 

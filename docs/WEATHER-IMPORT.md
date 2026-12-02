@@ -33,18 +33,32 @@ critical value needs it). **Units are part of the column name**: give each value
 |---|---|---|
 | `date` | `2026-11-25` or `25NOV26` / `25 NOV 2026` | |
 | `period` | see above | |
-| `temp_max_c` / `temp_max_f` | maximum temperature | °F is converted to °C |
+| `temp_max_c` / `temp_max_f` | maximum temperature | °F is converted to °C (kept to two decimals, so it reads back as typed) |
 | `temp_min_c` / `temp_min_f` | minimum temperature | not above the maximum |
 | `wind_kt` / `wind_mph` / `wind_kmh` | sustained wind | converted to knots |
 | `gust_kt` / `gust_mph` / `gust_kmh` | gusts | not below the wind speed |
-| `wind_dir` | direction the wind comes from, degrees true | 0 to <360 |
+| `wind_dir` | direction the wind comes from, degrees true, or a compass point (`NW`, `SSW`) | 0 to <360 |
 | `vis_km` / `vis_m` / `vis_sm` | visibility | statute miles and metres are converted to km |
 | `ceiling_ft` / `ceiling_m` | lowest broken or overcast layer | `UNL` (or `CLR`, `SKC`, `none`) means no ceiling |
 | `cloud_pct` / `cloud_oktas` | total cloud cover | oktas × 12.5 = % |
 | `precip` | `none`, `drizzle`, `rain`, `snow`, `sleet`, `freezing rain`, `hail`, `thunderstorm` | `showers` counts as rain; `TS`/`TSRA` as thunderstorm; `FZRA` as freezing rain |
 | `precip_mm` / `precip_in` | amount in the period | inches are converted to mm |
 | `humidity_pct` | relative humidity | |
+| `dew_c` / `dew_f` | dew point | °F is converted to °C (kept to two decimals, so it reads back as typed) |
+| `pressure_inhg` / `pressure_hpa` / `pressure_mb` | pressure | converted to inHg |
 | `notes` | free text, at most 200 characters | |
+
+**Cells may be typed as a weather page shows them** (D79): a unit after the number is ignored
+(`17045.08 m`, `93%`, `58°F`, `26.99 in/Hg`; the unit that counts is the column's), a range gives its
+higher end (`4 - 15 kt` is a gust of 15), `Trace` is 0 mm, and `period` may be `0600` (the first half
+of the day) or `1800` (the second). A page that gives one high and low for the day: put them on both
+of the day's rows.
+
+```
+date,period,temp_max_f,temp_min_f,wind_dir,wind_kt,gust_kt,precip,precip_mm,dew_f,humidity_pct,vis_m,pressure_inhg,ceiling_m
+02 DEC 26,0600,58,50,NW,4,11 - 11 kt,rain,Trace,48 F,93%,17045.08 m,26.99 in/Hg,1736 m
+02 DEC 26,1800,58,50,SW,4,4 - 15 kt,rain,Trace,46 F,77%,17045.08 m,27.19 in/Hg,934 m
+```
 
 ```csv
 date,period,temp_max_c,temp_min_c,wind_kt,gust_kt,wind_dir,vis_km,ceiling_ft,cloud_pct,precip,precip_mm,humidity_pct,notes
