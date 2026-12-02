@@ -145,7 +145,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       return;
     }
     const p = r.preview;
-    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.ao ? 1 : 0);
+    const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
     if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
@@ -173,6 +173,9 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
         ...(p.events ? [el('tr', { class: 'change-change', dataset: { change: 'events' } },
           el('td', { class: 'change-action', text: 'Change' }), el('td', { text: 'Event matrix' }),
           el('td', { text: [['added', p.events.added], ['changed', p.events.changed], ['removed', p.events.removed]].filter(([, n]) => n).map(([w, n]) => `${n} ${w}`).join(', ') || `${p.events.rows} rows` }))] : []),
+        ...(p.gaps ? [el('tr', { class: 'change-change', dataset: { change: 'gaps' } },
+          el('td', { class: 'change-action', text: 'Change' }), el('td', { text: 'Gaps' }),
+          el('td', { text: [['added', p.gaps.added], ['changed', p.gaps.changed], ['removed', p.gaps.removed]].filter(([, n]) => n).map(([w, n]) => `${n} ${w}`).join(', ') || `${p.gaps.rows} rows` }))] : []),
         ...p.forecasts.map((f) => el('tr', { class: 'change-change', dataset: { change: 'weather' } },
           el('td', { class: 'change-action', text: f.isNew ? 'Add' : 'Replace' }), el('td', { text: `Forecast ${f.name}` }),
           el('td', { text: [f.periods !== null ? `${f.periods} periods` : '', f.light !== null ? `${f.light} days of light data` : ''].filter(Boolean).join(', ') }))),

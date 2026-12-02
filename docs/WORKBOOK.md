@@ -69,6 +69,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
 | `<NAME>_point` | Points: kind CP (checkpoint) DP (decision point) KT (key terrain) CTP (contact point) PT; `mgrs` or `lat` and `lng` | Yes |
 | `<NAME>_ring` | Range rings and sectors: `center` (a grid), `radius` in metres; sectors `bearing`, `arc`, `minRadius` | Yes |
+| `Gaps` | Gaps and assumptions (D75): `gap`, `why`, `assumption`, `status`, `id` | Yes |
 | `Events` | The event matrix (D69): `nai`, `indicator`, `earliest`, `latest`, `coa`, `dp`, `notes`, `id` | Yes |
 | `Weapons` | The weapons of each unit | No: edit them in the app |
 | `Forecast`, `Light` | Weather, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |

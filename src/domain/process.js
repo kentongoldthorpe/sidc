@@ -1,0 +1,80 @@
+// The process (D75): the four steps of IPOE (ATP 2-01.3) as a checklist read from the project itself.
+// Nothing is ticked by hand: an item is done when the data that makes it exists, so the list says where
+// the work stands and what comes next, whoever did it and in whichever file.
+//
+//   ipoeProcess(project) → { steps: [{ n, title, items: [{ key, text, done, detail, section }] }], done, total, next }
+//   project: the project file's shape { settings, coas, systems, threatModels, orbats, weatherForecasts, eventMatrix, gaps }
+//   section: the panel section where the item is worked on; next: the first item not done { step, key, text, section }
+import { draftedClass } from './terrain.js';
+import { eventChecks } from './event-matrix.js';
+import { gapCounts } from './gaps.js';
+
+const some = (list, n = 3) => `${list.slice(0, n).join(', ')}${list.length > n ? `, and ${list.length - n} more` : ''}`;
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const STATEMENT_NEEDS = ['who', 'what', 'where', 'why', 'how']; // "when" waits for a timeline
+
+export function ipoeProcess(project = {}) {
+  const coas = project.coas ?? [];
+  const layers = coas.filter((c) => c.layer);
+  const graphics = coas.flatMap((c) => c.graphics ?? []);
+  const layerGraphics = layers.flatMap((c) => c.graphics ?? []);
+  const ao = project.settings?.ao ?? null;
+  const gaps = gapCounts(project.gaps ?? []);
+  const drafted = layerGraphics.map((g) => draftedClass(g)?.id).filter(Boolean);
+  const slope = drafted.filter((id) => id === 'restricted' || id === 'severe').length;
+  const forecasts = project.weatherForecasts ?? [];
+  const systems = project.systems ?? [];
+  const orbats = project.orbats ?? [];
+  const orbatUnits = orbats.flatMap((o) => o.units ?? []);
+  const models = project.threatModels ?? [];
+  const formationUnits = models.flatMap((m) => m.formation?.units ?? []);
+  const inZones = formationUnits.filter((u) => u.cell).length;
+  const hvts = [...orbatUnits, ...formationUnits].filter((u) => u.hvt).length;
+  const threatCoas = models.flatMap((m) => (m.coas ?? []).map((c) => ({ ...c, modelId: m.id })));
+  const ranks = new Set(threatCoas.map((c) => c.rank));
+  const noStatement = threatCoas.filter((c) => STATEMENT_NEEDS.some((p) => !(c.statement?.[p] ?? '').trim())).map((c) => c.name);
+  const noPhases = threatCoas.filter((c) => !(c.phases ?? []).length).map((c) => c.name);
+  const emptyPhases = threatCoas.filter((c) => (c.phases ?? []).length && !c.phases.some((p) => (p.units ?? []).length)).map((c) => c.name); // phases named, nothing changes in them
+  const placed = new Set(coas.filter((c) => c.source).map((c) => `${c.source.threatModelId}/${c.source.play}`));
+  const notPlaced = threatCoas.filter((c) => !placed.has(`${c.modelId}/${c.id}`)).map((c) => c.name);
+  const label = (g) => g.label ?? '';
+  const nais = graphics.filter((g) => (g.kind === 'nai' || g.kind === 'tai') && label(g)).map(label);
+  const dps = graphics.filter((g) => g.kind === 'decisionPoint' && label(g)).map(label);
+  const rows = project.eventMatrix ?? [];
+  const checks = eventChecks(rows, { nais, dps, coas: threatCoas.map((c) => c.name) });
+  const aoi = layerGraphics.some((g) => /^AOI\b|area of interest/i.test(label(g)));
+
+  const item = (key, text, done, detail, section) => ({ key, text, done: Boolean(done), detail, section });
+  const steps = [
+    { n: 1, title: 'Define the operational environment', items: [
+      item('ao', 'Area of operations drawn', ao?.points?.length >= 3, ao?.points?.length >= 3 ? `${ao.name || 'AO'}: ${count(ao.points.length, 'point')}` : 'Map › Area of operations: type or paste its corner grids.', 'map'),
+      item('aoi', 'Area of interest drawn', aoi, aoi ? 'In a layer.' : 'Draw an area labelled AOI in a layer: how far out the enemy can affect the fight.', 'layers'),
+      item('gaps', 'Gaps and assumptions written down', gaps.total > 0, gaps.total ? `${gaps.open} open of ${gaps.total}` : 'What the order does not say, and what you assume meanwhile: the table below.', 'process'),
+    ] },
+    { n: 2, title: 'Describe the environmental effects', items: [
+      item('terrain', 'Terrain drafted (MCOO)', slope > 0, slope ? `${count(slope, 'slope area')}; ${count(drafted.length - slope, 'other feature')}` : 'Terrain: load elevation, then draft the slope areas, water and roads.', 'terrain'),
+      item('weather', 'Weather forecast loaded', forecasts.length > 0, forecasts.length ? some(forecasts.map((f) => f.name ?? 'forecast')) : 'Weather: enter or import a forecast for the area.', 'weather-forecasts'),
+    ] },
+    { n: 3, title: 'Evaluate the threat', items: [
+      item('systems', 'Equipment has ranges', systems.length > 0, systems.length ? count(systems.length, 'system') : 'Systems: import the equipment catalogue (role and range), so units get range rings.', 'systems'),
+      item('orbat', 'Order of battle loaded', orbatUnits.length > 0, orbats.length ? orbats.map((o) => `${o.name}: ${count(o.units.length, 'unit')}`).join('; ') : 'Orders of battle: open the ORBAT sheet or file.', 'orbats'),
+      item('model', 'Threat model: the formation in zones', inZones > 0, formationUnits.length ? `${inZones} of ${count(formationUnits.length, 'unit')} in a zone` : models.length ? 'Zone grid: add the ORBAT units to zones and lanes.' : 'Threat models: make one for the enemy formation.', models.length ? 'zone-grid' : 'threat-models'),
+      item('hvt', 'High-value targets marked', hvts > 0, hvts ? count(hvts, 'unit') : 'Mark the units the enemy commander needs (hvt column in the ORBAT sheet).', 'orbats'),
+    ] },
+    { n: 4, title: 'Determine threat courses of action', items: [
+      item('coas', 'Most likely and most dangerous COA named', ranks.has('mostLikely') && ranks.has('mostDangerous'),
+        threatCoas.length ? `${some(threatCoas.map((c) => c.name))}${ranks.has('mostLikely') ? '' : '; none is most likely'}${ranks.has('mostDangerous') ? '' : '; none is most dangerous'}` : 'Threat COAs: add at least two.', 'threat-coas'),
+      item('statements', 'Each COA has its statement', threatCoas.length && !noStatement.length, !threatCoas.length ? 'Who, what, where, why, how.' : noStatement.length ? `Not complete: ${some(noStatement)}` : 'Who, what, where, why and how are written.', 'threat-coas'),
+      item('phases', 'Each COA is laid out by phase', threatCoas.length && !noPhases.length && !emptyPhases.length, !threatCoas.length ? 'Where each unit is and what it does, phase by phase.' : noPhases.length ? `No phases: ${some(noPhases)}` : emptyPhases.length ? `Phases named, but no unit moves or changes task in them (the Phases sheet): ${some(emptyPhases)}` : threatCoas.map((c) => `${c.name}: ${count(c.phases.length, 'phase')}`).join('; '), 'threat-coas'),
+      item('sittemps', 'Situation template placed for each COA', threatCoas.length && !notPlaced.length, !threatCoas.length ? 'Place each COA on the map.' : notPlaced.length ? `Not placed on the map: ${some(notPlaced)}` : 'Each COA is on the map.', 'threat-coas'),
+      item('nais', 'Event template: NAIs drawn', nais.length > 0, nais.length ? `${count(nais.length, 'NAI')}, ${count(dps.length, 'decision point')}` : 'Draw the NAIs in a layer: where the COAs look different.', 'layers'),
+      item('events', 'Event matrix lines up with the map', rows.length && !checks.unknownNais.length && !checks.emptyNais.length,
+        !rows.length ? 'One row per indicator: NAI, what is seen, when, the COA it points to.' : [count(rows.length, 'row'), checks.unknownNais.length ? `not drawn: ${some(checks.unknownNais)}` : '', checks.emptyNais.length ? `no indicator: ${some(checks.emptyNais)}` : ''].filter(Boolean).join('; '), 'event-matrix'),
+      item('tells', 'Indicators tell the COAs apart', rows.length && threatCoas.length > 1 && !checks.silentCoas.length && !checks.sameForAll.length,
+        threatCoas.length < 2 ? 'Needs two COAs to tell apart.' : checks.silentCoas.length ? `No indicator points to: ${some(checks.silentCoas)}` : checks.sameForAll.length ? `Point to every COA alike: ${some(checks.sameForAll)}` : rows.length ? 'Every COA has an indicator of its own.' : 'No indicators yet.', 'event-matrix'),
+    ] },
+  ];
+  const all = steps.flatMap((s) => s.items.map((i) => ({ step: s.n, ...i })));
+  const first = all.find((i) => !i.done) ?? null;
+  return { steps, done: all.filter((i) => i.done).length, total: all.length, next: first ? { step: first.step, key: first.key, text: first.text, detail: first.detail, section: first.section } : null };
+}

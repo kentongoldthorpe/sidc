@@ -28,6 +28,7 @@ import { createOrbatList } from './orbat-list.js';
 import { mountPanelResizer } from './panel-resizer.js';
 import { mountSystemsView } from './views/systems-view.js';
 import { mountEventMatrixView } from './views/event-matrix-view.js';
+import { mountProcessView } from './views/process-view.js';
 import { mountTerrainView } from './views/terrain-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
@@ -94,6 +95,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // A section marked data-open="false" in the markup starts collapsed until the viewer opens it.
   const startCollapsed = [...root.querySelectorAll('[data-section][data-open="false"]')].map((section) => section.dataset.section);
   const collapsed = new Set(uiPrefs.get('collapsedSections', startCollapsed));
+  const sectionOpeners = new Map(); // name → open it (and remember that)
   for (const section of root.querySelectorAll('[data-section]')) {
     const toggle = section.querySelector('.section-toggle');
     const setOpen = (open) => {
@@ -101,6 +103,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
       section.dataset.open = String(open);
     };
     setOpen(!collapsed.has(section.dataset.section));
+    sectionOpeners.set(section.dataset.section, () => { setOpen(true); collapsed.delete(section.dataset.section); uiPrefs.set('collapsedSections', [...collapsed]); });
     listen(toggle, 'click', () => {
       const open = toggle.getAttribute('aria-expanded') !== 'true';
       setOpen(open);
@@ -199,6 +202,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
+    mountProcessView({ client, root: root.querySelector('[data-region="process"]'), summary: summary('process'), onGo: (name) => openSection(name) }), // D75
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
     mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
@@ -262,6 +266,16 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
+  // Go to a section (the Process list, D75): its workspace, opened, scrolled to, its heading focused.
+  function openSection(name) {
+    const section = root.querySelector(`[data-section="${name}"]`);
+    if (!section) return;
+    if (section.dataset.workspace && section.dataset.workspace !== root.dataset.workspace) setWorkspace(section.dataset.workspace);
+    if (panelToggle.getAttribute('aria-expanded') !== 'true') setPanelOpen(true);
+    sectionOpeners.get(name)?.();
+    section.scrollIntoView({ block: 'start' });
+    section.querySelector('.section-toggle').focus({ preventScroll: true });
+  }
   // The panel's width, by drag or arrow keys, per workspace (D61); the maps follow it.
   let resizeFrame = 0;
   const resizer = mountPanelResizer({
@@ -285,6 +299,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     unitSelection,
     canvas,
     setWorkspace,
+    openSection,
     ready: Promise.all(views.map((v) => v.ready)).then(() => {}),
     destroy() {
       views.forEach((v) => v.destroy());

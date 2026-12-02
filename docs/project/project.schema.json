@@ -305,6 +305,34 @@
         },
         "additionalProperties": false
       }
+    },
+    "gaps": {
+      "type": "array",
+      "description": "Gaps (D75): what the order or the data does not say, and the assumption used meanwhile.",
+      "items": {
+        "type": "object",
+        "required": [
+          "gap"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "gap": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          },
+          "assumption": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "$defs": {

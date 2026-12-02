@@ -385,6 +385,19 @@ an order of battle). Carried in: the project file (`orbats`); the workbook (an `
 | `details` | object | as on a unit |
 | `template` | text | its unit type (a unit template's name), if any (D66): the unit is one of that type, and has the type's `details` (equipment…) and `weapons` where it gives none itself, looked up when shown, not copied. The workbook column is `type` |
 
+## Gaps
+
+What the order or the data does not say (D75). One list per project. Carried in: the project file
+(`gaps`, its rows), the workbook's `Gaps` sheet. The Process section counts the open ones.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | text | the row's id (empty in the sheet for a new row) |
+| `gap` | text, required, ≤ 400 | what is missing or does not agree |
+| `why` | text, ≤ 300 | what it holds up |
+| `assumption` | text, ≤ 500 | what is used until it is answered |
+| `status` | text, ≤ 60 | as typed; the gap is open until it starts with decided, answered, closed, done or resolved |
+
 ## Event matrix
 
 The table that goes with the event template (D69). One per project. Carried in: the project file

@@ -42,8 +42,8 @@ describe('app shell (layout v2)', () => {
     const root = await mount();
     assert.equal(root.querySelector('h1').textContent, 'COA Builder');
     assert.equal(panel(root).getAttribute('aria-label'), 'Tools');
-    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
-    for (const name of ['workbook', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
+    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
+    for (const name of ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
     const panelBox = panel(root).getBoundingClientRect();
     const mapBox = root.querySelector('#map').getBoundingClientRect();
     assert.ok(panelBox.right <= mapBox.left + 1, 'panel is left of the map');
@@ -194,20 +194,30 @@ describe('app shell (layout v2)', () => {
     assert.equal(sectionToggle(root, 'coas').getAttribute('aria-expanded'), 'true');
   });
 
+  it('goes to a section from the Process list: its workspace, opened (D75)', async () => {
+    const root = await mount();
+    assert.equal(sectionToggle(root, 'terrain').getAttribute('aria-expanded'), 'false');
+    ui.openSection('terrain');
+    assert.equal(sectionToggle(root, 'terrain').getAttribute('aria-expanded'), 'true');
+    ui.openSection('zone-grid');
+    assert.equal(root.dataset.workspace, 'threat');
+    assert.equal(root.ownerDocument.activeElement, sectionToggle(root, 'zone-grid'));
+  });
+
   it('switches between the Map and Threat models workspaces from the header, and remembers the choice', async () => {
     const prefs = createMemoryPrefs();
     const root = await mount({ prefs });
     const shownSections = () => [...root.querySelectorAll('[data-section]')].filter(isShown).map((s) => s.dataset.section);
-    assert.deepEqual(shownSections(), ['workbook', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'systems', 'unit-templates']);
     assert.ok(isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     const threat = root.querySelector('[data-workspace-switch] input[value="threat"]');
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['workbook', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'systems', 'unit-templates']);
     const weather = root.querySelector('[data-workspace-switch] input[value="weather"]');
     weather.checked = true;
     weather.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['workbook', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
     assert.ok(isShown(root.querySelector('#weather-board')) && !isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));

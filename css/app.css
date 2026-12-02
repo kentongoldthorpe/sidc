@@ -603,3 +603,16 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .feature-classes .check { gap: 6px; }
 .feature-classes .terrain-swatch { flex: none; }
 textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; white-space: pre; }
+
+/* ---- Process (D75): the next thing to do, the steps, the gaps ---- */
+.process-next { border: 1px solid var(--color-accent); border-left-width: 4px; border-radius: var(--radius, 4px); padding: var(--space-2) var(--space-3); display: grid; gap: var(--space-1); }
+.process-next-title { margin: 0; display: grid; gap: 2px; }
+.process-items { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.process-items li { display: grid; grid-template-columns: 1.25rem 1fr auto; gap: var(--space-2); align-items: start; font-size: 0.875rem; }
+.process-items li.is-next { font-weight: 600; }
+.process-items li.is-done .process-mark { color: var(--color-success, #1b7f3b); }
+.process-mark { text-align: center; }
+.process-text { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; font-size: 0.875rem; }
+.process-text .hint { font-weight: 400; }
+[data-gap-row].is-closed .process-text { color: var(--color-text-muted); text-decoration: line-through; }
+[data-gaps] textarea { width: 100%; font: inherit; resize: vertical; }

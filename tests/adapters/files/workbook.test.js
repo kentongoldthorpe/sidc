@@ -41,7 +41,7 @@ describe('the sheet convention', () => {
   it('names sheets NAME_type, COAs COA_…, ORBATs ORBAT_…, within 31 characters, unique', async () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
-    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'Types', 'ORBAT_21_APC', 'Threats', 'Threat COAs', 'Phases', 'COA_1_units', 'COA_1_line', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Events', 'Weapons', 'Forecast', 'Light', '_data']);
+    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'Types', 'ORBAT_21_APC', 'Threats', 'Threat COAs', 'Phases', 'COA_1_units', 'COA_1_line', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Events', 'Gaps', 'Weapons', 'Forecast', 'Light', '_data']);
     assert.equal(sheets.at(-1).hidden, true);
     assert.deepEqual(readSheetName('EVENT_TEMP_polygon'), { kind: 'items', code: 'EVENT_TEMP', type: 'polygon' });
     assert.deepEqual(readSheetName('orbat_21_apc'), { kind: 'orbat', code: 'ORBAT_21_APC' });

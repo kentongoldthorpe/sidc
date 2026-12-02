@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, GAP_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -282,6 +282,26 @@ describe('situation templates in the workbook (D68)', () => {
       rowsOf(sheets, TABS.coas).push(Array.from(row, (v) => v ?? ''));
     }));
     assert.deepEqual(bad.result.problems.map((p) => [p.tab, p.column]), [['COAs', 'threat model']]);
+  });
+});
+
+describe('the gaps in the workbook (D75)', () => {
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  it('are the Gaps sheet, row for row; rows typed there are added and changed', async () => {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    okValue(await h.dispatch('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] }));
+    const bytes = await workbookBytes(clientOf(h), { savedAt: '2026-12-02T10:00:00Z' });
+    const { sheets } = await readXlsx(bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.gaps).map((r) => r.slice(0, 4)), [GAP_COLUMNS.slice(0, 4), ['No times', 'Event matrix', '', 'RFI']]);
+    assert.deepEqual((await open(bytes)).result.applied, []);
+    const o = await open(await edit(bytes, (x) => { const rows = rowsOf(x, TABS.gaps); rows[1][3] = 'answered: H-hour is 0600'; rows.push(['No grids for EA 1', '', 'Placed by eye']); }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual([o.preview.gaps.added, o.preview.gaps.changed, o.preview.gaps.removed], [1, 1, 0]);
+    assert.deepEqual(okValue(await o.h.query('gaps.get')).counts, { total: 2, open: 1 });
+    const bad = await open(await edit(bytes, (x) => { rowsOf(x, TABS.gaps).push(['', 'no gap named', 'x']); }));
+    assert.deepEqual(bad.read.problems.map((q) => [q.tab, q.row, q.column]), [['Gaps', 3, 'gap']]);
   });
 });
 

@@ -98,6 +98,11 @@ export function previewPlan(plan) {
       const now = new Set(plan.events.rows.map((r) => r.id));
       return { added: plan.events.rows.filter((r) => !was.has(r.id)).length, changed: plan.events.rows.filter((r) => was.has(r.id) && JSON.stringify(r) !== JSON.stringify(was.get(r.id))).length, removed: [...was.keys()].filter((id) => !now.has(id)).length, rows: plan.events.rows.length };
     })() : null,
+    gaps: plan.gaps ? (() => {
+      const was = new Map(plan.gaps.before.map((r) => [r.id, r]));
+      const now = new Set(plan.gaps.rows.map((r) => r.id));
+      return { added: plan.gaps.rows.filter((r) => !was.has(r.id)).length, changed: plan.gaps.rows.filter((r) => was.has(r.id) && JSON.stringify(r) !== JSON.stringify(was.get(r.id))).length, removed: [...was.keys()].filter((id) => !now.has(id)).length, rows: plan.gaps.rows.length };
+    })() : null,
     forecasts: plan.forecasts.map((f) => ({ name: f.name, isNew: !f.id, periods: f.periods?.length ?? null, light: f.light?.length ?? null })),
     ao: plan.ao ? { action: !plan.ao.value ? 'clear' : plan.project.settings?.ao ? 'change' : 'set', name: plan.ao.value?.name ?? '', corners: plan.ao.value?.points.length ?? 0, first: plan.ao.value ? mgrsOf(plan.ao.value.points[0]) : null } : null,
   };
@@ -275,6 +280,12 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       const r = await client.send('threat-coa.place', { modelId: summary.id, play, ...(phase ? { phase } : {}), anchor: x.anchor, bearing: x.bearing, positions: x.positions, name: x.name });
       if (r.ok) applied.push(`${x.name} (placed)`); else sittempFail(x.name, r);
     }
+  }
+  if (plan.gaps) { // the gaps (D75)
+    const got = await client.ask('gaps.get');
+    const r = got.ok ? await client.send('gaps.set', { expectedRevision: got.value.revision, rows: plan.gaps.rows }) : got;
+    if (r.ok) applied.push('the gaps');
+    else problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Gaps', row: (Number(/^rows\[(\d+)\]/.exec(q.field)?.[1] ?? -1) + 2) || 0, column: q.field.replace(/^rows\[\d+\]\.?/, ''), reason: q.reason })));
   }
   if (plan.events) { // the event matrix (D69)
     const got = await client.ask('event-matrix.get');

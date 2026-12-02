@@ -30,6 +30,7 @@ import { parseTemplateFields } from '../../domain/unit-template.js';
 import { leaves, leafName, cellKey, parseGrid, withGrid } from '../../domain/zone-grid.js';
 import { parseTemplate } from '../../domain/threat-model.js';
 import { parseEventRows } from '../../domain/event-matrix.js';
+import { parseGapRows } from '../../domain/gaps.js';
 import { parseNewGraphic, shapeOf } from '../../domain/graphic.js';
 import { parseCoaContent } from '../../domain/coa.js';
 import { coaFingerprint, fnv1a64 } from '../../domain/coa-changes.js';
@@ -38,7 +39,7 @@ import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 2;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', gaps: 'Gaps', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
 export const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -63,6 +64,8 @@ export const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', '
 /** The last five before `id` make a COA a situation template (D68): a threat model laid on the map at an anchor and a bearing. */
 /** The event matrix (D69): an NAI, what would be seen there, when from H-hour, the COA it points to, a decision point. */
 export const EVENT_COLUMNS = Object.freeze(['nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'id']);
+/** Gaps (D75): what is missing, why it matters, the assumption used meanwhile, and a status as typed (open until decided, answered, closed, done or resolved). */
+export const GAP_COLUMNS = Object.freeze(['gap', 'why', 'assumption', 'status', 'id']);
 export const COA_COLUMNS = Object.freeze(['name', 'sheet', 'type', 'slides', 'description', 'version', 'units', 'graphics', 'threat model', 'play', 'phase', 'anchor', 'bearing', 'positions', 'id']);
 /** Threat COAs (D70): each one's statement; and by phase, the exceptions to the formation. */
 export const THREAT_COA_COLUMNS = Object.freeze(['model', 'name', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'id']);
@@ -72,7 +75,7 @@ export const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 
 export const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 export const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
 export const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'phase', 'time', 'unit', 'model', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'out', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'gap', 'why', 'assumption', 'status', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'phase', 'time', 'unit', 'model', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'out', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -220,6 +223,7 @@ export function workbookTabs(project) {
     }
   }
   tabs[TABS.events] = [EVENT_COLUMNS, ...(project.eventMatrix ?? []).map((r) => EVENT_COLUMNS.map((c) => r[c] ?? ''))];
+  tabs[TABS.gaps] = [GAP_COLUMNS, ...(project.gaps ?? []).map((r) => GAP_COLUMNS.map((c) => r[c] ?? ''))];
   tabs[TABS.weapons] = [WEAPON_COLUMNS, ...coas.flatMap((c) => c.symbols.flatMap((s) => (s.weapons ?? []).map((w) => [codes.get(c.id), s.label, w.name ?? '', w.role ?? '', w.maxRange ?? '', w.minRange ?? '', w.arc ?? '', s.id])))];
   tabs[TABS.forecast] = [FORECAST_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(forecastRows)];
   tabs[TABS.light] = [LIGHT_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(lightRows)];
@@ -261,6 +265,7 @@ export function workbookSheets(project, { savedAt }) {
     ['<NAME>_point', 'Points. Kind: CP DP KT CTP PT; a grid or lat and lng'],
     ['<NAME>_ring', 'Range rings and sectors: centre (a grid), radius in metres; sectors: bearing and arc in degrees'],
     [TABS.events, 'The event matrix: one row per indicator: the NAI (as labelled on the map), what would be seen there, earliest and latest (from H-hour: H+5, H-24), the threat COA it points to (; between several), a decision point.'],
+    [TABS.gaps, 'Gaps: one row per thing the order or the data does not say: the gap, why it matters, the assumption used meanwhile, and a status as you write it (open until it starts with decided, answered, closed, done or resolved).'],
     [TABS.weapons, 'Weapons of each unit (to read: edit them in the app).'],
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
     [],
@@ -269,7 +274,7 @@ export function workbookSheets(project, { savedAt }) {
   ];
   const sheet = (name, rows) => {
     const columns = rows[0] ?? [];
-    const widths = columns.map((c) => ({ name: 24, label: 18, sidc: 22, mgrs: 20, points: 60, center: 20, description: 40, id: 40, unit_id: 40, sheet: 22 }[c] ?? 12));
+    const widths = columns.map((c) => ({ name: 24, label: 18, sidc: 22, mgrs: 20, points: 60, center: 20, description: 40, gap: 60, why: 40, assumption: 60, indicator: 60, id: 40, unit_id: 40, sheet: 22 }[c] ?? 12));
     return { name, header: printHeader, freeze: 1, widths, textColumns: columns.map((c, i) => (TEXT_COLUMNS.includes(c) ? i : -1)).filter((i) => i >= 0),
       rows: [rows[0], ...rows.slice(1).map((row) => row.map((v, i) => (typeof v === 'string' && NUMERIC.test(v) && !TEXT_COLUMNS.includes(columns[i]) ? Number(v) : v)))] };
   };
@@ -883,6 +888,23 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     else events = { before: project.eventMatrix ?? [], rows: parsed.value };
   }
 
+  // Gaps (D75): the Gaps sheet is the list, row for row.
+  let gaps;
+  const gapTab = byName(TABS.gaps) ? readSheet(byName(TABS.gaps), problems) : null;
+  if (gapTab && isEdited(gapTab)) {
+    edited.push(TABS.gaps);
+    const was = new Set((project.gaps ?? []).map((r) => r.id));
+    const rows = []; const lines = [];
+    for (const { line, cells } of gapTab.rows) {
+      if (cells.id && !was.has(cells.id)) { problems.push({ tab: TABS.gaps, row: line, column: 'id', reason: 'is not a row of the gaps (leave it empty for a new one)' }); continue; }
+      rows.push({ ...(cells.id ? { id: cells.id } : {}), ...Object.fromEntries(GAP_COLUMNS.filter((c) => c !== 'id' && cells[c]).map((c) => [c, cells[c]])) });
+      lines.push(line);
+    }
+    const parsed = parseGapRows(rows, newId);
+    if (parsed.problems.length) problems.push(...parsed.problems.map((q) => { const m = /^rows\[(\d+)\]\.?(.*)$/.exec(q.field); return { tab: TABS.gaps, row: m ? lines[Number(m[1])] ?? 0 : 0, column: m?.[2] ?? '', reason: q.reason }; }));
+    else gaps = { before: project.gaps ?? [], rows: parsed.value };
+  }
+
   // Weather: a forecast whose rows changed is replaced by them; a new name is a new forecast.
   const forecasts = new Map();
   const existing = new Map((project.weatherForecasts ?? []).map((f) => [f.name.toLowerCase(), f]));
@@ -944,7 +966,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
