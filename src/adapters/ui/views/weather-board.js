@@ -2,7 +2,8 @@
 // effects matrix, the forecast table (one column per 0000–1200 / 1200–2400 period), the light data,
 // and forms to type a period or a day in (D37).
 import { el, describeError } from './dom.js';
-import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS } from '../../../domain/weather.js';
+import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures } from '../../../domain/weather.js';
+import { createTemperatureUnit } from '../temperature-unit.js';
 
 const RATING_TEXT = Object.freeze({ green: 'G', amber: 'A', red: 'R', unknown: '?' });
 const RATING_NAME = Object.freeze({ green: 'Favourable', amber: 'Marginal', red: 'Unfavourable', unknown: 'No data' });
@@ -16,15 +17,21 @@ const ceilingText = (v) => (v >= 100000 ? 'UNL' : String(v));
  * @param {{ client: object, root: HTMLElement, forecastSelection: object }} options
  * @returns {{ ready: Promise<void>, refresh(): Promise<void>, destroy(): void }}
  */
-export function mountWeatherBoard({ client, root, forecastSelection }) {
+export function mountWeatherBoard({ client, root, forecastSelection, temperatureUnit = createTemperatureUnit({ initial: 'C' }) }) {
   let destroyed = false;
+  let lastMatrix = null;
+  const unit = () => temperatureUnit.get();
   let forecast = null;
   let seq = 0;
 
   const alert = el('div', { class: 'alert', attrs: { role: 'alert' } });
   const status = el('p', { class: 'status', attrs: { role: 'status' } });
   const body = el('div', { class: 'weather-body' });
-  root.replaceChildren(el('div', { class: 'weather-board-inner' }, alert, body, status));
+  // Temperatures in °F or °C (D78): shown and typed in the unit chosen, kept in °C.
+  const unitInputs = ['F', 'C'].map((u) => el('input', { attrs: { type: 'radio', name: 'temperature-unit', value: u }, on: { change: () => temperatureUnit.set(u) } }));
+  const unitSwitch = el('div', { class: 'segmented', attrs: { role: 'radiogroup', 'aria-label': 'Temperatures in' }, dataset: { temperatureUnit: '' } },
+    ...unitInputs.map((input) => el('label', {}, input, el('span', { text: `°${input.value}` }))));
+  root.replaceChildren(el('div', { class: 'weather-board-inner' }, el('div', { class: 'row' }, el('span', { class: 'hint', text: 'Temperatures in' }), unitSwitch), alert, body, status));
   const say = (text) => { status.textContent = text; alert.textContent = ''; };
   const fail = (text) => { alert.textContent = text; status.textContent = ''; };
 
@@ -36,7 +43,8 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
     if (destroyed || mine !== seq) return;
     if (!got.ok) { forecast = null; render(null); if (got.error.code !== 'NOT_FOUND') fail(describeError(got.error)); return; }
     forecast = got.value;
-    render(matrix.ok ? matrix.value : null);
+    lastMatrix = matrix.ok ? matrix.value : null;
+    render(lastMatrix);
   }
 
   const periodHead = (periods) => {
@@ -67,8 +75,8 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
           el('thead', {}, ...periodHead(matrix.periods)),
           el('tbody', {}, ...matrix.rows.map((r) => el('tr', { dataset: { criterionId: r.criterionId } },
             el('th', { attrs: { scope: 'row' } }, r.name, r.group ? el('span', { class: 'system-meta', text: ` ${r.group}` }) : null, r.example ? el('span', { class: 'example-badge', text: 'Example' }) : null),
-            ...r.cells.map((c) => el('td', { class: `rating rating-${c.rating}`, dataset: { rating: c.rating }, attrs: { title: `${RATING_NAME[c.rating]}: ${c.reasons.join('; ')}` } },
-              el('span', { attrs: { 'aria-hidden': 'true' }, text: RATING_TEXT[c.rating] }), el('span', { class: 'visually-hidden', text: `${RATING_NAME[c.rating]}. ${c.reasons.join('; ')}` })))))))),
+            ...r.cells.map((c) => el('td', { class: `rating rating-${c.rating}`, dataset: { rating: c.rating }, attrs: { title: `${RATING_NAME[c.rating]}: ${shownTemperatures(c.reasons.join('; '), unit())}` } },
+              el('span', { attrs: { 'aria-hidden': 'true' }, text: RATING_TEXT[c.rating] }), el('span', { class: 'visually-hidden', text: `${RATING_NAME[c.rating]}. ${shownTemperatures(c.reasons.join('; '), unit())}` })))))))),
         el('p', { class: 'hint', text: 'G favourable · A marginal · R unfavourable · ? no data. Hover a cell for the reasons.' })));
     } else if (matrix && !matrix.rows.length) {
       sections.push(el('p', { class: 'hint', text: 'Add critical values (Critical values section) to see the weather effects matrix.' }));
@@ -77,7 +85,7 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
     // Forecast table: factors down, periods across.
     if (f.periods.length) {
       const factorRows = Object.entries(FACTORS).filter(([key]) => f.periods.some((p) => p[key] !== undefined)).map(([key, def]) =>
-        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${def.unit})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : String(p[key]) }))));
+        el('tr', {}, el('th', { attrs: { scope: 'row' }, text: `${def.label} (${shownUnit(key, unit())})` }), ...f.periods.map((p) => el('td', { text: p[key] === undefined ? '' : key === 'ceilingFt' ? ceilingText(p[key]) : String(shownValue(key, p[key], unit())) }))));
       const extra = [];
       if (f.periods.some((p) => p.precipitation)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Precipitation type' }), ...f.periods.map((p) => el('td', { text: p.precipitation ? PRECIP_TEXT[p.precipitation] : '' }))));
       if (f.periods.some((p) => p.notes)) extra.push(el('tr', {}, el('th', { attrs: { scope: 'row' }, text: 'Notes' }), ...f.periods.map((p) => el('td', { class: 'notes', text: p.notes ?? '' }))));
@@ -111,11 +119,14 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
   const pNotes = el('input', { attrs: { name: 'period-notes', autocomplete: 'off', maxlength: 200, 'aria-label': 'Notes' } });
   const pErrors = el('ul', { class: 'import-problems' });
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+  const factorLabel = (key, def) => `${def.label} (${shownUnit(key, unit())})${key === 'ceilingFt' ? ', 100000 = UNL' : ''}`;
+  const factorSpans = {};
+  const factorField = (key, def) => { const f = field(factorLabel(key, def), pInputs[key]); factorSpans[key] = f.querySelector('span'); return f; };
   const periodForm = el('details', { class: 'weather-section weather-form', dataset: { periodForm: '' } },
     el('summary', { text: 'Add or edit a period' }),
     el('div', { class: 'stack' },
       el('div', { class: 'position' }, field('Date', pDate), field('Period', pHalf)),
-      el('div', { class: 'weather-grid' }, ...Object.entries(FACTORS).map(([key, def]) => field(`${def.label} (${def.unit})${key === 'ceilingFt' ? ', 100000 = UNL' : ''}`, pInputs[key])), field('Precipitation type', pPrecip)),
+      el('div', { class: 'weather-grid' }, ...Object.entries(FACTORS).map(([key, def]) => factorField(key, def)), field('Precipitation type', pPrecip)),
       field('Notes', pNotes),
       pErrors,
       el('div', { class: 'actions' },
@@ -125,7 +136,7 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
 
   function fillPeriod(date, half) {
     const p = forecast?.periods.find((x) => x.date === date && x.half === half);
-    for (const [key, input] of Object.entries(pInputs)) input.value = p?.[key] === undefined ? '' : String(p[key]);
+    for (const [key, input] of Object.entries(pInputs)) input.value = p?.[key] === undefined ? '' : String(shownValue(key, p[key], unit()));
     pPrecip.value = p?.precipitation ?? '';
     pNotes.value = p?.notes ?? '';
   }
@@ -144,7 +155,7 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
     if (!forecast) return;
     pErrors.replaceChildren();
     // An empty box clears that value: the form shows the whole period.
-    const values = { ...Object.fromEntries(Object.entries(pInputs).map(([k, input]) => [k, toNumber(input.value)])), precipitation: pPrecip.value || null, notes: pNotes.value.trim() || null };
+    const values = { ...Object.fromEntries(Object.entries(pInputs).map(([k, input]) => [k, keptValue(k, toNumber(input.value), unit())])), precipitation: pPrecip.value || null, notes: pNotes.value.trim() || null };
     const f = await latest();
     if (!f) return;
     const result = await client.send('weather.set-period', { forecastId: f.id, expectedRevision: f.revision, date: pDate.value, half: pHalf.value, values });
@@ -199,5 +210,11 @@ export function mountWeatherBoard({ client, root, forecastSelection }) {
   const editLight = (d) => lightForm.edit(d);
 
   const offs = [client.subscribe('weather.*', () => { load(); }), client.subscribe('weather-criterion.*', () => { load(); }), forecastSelection.subscribe(() => load())];
+  const showUnit = () => {
+    unitInputs.forEach((input) => { input.checked = input.value === unit(); });
+    for (const [key, def] of Object.entries(FACTORS)) { factorSpans[key].textContent = factorLabel(key, def); pInputs[key].setAttribute('aria-label', `${def.label} (${shownUnit(key, unit())})`); }
+  };
+  showUnit();
+  offs.push(temperatureUnit.subscribe(() => { showUnit(); if (forecast) { render(lastMatrix); if (pDate.value) fillPeriod(pDate.value, pHalf.value); } }));
   return { ready: load(), refresh: load, destroy() { destroyed = true; offs.forEach((off) => off()); } };
 }

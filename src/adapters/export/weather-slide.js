@@ -6,7 +6,7 @@
 // light data (one value per day, across its periods). A legend and, if example critical values are
 // used, a reminder to check them. Three days (six periods) per slide; more make more slides.
 import { SLIDE_SIZES, COLORS, bands, slideChrome } from './slide-layout.js';
-import { FACTORS } from '../../domain/weather.js';
+import { FACTORS, shownValue, shownUnit } from '../../domain/weather.js';
 
 export const PERIODS_PER_SLIDE = 6;
 export const RATING_COLORS = Object.freeze({ green: '#2e7d32', amber: '#f2b600', red: '#c62828', unknown: '#9e9e9e' });
@@ -22,27 +22,27 @@ const FORECAST_ROWS = Object.freeze([
 
 /** "25 NOV 26" */
 export const dayText = (date) => { const [y, m, d] = date.split('-'); return `${d} ${MONTHS[Number(m) - 1]} ${y.slice(2)}`; };
-const valueText = (factor, v) => {
+const valueText = (factor, v, unit = 'C') => {
   if (v === undefined || v === null) return '';
   if (factor === 'precipitation') return PRECIP_TEXT[v] ?? String(v);
   if (factor === 'ceilingFt' && v >= 100000) return 'UNL';
-  return String(v);
+  return String(shownValue(factor, v, unit));
 };
-const rowLabel = (factor) => (factor === 'precipitation' ? 'Precipitation type' : `${FACTORS[factor].label} (${FACTORS[factor].unit})`);
+const rowLabel = (factor, unit = 'C') => (factor === 'precipitation' ? 'Precipitation type' : `${FACTORS[factor].label} (${shownUnit(factor, unit)})`);
 
 /**
  * @param {{ forecast: object, matrix: { periods: {date, half}[], rows: object[] } | null, aspect?: string,
  *           marking: { text: string, color: string }, dtg: string, perSlide?: number }} input
  * @returns {{ width: number, height: number, title: string, items: object[] }[]} one slide per block of periods
  */
-export function layoutWeatherSlides({ forecast, matrix, aspect = '16:9', marking, dtg, perSlide = PERIODS_PER_SLIDE }) {
+export function layoutWeatherSlides({ forecast, matrix, aspect = '16:9', marking, dtg, perSlide = PERIODS_PER_SLIDE, temperatureUnit = 'C' }) {
   const periods = forecast.periods;
   const blocks = [];
   for (let i = 0; i < Math.max(1, periods.length); i += perSlide) blocks.push(periods.slice(i, i + perSlide));
-  return blocks.map((block, n) => layoutOne({ forecast, matrix, aspect, marking, dtg, block, page: n + 1, pages: blocks.length }));
+  return blocks.map((block, n) => layoutOne({ forecast, matrix, aspect, marking, dtg, block, page: n + 1, pages: blocks.length, temperatureUnit }));
 }
 
-function layoutOne({ forecast, matrix, aspect, marking, dtg, block, page, pages }) {
+function layoutOne({ forecast, matrix, aspect, marking, dtg, block, page, pages, temperatureUnit }) {
   const [W, H] = SLIDE_SIZES[aspect] ?? SLIDE_SIZES['16:9'];
   const { k, bannerH, headerH } = bands(H);
   const title = `Weather: ${forecast.name}${pages > 1 ? ` (${page} of ${pages})` : ''}`;
@@ -126,8 +126,8 @@ function layoutOne({ forecast, matrix, aspect, marking, dtg, block, page, pages 
   if (forecastRows.length) {
     group('Forecast');
     for (const f of forecastRows) {
-      label(rowLabel(f));
-      block.forEach((p, i) => cellText('value', colX(i) + colW / 2, y + rowH / 2, valueText(f, p[f]), { maxWidth: colW - 8 * k }));
+      label(rowLabel(f, temperatureUnit));
+      block.forEach((p, i) => cellText('value', colX(i) + colW / 2, y + rowH / 2, valueText(f, p[f], temperatureUnit), { maxWidth: colW - 8 * k }));
       y += rowH;
       hLine(y);
     }

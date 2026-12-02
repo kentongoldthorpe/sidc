@@ -12,7 +12,7 @@ import { exportWeatherSlides } from './weather-slide-export.js';
  * saveFile: where exported weather files go (docs/WEATHER-IMPORT.md, "Exporting").
  * @returns {{ ready: Promise<void>, refresh(): Promise<void>, destroy(): void }}
  */
-export function mountWeatherForecastsView({ client, root, forecastSelection, summary = null, saveFile = async () => {}, now = () => new Date().toISOString() }) {
+export function mountWeatherForecastsView({ client, root, forecastSelection, summary = null, saveFile = async () => {}, now = () => new Date().toISOString(), temperatureUnit = null }) {
   let destroyed = false;
   let forecasts = [];
   let seq = 0;
@@ -107,7 +107,7 @@ export function mountWeatherForecastsView({ client, root, forecastSelection, sum
     const button = event.currentTarget;
     button.disabled = true;
     say('Making the slide…');
-    const result = await exportWeatherSlides({ client, forecastId, saveFile, doc: root.ownerDocument, now });
+    const result = await exportWeatherSlides({ client, forecastId, saveFile, doc: root.ownerDocument, now, temperatureUnit: temperatureUnit?.get() ?? 'C' });
     button.disabled = false;
     if (destroyed) return;
     if (result.ok) say(`Exported ${result.fileNames.join(', ')}.`); else fail(result.message);

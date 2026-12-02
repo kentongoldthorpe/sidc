@@ -6,6 +6,8 @@ import { mountWeatherForecastsView } from '../../src/adapters/ui/views/weather-f
 import { mountWeatherCriteriaView } from '../../src/adapters/ui/views/weather-criteria-view.js';
 import { mountWeatherBoard } from '../../src/adapters/ui/views/weather-board.js';
 import { createSelection } from '../../src/adapters/ui/selection.js';
+import { createTemperatureUnit } from '../../src/adapters/ui/temperature-unit.js';
+import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
 
 let cleanups = [];
 afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
@@ -20,8 +22,9 @@ const chooseFile = (input, text, name) => {
 };
 const FORECAST_CSV = 'date,period,wind_kt,ceiling_ft,precip,notes\n2026-11-25,0000-1200,10,3000,none,\n2026-11-25,1200-2400,42,800,rain,Front\n';
 
-async function workspace() {
+async function workspace({ temperatureUnit } = {}) {
   const fixture = createTestApp();
+  const unit = temperatureUnit ? { temperatureUnit } : {};
   const host = sandbox();
   const panel = document.createElement('div');
   const criteriaEl = document.createElement('div');
@@ -30,9 +33,9 @@ async function workspace() {
   const forecastSelection = createSelection(null);
   const saved = [];
   const views = [
-    mountWeatherForecastsView({ client: fixture.client, root: panel, forecastSelection, saveFile: async (blob, name) => { saved.push({ blob, name }); } }),
-    mountWeatherCriteriaView({ client: fixture.client, root: criteriaEl }),
-    mountWeatherBoard({ client: fixture.client, root: board, forecastSelection }),
+    mountWeatherForecastsView({ client: fixture.client, root: panel, forecastSelection, saveFile: async (blob, name) => { saved.push({ blob, name }); }, ...unit }),
+    mountWeatherCriteriaView({ client: fixture.client, root: criteriaEl, ...unit }),
+    mountWeatherBoard({ client: fixture.client, root: board, forecastSelection, ...unit }),
   ];
   cleanups.push(() => { views.forEach((v) => v.destroy()); host.remove(); });
   await Promise.all(views.map((v) => v.ready));
@@ -97,6 +100,38 @@ describe('Weather workspace', () => {
     type(field(s.board, 'period-visibilityKm'), '');
     button(s.board, 'Save period').click();
     await waitFor(async () => (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value.periods[0].visibilityKm === undefined);
+  });
+
+  it('temperatures in °F (D78): typed and shown in °F, kept in °C; the critical values and the choice follow', async () => {
+    const prefs = createMemoryPrefs();
+    const temperatureUnit = createTemperatureUnit({ prefs });
+    const s = await workspace({ temperatureUnit });
+    assert.equal(s.board.querySelector('[data-temperature-unit] input:checked').value, 'F', '°F unless changed');
+    await createForecast(s);
+    s.board.querySelector('[data-period-form] summary').click();
+    assert.match(field(s.board, 'period-temperatureMaxC').closest('label').textContent, /Max temperature \(°F\)/);
+    field(s.board, 'period-date').value = '2026-11-26';
+    choose(field(s.board, 'period-half'), '1200-2400');
+    type(field(s.board, 'period-temperatureMaxC'), '104');
+    type(field(s.board, 'period-temperatureMinC'), '68');
+    button(s.board, 'Save period').click();
+    await waitFor(() => s.board.querySelector('[data-forecast-table]'));
+    const f = (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value;
+    assert.deepEqual([f.periods[0].temperatureMaxC, f.periods[0].temperatureMinC], [40, 20], 'kept in °C');
+    assert.match(s.board.querySelector('[data-forecast-table]').textContent, /Max temperature \(°F\)104.*Min temperature \(°F\)68/);
+    // The critical values: 38 °C is shown, and typed, as 100.4 °F.
+    s.criteriaEl.querySelector('[data-add-examples]').click();
+    await waitFor(() => [...s.criteriaEl.querySelectorAll('[data-criterion-id]')].some((li) => /Personnel/.test(li.textContent)));
+    const heat = () => [...s.criteriaEl.querySelectorAll('[data-criterion-id]')].find((li) => /Personnel/.test(li.textContent));
+    assert.match(heat().textContent, /Max temperature ≥ 89\.6 \/ 100\.4 °F/);
+    await waitFor(() => /Max temperature 104 °F/.test(s.board.querySelector('[data-rating="red"]')?.getAttribute('title') ?? ''));
+    // In °C on request; remembered.
+    const c = s.board.querySelector('[data-temperature-unit] input[value="C"]');
+    c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.match(s.board.querySelector('[data-forecast-table]').textContent, /Max temperature \(°C\)40/);
+    assert.match(heat().textContent, /Max temperature ≥ 32 \/ 38 °C/);
+    assert.equal(field(s.board, 'period-temperatureMaxC').value, '40');
+    assert.equal(createTemperatureUnit({ prefs }).get(), 'C');
   });
 
   it('types light data in for a day', async () => {

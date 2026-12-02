@@ -2,17 +2,18 @@
 // which weather becomes marginal (amber) or unfavourable (red). The starter set is offered as
 // examples to check and edit, never added without being asked.
 import { el, describeError } from './dom.js';
-import { RULE_FACTORS, FACTOR_LABELS, FACTOR_UNITS, PRECIPITATION_TYPES } from '../../../domain/weather.js';
+import { RULE_FACTORS, FACTOR_LABELS, PRECIPITATION_TYPES, shownValue, keptValue, shownUnit } from '../../../domain/weather.js';
+import { createTemperatureUnit } from '../temperature-unit.js';
 
 const LOWER_WORSE = new Set(['visibilityKm', 'ceilingFt', 'temperatureMinC', 'illuminationPct']);
 const TYPE_NAMES = Object.freeze({ freezingRain: 'freezing rain' });
 const listText = (v) => (Array.isArray(v) ? v.join(', ') : v);
 const typesText = (v) => v.map((t) => TYPE_NAMES[t] ?? t).join(', ');
 /** "Ceiling ≤ 1000 / 500 ft" */
-export const describeRule = (r) => {
+export const describeRule = (r, unit = 'C') => {
   if (r.factor === 'precipitation') return `${FACTOR_LABELS.precipitation}: ${[r.amber ? `amber ${typesText(r.amber)}` : '', r.red ? `red ${typesText(r.red)}` : ''].filter(Boolean).join('; ')}`;
   const sign = LOWER_WORSE.has(r.factor) ? '≤' : '≥';
-  return `${FACTOR_LABELS[r.factor]} ${sign} ${[r.amber ?? '–', r.red ?? '–'].join(' / ')} ${FACTOR_UNITS[r.factor]}`.trim();
+  return `${FACTOR_LABELS[r.factor]} ${sign} ${[r.amber ?? '–', r.red ?? '–'].map((v) => shownValue(r.factor, v, unit)).join(' / ')} ${shownUnit(r.factor, unit)}`.trim();
 };
 const toNumber = (text) => { const t = text.trim().replace(',', '.'); if (t === '') return undefined; const n = Number(t); return Number.isFinite(n) ? n : text; };
 const toTypes = (text) => (text.trim() === '' ? undefined : text.split(/[,;]\s*/).map((t) => t.trim()).filter(Boolean));
@@ -21,7 +22,8 @@ const toTypes = (text) => (text.trim() === '' ? undefined : text.split(/[,;]\s*/
  * @param {{ client: object, root: HTMLElement, summary?: HTMLElement|null }} options
  * @returns {{ ready: Promise<void>, refresh(): Promise<void>, destroy(): void }}
  */
-export function mountWeatherCriteriaView({ client, root, summary = null }) {
+export function mountWeatherCriteriaView({ client, root, summary = null, temperatureUnit = createTemperatureUnit({ initial: 'C' }) }) {
+  const unit = () => temperatureUnit.get();
   let destroyed = false;
   let criteria = [];
   let editing = null;
@@ -49,7 +51,7 @@ export function mountWeatherCriteriaView({ client, root, summary = null }) {
     list.replaceChildren(...criteria.map((c) => el('li', { dataset: { criterionId: c.id } },
       el('button', { class: 'list-row system-select', attrs: { type: 'button', 'aria-current': editing?.id === c.id ? 'true' : null }, on: { click: () => openEditor(c.id) } },
         el('span', { class: 'system-name' }, c.name, c.example ? el('span', { class: 'example-badge', text: 'Example' }) : null),
-        el('span', { class: 'system-meta', text: `${c.group ? `${c.group} · ` : ''}${c.rules.map(describeRule).join(' · ') || 'no values yet'}` })))));
+        el('span', { class: 'system-meta', text: `${c.group ? `${c.group} · ` : ''}${c.rules.map((r) => describeRule(r, unit())).join(' · ') || 'no values yet'}` })))));
   }
 
   async function load() {
@@ -62,12 +64,12 @@ export function mountWeatherCriteriaView({ client, root, summary = null }) {
   }
 
   function ruleRow(rule = { factor: 'windSpeedKt' }) {
-    const factor = el('select', { attrs: { name: 'rule-factor', 'aria-label': 'Weather factor' } }, ...RULE_FACTORS.map((f) => el('option', { attrs: { value: f }, text: `${FACTOR_LABELS[f]}${FACTOR_UNITS[f] ? ` (${FACTOR_UNITS[f]})` : ''}` })));
+    const factor = el('select', { attrs: { name: 'rule-factor', 'aria-label': 'Weather factor' } }, ...RULE_FACTORS.map((f) => el('option', { attrs: { value: f }, text: `${FACTOR_LABELS[f]}${shownUnit(f, unit()) ? ` (${shownUnit(f, unit())})` : ''}` })));
     factor.value = rule.factor;
     const amber = el('input', { attrs: { name: 'rule-amber', autocomplete: 'off', 'aria-label': 'Amber at', size: 6 } });
     const red = el('input', { attrs: { name: 'rule-red', autocomplete: 'off', 'aria-label': 'Red at', size: 6 } });
-    amber.value = listText(rule.amber ?? '');
-    red.value = listText(rule.red ?? '');
+    amber.value = listText(shownValue(rule.factor, rule.amber, unit()) ?? '');
+    red.value = listText(shownValue(rule.factor, rule.red, unit()) ?? '');
     const hint = el('span', { class: 'hint rule-hint' });
     const showHint = () => {
       hint.textContent = factor.value === 'precipitation' ? `Types: ${PRECIPITATION_TYPES.filter((t) => t !== 'none').join(', ')}` : LOWER_WORSE.has(factor.value) ? 'at or below' : 'at or above';
@@ -78,8 +80,8 @@ export function mountWeatherCriteriaView({ client, root, summary = null }) {
       el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': 'Remove this value' }, text: 'Remove', on: { click: () => row.remove() } }), hint);
     row.read = () => {
       const precip = factor.value === 'precipitation';
-      const a = precip ? toTypes(amber.value) : toNumber(amber.value);
-      const r = precip ? toTypes(red.value) : toNumber(red.value);
+      const a = precip ? toTypes(amber.value) : keptValue(factor.value, toNumber(amber.value), unit());
+      const r = precip ? toTypes(red.value) : keptValue(factor.value, toNumber(red.value), unit());
       return { factor: factor.value, ...(a === undefined ? {} : { amber: a }), ...(r === undefined ? {} : { red: r }) };
     };
     return row;
@@ -132,5 +134,6 @@ export function mountWeatherCriteriaView({ client, root, summary = null }) {
   }
 
   const off = client.subscribe('weather-criterion.*', () => { load(); });
-  return { ready: load(), refresh: load, destroy() { destroyed = true; off(); } };
+  const offUnit = temperatureUnit.subscribe(() => render());
+  return { ready: load(), refresh: load, destroy() { destroyed = true; off(); offUnit(); } };
 }

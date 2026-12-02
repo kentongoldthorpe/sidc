@@ -29,6 +29,7 @@ import { mountPanelResizer } from './panel-resizer.js';
 import { mountSystemsView } from './views/systems-view.js';
 import { mountEventMatrixView } from './views/event-matrix-view.js';
 import { mountProcessView } from './views/process-view.js';
+import { createTemperatureUnit } from './temperature-unit.js';
 import { mountTerrainView } from './views/terrain-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
@@ -148,9 +149,10 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
-  const forecastsView = mountWeatherForecastsView({ client, root: root.querySelector('[data-region="weather-forecasts"]'), forecastSelection, summary: summary('weather-forecasts'), saveFile });
-  const criteriaView = mountWeatherCriteriaView({ client, root: root.querySelector('[data-region="weather-criteria"]'), summary: summary('weather-criteria') });
-  const weatherBoard = mountWeatherBoard({ client, root: root.querySelector('#weather-board'), forecastSelection });
+  const temperatureUnit = createTemperatureUnit({ prefs: uiPrefs }); // °F unless changed (D78)
+  const forecastsView = mountWeatherForecastsView({ client, root: root.querySelector('[data-region="weather-forecasts"]'), forecastSelection, summary: summary('weather-forecasts'), saveFile, temperatureUnit });
+  const criteriaView = mountWeatherCriteriaView({ client, root: root.querySelector('[data-region="weather-criteria"]'), summary: summary('weather-criteria'), temperatureUnit });
+  const weatherBoard = mountWeatherBoard({ client, root: root.querySelector('#weather-board'), forecastSelection, temperatureUnit });
   const templatesView = mountUnitTemplatesView({ client, root: root.querySelector('[data-region="unit-templates"]'), saveFile, summary: summary('unit-templates') });
 
   // ---- Threat models workspace (Epic 3): models, the template canvas (metres, no terrain), the editor ----

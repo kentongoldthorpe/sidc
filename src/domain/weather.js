@@ -43,6 +43,21 @@ export const FACTORS = Object.freeze({
 export const RULE_FACTORS = Object.freeze([...Object.keys(FACTORS).filter((f) => FACTORS[f].worse), 'illuminationPct', 'precipitation']);
 const RULE_WORSE = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.worse])), illuminationPct: 'lower' });
 export const FACTOR_LABELS = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.label])), illuminationPct: 'Illumination', precipitation: 'Precipitation type' });
+// Temperatures are kept in °C; they can be shown and typed in °F (D78). One decimal either way, so
+// a whole °F typed comes back as typed (100 °F → 37.8 °C → 100 °F).
+export const TEMPERATURE_UNITS = Object.freeze(['C', 'F']);
+export const isTemperature = (factor) => factor === 'temperatureMaxC' || factor === 'temperatureMinC';
+const round1 = (n) => Math.round(n * 10) / 10 + 0; // + 0: never -0
+const inF = (factor, unit, v) => unit === 'F' && isTemperature(factor) && typeof v === 'number' && Number.isFinite(v);
+/** A kept value as shown in the unit chosen. */
+export const shownValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1((v * 9) / 5 + 32) : v);
+/** A value typed in the unit chosen, as kept. */
+export const keptValue = (factor, v, unit = 'C') => (inF(factor, unit, v) ? round1(((v - 32) * 5) / 9) : v);
+/** "°F" for a temperature shown in Fahrenheit; else the factor's own unit. */
+export const shownUnit = (factor, unit = 'C') => (unit === 'F' && isTemperature(factor) ? '°F' : FACTOR_UNITS[factor] ?? '');
+/** A sentence with temperatures in it ("Max temperature 39 °C ≥ 38 °C"), in the unit chosen. */
+export const shownTemperatures = (text, unit = 'C') => (unit === 'F' ? String(text).replace(/(-?\d+(?:\.\d+)?) °C/g, (m, n) => `${round1((Number(n) * 9) / 5 + 32)} °F`) : text);
+
 export const FACTOR_UNITS = Object.freeze({ ...Object.fromEntries(Object.entries(FACTORS).map(([k, v]) => [k, v.unit])), illuminationPct: '%', precipitation: '' });
 
 const LIGHT_TIMES = Object.freeze(['bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset']);

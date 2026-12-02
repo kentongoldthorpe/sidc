@@ -6,14 +6,14 @@ import { formatDtg, slideFileName } from '../../export/slide-layout.js';
 import { describeError } from './dom.js';
 
 /** @returns {Promise<{ ok: true, fileNames: string[] } | { ok: false, message: string }>} */
-export async function exportWeatherSlides({ client, forecastId, saveFile, doc, now = () => new Date().toISOString() }) {
+export async function exportWeatherSlides({ client, forecastId, saveFile, doc, now = () => new Date().toISOString(), temperatureUnit = 'C' }) {
   const [settings, forecast, matrix] = await Promise.all([
     client.ask('settings.get'), client.ask('weather.get', { forecastId }), client.ask('weather.matrix', { forecastId }),
   ]);
   const failed = [settings, forecast, matrix].find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());
-  const slides = layoutWeatherSlides({ forecast: forecast.value, matrix: matrix.value, aspect: settings.value.frame?.aspect ?? '16:9', marking: settings.value.marking, dtg });
+  const slides = layoutWeatherSlides({ forecast: forecast.value, matrix: matrix.value, aspect: settings.value.frame?.aspect ?? '16:9', marking: settings.value.marking, dtg, temperatureUnit });
   const fileNames = [];
   for (const [i, slide] of slides.entries()) {
     const name = slideFileName(`${forecast.value.name} weather${slides.length > 1 ? ` ${i + 1}` : ''}`, dtg);
