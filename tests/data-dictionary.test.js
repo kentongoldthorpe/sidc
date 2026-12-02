@@ -54,7 +54,7 @@ describe('docs/DATA-DICTIONARY.md', () => {
     const pkg = okValue(await h.dispatch('sync.pack', { coaId: coa.id }));
     same('Sync package', Object.keys(pkg));
     const orbat = okValue(await h.dispatch('orbat.create', { name: 'O', units: [{ sidc: '10031000001211000000', label: 'A', hvt: true, weapons: [{ name: 'W', role: 'direct', maxRange: 100 }], details: { notes: 'n' }, template: 'T' }] }));
-    same('Order of battle', Object.keys(orbat));
+    same('Order of battle', [...Object.keys(orbat), 'strength']); // strength: once the force is below full strength (D81)
     same('ORBAT unit', Object.keys(orbat.units[0]));
     const known = (await h.ports.documentRepository.get('coa-snapshots', coa.id)).value;
     same('Known versions', Object.keys(known));
