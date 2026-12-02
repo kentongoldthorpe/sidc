@@ -280,7 +280,8 @@ describe('KMZ, TAK and NVG export (Epic 5 X-3, X-5)', () => {
     assert.match(saved[0].name, /^coas_\d{6}Z[A-Z]{3}\d{2}\.zip$/);
     const files = readZip(new Uint8Array(await saved[0].blob.arrayBuffer()));
     const stored = (await client.ask('coa.get', { coaId: coa.id })).value;
-    const path = `cot/coa-builder.${coa.id}.${stored.symbols[0].id}.cot`;
+    const uid0 = `coa-builder.${coa.id}.${stored.symbols[0].id}`;
+    const path = `${uid0}/${uid0}.cot`;
     assert.equal(files[0].name, 'MANIFEST/manifest.xml');
     assert.ok(files.some((f) => f.name === path), path);
     const manifest = new DOMParser().parseFromString(new TextDecoder().decode(files[0].data), 'application/xml');
@@ -290,6 +291,36 @@ describe('KMZ, TAK and NVG export (Epic 5 X-3, X-5)', () => {
     const event = new DOMParser().parseFromString(new TextDecoder().decode(files.find((f) => f.name === path).data), 'application/xml').documentElement;
     assert.deepEqual([event.getAttribute('type'), event.querySelector('contact').getAttribute('callsign'), event.querySelector('point').getAttribute('lat')], ['a-h-G-U', 'A [HVT]', '34']);
     assert.match(event.querySelector('remarks').textContent, /^UNCLASSIFIED \| COA: TAK test \| MGRS 11S MT 07650 62606 \| HVT/);
+  });
+
+  it('sends the project’s layers that go on slides to other systems too, each once, beside the COAs', async () => {
+    const saved = [];
+    const fixture = createTestApp();
+    const coa = (await fixture.client.send('coa.create', { name: 'COA 1' })).value;
+    await fixture.client.send('symbol.add', { coaId: coa.id, sidc: '10061000001211000000', position: { lat: 34, lng: -118 }, label: 'A' });
+    const tri = [{ lat: 34.1, lng: -118 }, { lat: 34.2, lng: -118 }, { lat: 34.2, lng: -117.9 }];
+    const layerOf = async (name, slides) => {
+      const l = (await fixture.client.send('coa.create', { name, layer: { slides } })).value;
+      await fixture.client.send('graphic.add', { coaId: l.id, expectedRevision: l.revision, kind: 'area', side: 'neutral', label: '', color: '#2e7d32', points: tri });
+      return (await fixture.client.ask('coa.get', { coaId: l.id })).value;
+    };
+    const mcoo = await layerOf('MCOO', true); const notes = await layerOf('NOTES', false);
+    host = sandbox();
+    const panel = document.createElement('div'); const container = document.createElement('div');
+    container.style.cssText = 'width: 900px; height: 600px;';
+    host.append(panel, container);
+    map = window.L.map(container, { center: [34, -118], zoom: 9 });
+    view = mountExportView({ client: fixture.client, root: panel, L: window.L, map, selection: createSelection(coa.id), prefs: createMemoryPrefs(), saveFile: async (blob, name) => { saved.push({ name, blob }); },
+      layers: { get: () => [mcoo, notes], subscribe: () => () => {}, isShown: () => true } });
+    await view.ready;
+    pick(panel.querySelector('input[name="data-format"][value="tak"]'));
+    button(panel, 'Download this COA').click();
+    await waitFor(() => saved.length === 1, { timeout: 5000 });
+    const names = readZip(new Uint8Array(await saved[0].blob.arrayBuffer())).map((f) => f.name);
+    const uid = `coa-builder.${mcoo.id}.${mcoo.graphics[0].id}`;
+    assert.ok(names.includes(`${uid}/${uid}.cot`), 'the MCOO layer goes with the COA');
+    assert.ok(!names.some((n) => n.includes(notes.id)), 'a layer kept off slides stays home');
+    assert.equal(names.length, 3, 'the manifest, the unit and the MCOO area');
   });
 
   it('saves NVG 2.0 (X-5): a well-formed document with the unit as a point carrying its symbol code', async () => {

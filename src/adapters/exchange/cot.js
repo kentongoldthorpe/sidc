@@ -8,11 +8,17 @@
 //     draw 2525D.
 //   - Lines are "u-d-f" drawing shapes; areas, rings, sectors and weapon ranges are "u-d-f" shapes
 //     closed by repeating the first point (as TAK's drawing tool writes them).
+//   - The whole code travels twice, in <__milsym> and <__milicon>: TAK clients disagree on which they
+//     read (ATAK 5.5 and later reads the second for single symbols), so both are written.
+//   - Each event is its own folder in the package, <uid>/<uid>.cot, as ATAK writes its own packages.
+//   - Drafted terrain (D71, D72) has no label: it is named by its class ("Restricted terrain") and its
+//     name is not drawn on the map, so a hundred areas do not arrive as a hundred labels.
 //   - uids are stable ("coa-builder.<coa id>.<item id>"), so sending a COA again updates it in TAK.
 //   - Every event carries the classification marking in its remarks; the package name carries it too.
 import { coaFeatures } from './features.js';
 import { xml } from './kml.js';
 import { writeZip, crc32 } from './zip.js';
+import { draftedClass } from '../../domain/terrain.js';
 
 const D_IDENTITY = Object.freeze({ 0: 'p', 1: 'u', 2: 'a', 3: 'f', 4: 'n', 5: 's', 6: 'h' });
 const C_IDENTITY = Object.freeze({ P: 'p', U: 'u', A: 'a', F: 'f', N: 'n', S: 's', H: 'h', J: 'j', K: 'k', G: 'p', W: 'u', M: 'a', D: 'f', L: 'n', O: 'o' });
@@ -67,8 +73,8 @@ function unitRemarks(p, coaName, marking) {
   ].filter(Boolean).join(' | ');
 }
 
-function event({ uid, type, time, stale, at, detail }) {
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<event version="2.0" uid="${xml(uid)}" type="${xml(type)}" how="h-e" time="${time}" start="${time}" stale="${stale}">`
+function event({ uid, type, time, stale, at, detail, how = 'h-e' }) {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<event version="2.0" uid="${xml(uid)}" type="${xml(type)}" how="${how}" time="${time}" start="${time}" stale="${stale}">`
     + `${point(at)}<detail>${detail}<archive/></detail></event>\n`;
 }
 
@@ -87,9 +93,9 @@ export function cotEvents(coas, { header, staleHours = 168 }) {
     const uid = `coa-builder.${uidPart(coa.id)}.${uidPart(f.id)}`;
     if (p.layer === 'unit') {
       const name = p.label || p.sidc;
-      const detail = `<contact callsign="${xml(p.hvt ? `${name} [HVT]` : name)}"/><__milsym id="${xml(p.sidc)}"/>`
+      const detail = `<contact callsign="${xml(p.hvt ? `${name} [HVT]` : name)}"/><__milsym id="${xml(p.sidc)}"/><__milicon id="${xml(p.sidc)}"/>`
         + `${p.direction !== undefined ? `<track course="${Number(p.direction)}" speed="0.0"/>` : ''}<remarks>${xml(unitRemarks(p, coa.name, marking))}</remarks>`;
-      return { uid, name, xml: event({ uid, type: cotType(p.sidc), time, stale, at: f.geometry.coordinates, detail }) };
+      return { uid, name, xml: event({ uid, type: cotType(p.sidc), time, stale, at: f.geometry.coordinates, detail, how: 'h-g-i-g-o' }) }; // placed by a person from a map
     }
     if (f.geometry.type === 'Point') { // a point graphic: a checkpoint, or a spot point (decision point, key terrain…)
       const name = p.label || p.kind;
@@ -98,12 +104,13 @@ export function cotEvents(coas, { header, staleHours = 168 }) {
     }
     const closed = f.geometry.type === 'Polygon';
     const points = closed ? f.geometry.coordinates[0] : f.geometry.coordinates;
-    const name = p.layer === 'weapon' ? `${p.weapon_name}${p.unit_label ? ` (${p.unit_label})` : ''}` : (p.label || p.kind);
+    const drafted = p.layer === 'graphic' ? draftedClass({ kind: p.kind, color: p.color ?? p.stroke, label: p.label }) : null;
+    const name = p.layer === 'weapon' ? `${p.weapon_name}${p.unit_label ? ` (${p.unit_label})` : ''}` : (p.label || drafted?.text || p.kind);
     const kind = p.layer === 'weapon' ? `weapon range, ${p.role}` : p.kind;
     const detail = points.map(([lng, lat]) => `<link point="${r7(lat)},${r7(lng)}"/>`).join('')
       + `<strokeColor value="${takColor(p.stroke, p['stroke-opacity'] ?? 1)}"/><strokeWeight value="${Number(p['stroke-width'] ?? 2).toFixed(1)}"/>`
       + `${closed ? `<fillColor value="${takColor(p.fill ?? p.stroke, p['fill-opacity'] ?? 0)}"/>` : ''}`
-      + `<contact callsign="${xml(name)}"/><labels_on value="true"/><remarks>${xml(`${marking} | COA: ${coa.name} | ${kind}${p.annotation ? ` | ${p.annotation}` : ''}`)}</remarks>`;
+      + `<contact callsign="${xml(name)}"/><labels_on value="${drafted ? 'false' : 'true'}"/><remarks>${xml(`${marking} | COA: ${coa.name} | ${kind}${p.annotation ? ` | ${p.annotation}` : ''}`)}</remarks>`;
     return { uid, name, xml: event({ uid, type: 'u-d-f', time, stale, at: points[0], detail }) };
   }));
 }
@@ -116,7 +123,7 @@ export function cotEvents(coas, { header, staleHours = 168 }) {
 export function buildTakPackage({ coas, header, title = 'COAs', staleHours }) {
   const events = cotEvents(coas, { header, staleHours });
   const packageUid = `coa-builder-${crc32(new TextEncoder().encode(coas.map((c) => c.id).join(','))).toString(16).padStart(8, '0')}`;
-  const files = events.map((e) => ({ ...e, path: `cot/${e.uid}.cot` }));
+  const files = events.map((e) => ({ ...e, path: `${e.uid}/${e.uid}.cot` }));
   const manifest = `<?xml version="1.0" encoding="UTF-8"?>\n<MissionPackageManifest version="2"><Configuration>`
     + `<Parameter name="uid" value="${packageUid}"/><Parameter name="name" value="${xml(`${title} (${header.classification})`)}"/>`
     + `<Parameter name="onReceiveDelete" value="false"/></Configuration><Contents>`

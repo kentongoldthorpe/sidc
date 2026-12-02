@@ -64,9 +64,9 @@ describe('cotEvents', () => {
 
   it('writes units as markers: type, position, callsign with HVT, the 2525 code, course and remarks starting with the marking', (t) => {
     const u = byUid['coa-builder.c1.u1'];
-    assert.match(u, /<event version="2.0" uid="coa-builder.c1.u1" type="a-h-G-U" how="h-e" time="2026-11-25T08:00:00.000Z" start="2026-11-25T08:00:00.000Z" stale="2026-12-02T08:00:00.000Z">/);
+    assert.match(u, /<event version="2.0" uid="coa-builder.c1.u1" type="a-h-G-U" how="h-g-i-g-o" time="2026-11-25T08:00:00.000Z" start="2026-11-25T08:00:00.000Z" stale="2026-12-02T08:00:00.000Z">/);
     assert.match(u, /<point lat="34" lon="-118" hae="9999999.0" ce="9999999.0" le="9999999.0"\/>/);
-    assert.match(u, /<contact callsign="AD &lt;Bty&gt; \[HVT\]"\/><__milsym id="10061000001211000000"\/><track course="45" speed="0.0"\/>/);
+    assert.match(u, /<contact callsign="AD &lt;Bty&gt; \[HVT\]"\/><__milsym id="10061000001211000000"\/><__milicon id="10061000001211000000"\/><track course="45" speed="0.0"\/>/);
     assert.match(u, /<remarks>SECRET\/\/NOFORN \| COA: COA 1 &amp; 2 \| MGRS 11S \w\w \d{5} \d{5} \| HVT \| Higher: 1 MRB \| Strength: 4 TELAR \| Weapons: SA-15 \(airDefence, 6000 m\); Gun \(direct, 2500 m, 60°\) \| Facing: 90°<\/remarks>/);
     assert.match(u, /<archive\/><\/detail><\/event>\n$/);
     assert.match(byUid['coa-builder.c1.u2'], /type="a-f-G-U-C-I"[\s\S]*<contact callsign="SFGPUCI----D---"\/>/);
@@ -89,6 +89,28 @@ describe('cotEvents', () => {
 
   it('can be given another stale time', () => {
     assert.match(cotEvents([COA], { header: HEADER, staleHours: 2 })[0].xml, /stale="2026-11-25T10:00:00.000Z"/);
+  });
+});
+
+describe('what a TAK client needs that the package gives (from the source of ATAK and node-CoT)', () => {
+  const tri = [{ lat: 35.1, lng: -116.5 }, { lat: 35.2, lng: -116.5 }, { lat: 35.2, lng: -116.4 }];
+  const layer = { id: 'mcoo', name: 'MCOO', symbols: [], graphics: [
+    { id: 'r1', kind: 'area', side: 'neutral', label: '', color: '#2e7d32', points: tri },
+    { id: 'rd', kind: 'route', side: 'neutral', label: '', color: '#757575', points: tri },
+    { id: 'own', kind: 'area', side: 'neutral', label: 'WADI', color: '#2e7d32', points: tri }] };
+  const events = cotEvents([layer], { header: HEADER });
+  const of = (id) => events.find((e) => e.uid === `coa-builder.mcoo.${id}`);
+  it('drafted terrain is named by its class and its name is not drawn; an area you named keeps its label', () => {
+    assert.equal(of('r1').name, 'Restricted terrain');
+    assert.match(of('r1').xml, /<contact callsign="Restricted terrain"\/><labels_on value="false"\/>/);
+    assert.equal(of('rd').name, 'Local road');
+    assert.match(of('own').xml, /<contact callsign="WADI"\/><labels_on value="true"\/>/);
+  });
+  it('every event is kept (archive), and each is its own folder in the package, as ATAK writes them', () => {
+    for (const e of events) assert.match(e.xml, /<archive\/><\/detail>/);
+    const manifest = new TextDecoder().decode(buildTakPackage({ coas: [layer], header: HEADER, title: 'MCOO' }));
+    assert.ok(manifest.includes('zipEntry="coa-builder.mcoo.r1/coa-builder.mcoo.r1.cot"'));
+    assert.ok(!manifest.includes('\\'), 'forward slashes only');
   });
 });
 

@@ -313,19 +313,25 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       if (!loaded.ok) return describeError(loaded.error);
       coas.push(loaded.value);
     }
+    let titled = coas;
     // Other systems get each unit as task-organised ((-), (+), HQ: D60) with its equipment and the units
     // under it that are not on the map (D55); the app's own files (JSON, CSV) keep each unit as stored.
     if (!['json', 'csv', 'weapons'].includes(dataFormat)) {
       const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
       if (orbats.ok) coas.splice(0, coas.length, ...coas.map((c) => coaAsShown(c, orbats.value, { totals: true, systems: systems.ok ? systems.value : [] })));
+      // The project's layers that go on slides (the MCOO, an event template) go to other systems too, each
+      // once, as a group of its own beside the COAs (so its items keep one identity whichever COAs are sent).
+      titled = [...coas]; // the file is named for the COAs, not for the layers that go with them
+      const have = new Set(coas.map((c) => c.id));
+      coas.push(...(layers?.get() ?? []).filter((l) => l.layer?.slides !== false && !have.has(l.id) && (l.graphics.length || l.symbols.length)));
     }
     const format = EXPORT_FORMATS[dataFormat];
     const fileName = slideFileName(baseName, formatDtg(new Date().toISOString()), format.extension);
     const [headerFormat, formatVersion] = HEADER_FORMATS[dataFormat];
     const header = await client.ask('export.header', { format: headerFormat, formatVersion, coaIds: coas.map((c) => c.id) }); // with each COA's version (E6-3)
     if (!header.ok) return describeError(header.error);
-    const body = dataFormat === 'kmz' ? await buildKmz({ coas, header: header.value, title: titleOf(coas), renderIcon })
-      : dataFormat === 'tak' ? buildTakPackage({ coas, header: header.value, title: titleOf(coas) })
+    const body = dataFormat === 'kmz' ? await buildKmz({ coas, header: header.value, title: titleOf(titled), renderIcon })
+      : dataFormat === 'tak' ? buildTakPackage({ coas, header: header.value, title: titleOf(titled) })
         : writeCoaData(dataFormat, coas, { header: header.value });
     await saveFile(new Blob([body], { type: format.mimeType }), fileName);
     return `Saved ${fileName}`;
