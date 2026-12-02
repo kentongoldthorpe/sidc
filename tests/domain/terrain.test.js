@@ -1,7 +1,7 @@
 // Terrain from elevation (D71): slope, mobility classes (ATP 2-01.3 table B-2) and the areas to draw.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { slopePercent, classify, coarsen, regions, simplifyRing, mcooAreas } from '../../src/domain/terrain.js';
+import { slopePercent, classify, coarsen, regions, simplifyRing, mcooAreas, maskOutside, OUTSIDE } from '../../src/domain/terrain.js';
 
 /** A grid at the equator with 30 m posts, heights from f(col, row). */
 function grid(cols, rows, f) {
@@ -52,6 +52,22 @@ describe('areas', () => {
     assert.ok(areas[0].km2 > areas[1].km2 && Math.abs(areas[0].km2 - Math.PI * 0.9 * 0.9) < 0.5, `${areas[0].km2} km2 of about 2.5`);
     assert.ok(areas[0].points.length >= 8 && areas[0].points.every((p) => p.lng > 10 && p.lat > 0));
     assert.ok(stats.share[0] > 0.8 && stats.block === 150);
+  });
+});
+
+describe('only inside an outline', () => {
+  it('posts outside it are not ground of the area: not classed, not drafted, not counted', () => {
+    const g = grid(120, 120, (c, r) => { const d = Math.hypot(c - 60, r - 60) * 30; return d < 450 ? 450 * 0.35 + (450 - d) * 0.6 : d < 900 ? (900 - d) * 0.35 : 0; });
+    const mid = g.west + 60 * g.dx;
+    const westHalf = [{ lat: g.north, lng: g.west }, { lat: g.north, lng: mid }, { lat: g.north - 120 * g.dy, lng: mid }, { lat: g.north - 120 * g.dy, lng: g.west }];
+    const whole = mcooAreas(g, { minKm2: 0.1 });
+    const half = mcooAreas(g, { minKm2: 0.1, within: westHalf });
+    assert.ok(Math.abs(half.stats.km2 - whole.stats.km2 / 2) <= 1 && half.areas[0].km2 < whole.areas[0].km2 * 0.6, `${half.stats.km2} of ${whole.stats.km2} km2`);
+    assert.ok(half.areas.every((a) => a.points.every((p) => p.lng <= mid + g.dx * 6)), 'nothing drafted east of the outline (to a block)');
+    assert.equal(half.classes[60 * 120 + 100], OUTSIDE);
+    const classes = new Uint8Array(4);
+    assert.equal(maskOutside(classes, { west: 0, north: 2, dx: 1, dy: 1, cols: 2, rows: 2 }, [{ lat: 0, lng: 0 }, { lat: 2, lng: 0 }, { lat: 2, lng: 1 }, { lat: 0, lng: 1 }]), 2);
+    assert.deepEqual([...classes], [0, OUTSIDE, 0, OUTSIDE]);
   });
 });
 

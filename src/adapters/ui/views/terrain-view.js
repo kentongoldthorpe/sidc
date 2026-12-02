@@ -5,7 +5,7 @@
 // elevation is held while the app is open; the layer is what is kept.
 import { el, describeError } from './dom.js';
 import { readGeoTiff, GeoTiffError } from '../../files/geotiff.js';
-import { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } from '../../../domain/terrain.js';
+import { mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } from '../../../domain/terrain.js';
 import { readTopoZip, ShapefileError, sheetFile, sheetUrl } from '../../files/shapefile.js';
 import { draftFeatures } from '../../../domain/map-features.js';
 
@@ -36,6 +36,10 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
   const box = { north: num('north', '', 'North (latitude)'), west: num('west', '', 'West (longitude)'), south: num('south', '', 'South (latitude)'), east: num('east', '', 'East (longitude)') };
   const opts = { restricted: num('restricted', SLOPE_CLASSES.restricted, 'Restricted from (slope %)', 1), severe: num('severe', SLOPE_CLASSES.severe, 'Severely restricted from (slope %)', 1), block: num('block', 150, 'Block size (m)', 10), minKm2: num('min', 0.5, 'Smallest area (km²)', 0.1) };
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
+  // Only the ground inside the area of operations' outline (not the rectangle round it): on when the AO is used for the area.
+  const within = el('input', { attrs: { type: 'checkbox', name: 'terrain-within' } });
+  const withinLabel = el('label', { class: 'check' }, within, el('span', { text: 'Only inside the area of operations' }));
+  const outline = () => (within.checked && aoStore.get()?.points?.length >= 3 ? aoStore.get().points : null);
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
   const fromAo = el('button', { class: 'link', attrs: { type: 'button' }, text: 'Use the area of operations', on: { click: () => { useAo(); analyse(); } } });
   const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft slope areas', on: { click: writeSlope } });
@@ -48,12 +52,14 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     el('div', { class: 'position' }, field('South', box.south), field('East', box.east)),
     el('div', { class: 'position' }, field('Restricted from (%)', opts.restricted), field('Severely from (%)', opts.severe)),
     el('div', { class: 'position' }, field('Block (m)', opts.block), field('Smallest area (km²)', opts.minKm2)),
+    withinLabel,
     el('label', { class: 'check' }, show, el('span', { text: 'Show the slope classes on the map' })),
     stats,
     el('div', { class: 'actions' }, draftButton),
     status));
   for (const i of [...Object.values(box), ...Object.values(opts)]) i.addEventListener('change', () => analyse());
   show.addEventListener('change', () => drawOverlay());
+  within.addEventListener('change', () => { analyse(); renderFeatures(); });
 
   const value = (i) => (i.value.trim() === '' ? NaN : Number(i.value));
   function useAo() {
@@ -62,6 +68,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     const lats = ao.points.map((p) => p.lat); const lngs = ao.points.map((p) => p.lng);
     box.north.value = Math.max(...lats).toFixed(4); box.south.value = Math.min(...lats).toFixed(4);
     box.west.value = Math.min(...lngs).toFixed(4); box.east.value = Math.max(...lngs).toFixed(4);
+    within.checked = true;
     return true;
   }
 
@@ -96,7 +103,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     const o = { restricted: value(opts.restricted), severe: value(opts.severe), block: value(opts.block), minKm2: value(opts.minKm2) };
     if (!(o.restricted > 0 && o.severe > o.restricted && o.block >= 30 && o.minKm2 >= 0)) { alert.textContent = 'Slopes must be above 0 with severely restricted the steeper; the block at least 30 m.'; return; }
     alert.textContent = '';
-    draft = mcooAreas(grid, o);
+    draft = mcooAreas(grid, { ...o, within: outline() });
     render();
     const bounds = L.latLngBounds([grid.north - grid.rows * grid.dy, grid.west], [grid.north, grid.west + grid.cols * grid.dx]);
     if (!map.getBounds().intersects(bounds) || map.getBounds().contains(bounds.pad(2))) map.fitBounds(bounds, { animate: false }); // bring the area into view
@@ -109,7 +116,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     if (!draft) { stats.textContent = ''; drawOverlay(); return; }
     const pct = (x) => `${Math.round(x * 100)} %`;
     const n = (level) => draft.areas.filter((a) => a.level === level).length;
-    stats.textContent = `${draft.stats.km2.toLocaleString('en-US')} km² at ${Math.round(grid.dy * 111320)} m posts: ${pct(draft.stats.share[0])} unrestricted, ${pct(draft.stats.share[1])} restricted, ${pct(draft.stats.share[2])} severely restricted. Draft: ${n(1)} restricted and ${n(2)} severely restricted areas (blocks of ${draft.stats.block} m)${draft.stats.dropped ? `; ${draft.stats.dropped} of the smallest left out` : ''}.`;
+    stats.textContent = `${draft.stats.km2.toLocaleString('en-US')} km²${outline() ? ' inside the area of operations' : ''} at ${Math.round(grid.dy * 111320)} m posts: ${pct(draft.stats.share[0])} unrestricted, ${pct(draft.stats.share[1])} restricted, ${pct(draft.stats.share[2])} severely restricted. Draft: ${n(1)} restricted and ${n(2)} severely restricted areas (blocks of ${draft.stats.block} m)${draft.stats.dropped ? `; ${draft.stats.dropped} of the smallest left out` : ''}.`;
     drawOverlay();
   }
 
@@ -157,14 +164,14 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
   function drawOverlay() {
     if (overlay) { overlay.remove(); overlay = null; }
     if (!grid || !draft || !show.checked) { showLegend(); return; }
-    const classes = classify(slopePercent(grid), { restricted: value(opts.restricted), severe: value(opts.severe) });
+    const classes = draft.classes; // as drafted: outside the outline is not drawn
     const step = Math.max(1, Math.ceil(Math.max(grid.cols, grid.rows) / 2000)); // at most 2000 pixels a side
     const w = Math.floor(grid.cols / step); const h = Math.floor(grid.rows / step);
     const canvas = root.ownerDocument.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d');
     const image = ctx.createImageData(w, h);
-    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170]];
+    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170], [0, 0, 0, 0]];
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
       const c = rgba[classes[y * step * grid.cols + x * step]];
       const p = (y * w + x) * 4;
@@ -230,7 +237,8 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     const all = { roads: [], flowlines: [], waterbodies: [], waterAreas: [] };
     for (const t of sheets.values()) for (const k of Object.keys(all)) all[k].push(...t[k]);
     const bbox = featureBox();
-    return bbox ? draftFeatures(all, { bbox, classes: chosen() }) : null;
+    const localKm = value(localFrom);
+    return bbox ? draftFeatures(all, { bbox, classes: chosen(), within: outline(), ...(localKm >= 0 ? { localKm } : {}) }) : null;
   }
   function renderFeatures() {
     featureButton.disabled = sheets.size === 0;
@@ -281,6 +289,8 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
   const featureChecks = Object.fromEntries(FEATURE_CLASSES.map((c) => [c.id, el('input', { attrs: { type: 'checkbox', name: `terrain-class-${c.id}`, ...(c.on ? { checked: true } : {}) } })]));
   for (const i of Object.values(featureChecks)) i.addEventListener('change', () => renderFeatures());
   for (const i of Object.values(box)) i.addEventListener('change', () => renderFeatures());
+  const localFrom = num('local-km', 2, 'Local roads from (km)', 0.5);
+  localFrom.addEventListener('change', () => renderFeatures());
   const featureStats = el('p', { class: 'hint', dataset: { featureStats: '' } });
   const missingText = el('p', { class: 'hint is-warning' });
   const missingCommands = el('textarea', { attrs: { name: 'terrain-missing', readonly: true, rows: 2, spellcheck: 'false', 'aria-label': 'Download commands for the sheets not read yet' } });
@@ -291,6 +301,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     el('p', { class: 'hint', text: 'From the USGS topo map data: one zip per 7.5-minute map sheet (US Topo Map Vector, Shapefile; about 1 MB each). Load one and the section lists the others your area needs.' }),
     el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { loadSheets: '' }, text: 'Load map sheets…', on: { click: () => sheetInput.click() } }), sheetInput),
     el('div', { class: 'stack feature-classes' }, ...FEATURE_CLASSES.map((c) => el('label', { class: 'check' }, featureChecks[c.id], el('span', { class: c.shape === 'line' ? 'terrain-swatch is-line' : 'terrain-swatch', attrs: { style: `background:${c.color}` } }), el('span', { text: c.text })))),
+    el('label', { class: 'inline-field' }, el('span', { text: 'Local roads only from (km long)' }), localFrom),
     featureStats, missing,
     el('div', { class: 'actions' }, featureButton)), status);
 

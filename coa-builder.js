@@ -10175,6 +10175,8 @@ Object.defineProperties(__exports, {
   "CLASS_NAMES": { get: () => CLASS_NAMES, enumerable: true },
   "slopePercent": { get: () => slopePercent, enumerable: true },
   "classify": { get: () => classify, enumerable: true },
+  "OUTSIDE": { get: () => OUTSIDE, enumerable: true },
+  "maskOutside": { get: () => maskOutside, enumerable: true },
   "coarsen": { get: () => coarsen, enumerable: true },
   "DRAFT_CLASSES": { get: () => DRAFT_CLASSES, enumerable: true },
   "TERRAIN_COLORS": { get: () => TERRAIN_COLORS, enumerable: true },
@@ -10227,6 +10229,32 @@ function classify(slope, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE
   const out = new Uint8Array(slope.length);
   for (let i = 0; i < slope.length; i += 1) out[i] = slope[i] >= severe ? 2 : slope[i] >= restricted ? 1 : 0;
   return out;
+}
+
+/** The class of a post outside the outline asked for: not ground of the area. */
+const OUTSIDE = 3;
+/**
+ * Marks the posts outside an outline [{ lat, lng }] (such as the area of operations) as OUTSIDE, row
+ * by row between the outline's crossings. @returns {number} the posts inside
+ */
+function maskOutside(classes, grid, polygon) {
+  let inside = 0;
+  for (let r = 0; r < grid.rows; r += 1) {
+    const lat = grid.north - (r + 0.5) * grid.dy;
+    const xs = [];
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+      const a = polygon[i]; const b = polygon[j];
+      if ((a.lat > lat) !== (b.lat > lat)) xs.push(a.lng + ((b.lng - a.lng) * (lat - a.lat)) / (b.lat - a.lat));
+    }
+    xs.sort((p, q) => p - q);
+    let k = 0; let isIn = false;
+    for (let c = 0; c < grid.cols; c += 1) {
+      const lng = grid.west + (c + 0.5) * grid.dx;
+      while (k < xs.length && xs[k] <= lng) { isIn = !isIn; k += 1; }
+      if (isIn) inside += 1; else classes[r * grid.cols + c] = OUTSIDE;
+    }
+  }
+  return inside;
 }
 
 /**
@@ -10370,14 +10398,16 @@ function simplifyRing(ring, tolerance) {
 /**
  * The restricted and severely restricted ground of a grid, as areas.
  * @param {object} grid an ElevationGrid
- * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number }} options
- * @returns {{ areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
+ * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number,
+ *           within?: { lat, lng }[] (an outline, such as the area of operations: only the ground inside it is classed and drafted) }} options
+ * @returns {{ classes: Uint8Array (per post: 0, 1, 2, or OUTSIDE), areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
  *   A restricted area is the ground that is restricted or worse (the severely restricted areas lie
  *   inside it, drawn over it). stats.share: of the posts, unrestricted / restricted / severely restricted.
  */
-function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150 } = {}) {
+function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150, within = null } = {}) {
   const classes = classify(slopePercent(grid), { restricted, severe });
-  const counts = [0, 0, 0];
+  const inside = within?.length >= 3 ? maskOutside(classes, grid, within) : classes.length;
+  const counts = [0, 0, 0, 0];
   for (const v of classes) counts[v] += 1;
   const midLat = grid.north - (grid.rows * grid.dy) / 2;
   const postX = grid.dx * M_PER_DEG * Math.cos((midLat * Math.PI) / 180); const postY = grid.dy * M_PER_DEG;
@@ -10397,8 +10427,8 @@ function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE
         points: simple.map(([c, r]) => ({ lat: Math.round((grid.north - r * factor * grid.dy) * 1e6) / 1e6, lng: Math.round((grid.west + c * factor * grid.dx) * 1e6) / 1e6 })) });
     }
   }
-  const total = classes.length;
-  return { areas, stats: { km2: Math.round((grid.cols * postX * grid.rows * postY) / 1e6), share: counts.map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
+  const total = Math.max(1, inside);
+  return { classes, areas, stats: { km2: Math.round((inside * postX * postY) / 1e6), share: counts.slice(0, 3).map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
 }
 });
 
@@ -15625,6 +15655,8 @@ Object.defineProperties(__exports, {
   "clipLine": { get: () => clipLine, enumerable: true },
   "clipRing": { get: () => clipRing, enumerable: true },
   "chainLines": { get: () => chainLines, enumerable: true },
+  "insidePolygon": { get: () => insidePolygon, enumerable: true },
+  "clipLineTo": { get: () => clipLineTo, enumerable: true },
   "simplifyLine": { get: () => simplifyLine, enumerable: true },
   "simplifyOutline": { get: () => simplifyOutline, enumerable: true },
   "draftFeatures": { get: () => draftFeatures, enumerable: true },
@@ -15692,38 +15724,69 @@ function clipRing(ring, bbox) {
 }
 
 /**
- * Lines joined end to end where exactly two of them meet (a road cut at a map sheet's edge, a stream
- * in segments), so a road is one line and not hundreds. At a junction of three or more they stay apart.
+ * Lines joined end to end, so a road is one line and not hundreds: where exactly two meet (a road cut
+ * at a map sheet's edge, a stream in segments) and, with `through`, at a junction too, along the pair
+ * that runs straightest through it (within `bend` degrees of straight on): the road goes on, the side
+ * street stops. Without `through`, lines meeting three or more at a point stay apart.
  */
-function chainLines(lines) {
-  const ends = new Map();
-  lines.forEach((l, i) => { for (const k of [key(l[0]), key(l.at(-1))]) ends.set(k, [...(ends.get(k) ?? []), i]); });
+function chainLines(lines, { through = false, bend = 30 } = {}) {
+  // Each line has two ends: 2i its start, 2i + 1 its end. partner[e]: the end it carries on into.
+  const at = new Map();
+  lines.forEach((l, i) => { for (const e of [0, 1]) { const k = key(e ? l.at(-1) : l[0]); at.set(k, [...(at.get(k) ?? []), i * 2 + e]); } });
+  const partner = new Int32Array(lines.length * 2).fill(-1);
+  const away = (e) => { const l = lines[e >> 1]; const [a, b] = e & 1 ? [l.at(-1), l.at(-2)] : [l[0], l[1]]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+  const limit = -Math.cos((bend * Math.PI) / 180);
+  for (const ends of at.values()) {
+    if (ends.length === 2) { if (ends[0] >> 1 !== ends[1] >> 1) { partner[ends[0]] = ends[1]; partner[ends[1]] = ends[0]; } continue; }
+    if (!through || ends.length < 3 || ends.length > 8) continue;
+    const dirs = ends.map(away);
+    const pairs = [];
+    for (let i = 0; i < ends.length; i += 1) for (let j = i + 1; j < ends.length; j += 1) pairs.push([dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1], i, j]); // -1: straight on
+    pairs.sort((x, y) => x[0] - y[0]);
+    const taken = new Set();
+    for (const [dot, i, j] of pairs) {
+      if (dot > limit) break;
+      if (taken.has(i) || taken.has(j) || ends[i] >> 1 === ends[j] >> 1) continue;
+      taken.add(i); taken.add(j);
+      partner[ends[i]] = ends[j]; partner[ends[j]] = ends[i];
+    }
+  }
   const used = new Uint8Array(lines.length);
-  const next = (i, at) => { const hits = ends.get(at); if (!hits || hits.length !== 2) return -1; const j = hits[0] === i ? hits[1] : hits[0]; return j === i || used[j] ? -1 : j; };
   const out = [];
   for (let start = 0; start < lines.length; start += 1) {
     if (used[start]) continue;
     used[start] = 1;
     let chain = [...lines[start]];
-    for (let i = start; ;) { // onwards from the end
-      const j = next(i, key(chain.at(-1)));
-      if (j < 0) break;
-      used[j] = 1;
-      const l = lines[j];
-      chain = chain.concat(key(l[0]) === key(chain.at(-1)) ? l.slice(1) : [...l].reverse().slice(1));
-      i = j;
+    for (let p = partner[start * 2 + 1]; p >= 0 && !used[p >> 1];) { // onwards from its end
+      const j = p >> 1; used[j] = 1;
+      chain = chain.concat((p & 1 ? [...lines[j]].reverse() : lines[j]).slice(1));
+      p = partner[j * 2 + (p & 1 ? 0 : 1)];
     }
-    for (let i = start; ;) { // and back from the start
-      const j = next(i, key(chain[0]));
-      if (j < 0) break;
-      used[j] = 1;
-      const l = lines[j];
-      chain = (key(l.at(-1)) === key(chain[0]) ? l.slice(0, -1) : [...l].reverse().slice(0, -1)).concat(chain);
-      i = j;
+    for (let p = partner[start * 2]; p >= 0 && !used[p >> 1];) { // and back from its start
+      const j = p >> 1; used[j] = 1;
+      chain = (p & 1 ? lines[j] : [...lines[j]].reverse()).slice(0, -1).concat(chain);
+      p = partner[j * 2 + (p & 1 ? 0 : 1)];
     }
     out.push(chain);
   }
   return out;
+}
+
+/** Whether a point [lng, lat] is inside an outline [{ lat, lng }] (crossings to the east: even is outside). */
+function insidePolygon(p, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i]; const b = polygon[j];
+    if ((a.lat > p[1]) !== (b.lat > p[1]) && p[0] < a.lng + ((b.lng - a.lng) * (p[1] - a.lat)) / (b.lat - a.lat)) inside = !inside;
+  }
+  return inside;
+}
+/** The runs of a line inside an outline (each run from its first point inside to its last). */
+function clipLineTo(points, polygon) {
+  const runs = []; let run = [];
+  for (const p of points) { if (insidePolygon(p, polygon)) run.push(p); else { if (run.length > 1) runs.push(run); run = []; } }
+  if (run.length > 1) runs.push(run);
+  return runs;
 }
 
 /** Fewer points (Douglas–Peucker), keeping the line within `tolerance` degrees of where it was. */
@@ -15758,20 +15821,23 @@ const geo = (p) => ({ lat: Math.round(p[1] * 1e6) / 1e6, lng: Math.round(p[0] * 
  * @param {{ roads?: object[], flowlines?: object[], waterbodies?: object[], waterAreas?: object[] }} data several sheets' together
  * @param {{ bbox: { west, south, east, north }, classes?: string[] (ids to draft; default: those on), tolerance?: number (metres, default 25),
  *           minKm?: number (lines shorter are left out, default 0.5; washes 3: there are thousands), minKm2?: number (default 0.05),
- *           maxPoints?: number (default 400), maxItems?: number (default 600: the longest lines and largest areas are kept) }} options
+ *           maxPoints?: number (default 400), maxItems?: number (default 600: the longest lines and largest areas are kept),
+ *           localKm?: number (local roads shorter are left out, default 2: the streets of a town go, the road across the desert stays),
+ *           within?: { lat, lng }[] (an outline, such as the area of operations: lines are cut to it, areas kept when part of them is inside) }} options
  * @returns {{ items: { id: string, kind: string, color: string, points: { lat, lng }[] }[], counts: Record<string, { found: number, drafted: number }>, dropped: number }}
  *   counts.found: features of that class in the area (so a class that is off still says what it would add).
  */
-function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) => c.on).map((c) => c.id), tolerance = 25, minKm = 0.5, washKm = 3, minKm2 = 0.05, maxPoints = 400, maxItems = 600 } = {}) {
+function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) => c.on).map((c) => c.id), tolerance = 25, minKm = 0.5, washKm = 3, localKm = 2, minKm2 = 0.05, maxPoints = 400, maxItems = 600, within = null } = {}) {
+  const cut = (points) => (within ? clipLine(points, bbox).flatMap((run) => clipLineTo(run, within)) : clipLine(points, bbox));
   const tol = tolerance / 111_320;
   const byClass = new Map(DRAFT_CLASSES.map((c) => [c.id, { c, lines: [], rings: [] }]));
-  for (const r of data.roads ?? []) { const id = roadClass(r.frc); if (id) byClass.get(id).lines.push(...clipLine(r.points, bbox)); }
-  for (const f of data.flowlines ?? []) { const id = flowClass(f.ftype, f.fcode); if (id) byClass.get(id).lines.push(...clipLine(f.points, bbox)); }
+  for (const r of data.roads ?? []) { const id = roadClass(r.frc); if (id) byClass.get(id).lines.push(...cut(r.points)); }
+  for (const f of data.flowlines ?? []) { const id = flowClass(f.ftype, f.fcode); if (id) byClass.get(id).lines.push(...cut(f.points)); }
   for (const w of [...(data.waterbodies ?? []), ...(data.waterAreas ?? [])]) {
     const id = waterClass(w.ftype, w.fcode);
     const outer = w.rings.reduce((best, r) => (!best || r.length > best.length ? r : best), null); // its outline; islands are not kept
-    const cut = id && outer ? clipRing(outer, bbox) : [];
-    if (cut.length >= 3) byClass.get(id).rings.push(cut);
+    const ring = id && outer ? clipRing(outer, bbox) : [];
+    if (ring.length >= 3 && (!within || ring.some((p) => insidePolygon(p, within)))) byClass.get(id).rings.push(ring);
   }
   const items = []; const counts = {};
   for (const [id, { c, lines, rings }] of byClass) {
@@ -15782,9 +15848,10 @@ function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) => c.on)
       // The same line arrives once per sheet at a sheet's edge, and each segment separately: one of each, joined.
       const seen = new Set();
       const unique = lines.filter((l) => { const k = [key(l[0]), key(l.at(-1)), l.length].sort().join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
-      for (const chain of chainLines(unique)) {
+      const isRoad = c.kind === 'route'; // a road runs on through its junctions; a stream does not
+      for (const chain of chainLines(unique, { through: isRoad })) {
         const km = lengthKm(chain);
-        if (km < (id === 'wash' ? Math.max(minKm, washKm) : minKm)) continue;
+        if (km < (id === 'wash' ? Math.max(minKm, washKm) : id === 'roadLocal' ? Math.max(minKm, localKm) : minKm)) continue;
         let t = tol; let simple = simplifyLine(chain, t);
         while (simple.length > maxPoints) { t *= 1.5; simple = simplifyLine(chain, t); }
         items.push({ id, kind: c.kind, color: c.color, points: simple.map(geo), size: km });
@@ -15839,7 +15906,7 @@ Object.defineProperties(__exports, {
 // elevation is held while the app is open; the layer is what is kept.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { readGeoTiff, GeoTiffError } = __require("src/adapters/files/geotiff.js");
-const { slopePercent, classify, mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } = __require("src/domain/terrain.js");
+const { mcooAreas, SLOPE_CLASSES, TERRAIN_COLORS, DRAFT_CLASSES, draftedClass, terrainLegend } = __require("src/domain/terrain.js");
 const { readTopoZip, ShapefileError, sheetFile, sheetUrl } = __require("src/adapters/files/shapefile.js");
 const { draftFeatures } = __require("src/domain/map-features.js");
 
@@ -15870,6 +15937,10 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   const box = { north: num('north', '', 'North (latitude)'), west: num('west', '', 'West (longitude)'), south: num('south', '', 'South (latitude)'), east: num('east', '', 'East (longitude)') };
   const opts = { restricted: num('restricted', SLOPE_CLASSES.restricted, 'Restricted from (slope %)', 1), severe: num('severe', SLOPE_CLASSES.severe, 'Severely restricted from (slope %)', 1), block: num('block', 150, 'Block size (m)', 10), minKm2: num('min', 0.5, 'Smallest area (km²)', 0.1) };
   const show = el('input', { attrs: { type: 'checkbox', name: 'terrain-show', checked: true } });
+  // Only the ground inside the area of operations' outline (not the rectangle round it): on when the AO is used for the area.
+  const within = el('input', { attrs: { type: 'checkbox', name: 'terrain-within' } });
+  const withinLabel = el('label', { class: 'check' }, within, el('span', { text: 'Only inside the area of operations' }));
+  const outline = () => (within.checked && aoStore.get()?.points?.length >= 3 ? aoStore.get().points : null);
   const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
   const fromAo = el('button', { class: 'link', attrs: { type: 'button' }, text: 'Use the area of operations', on: { click: () => { useAo(); analyse(); } } });
   const draftButton = el('button', { class: 'primary', attrs: { type: 'button', disabled: true }, dataset: { draftMcoo: '' }, text: 'Draft slope areas', on: { click: writeSlope } });
@@ -15882,12 +15953,14 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     el('div', { class: 'position' }, field('South', box.south), field('East', box.east)),
     el('div', { class: 'position' }, field('Restricted from (%)', opts.restricted), field('Severely from (%)', opts.severe)),
     el('div', { class: 'position' }, field('Block (m)', opts.block), field('Smallest area (km²)', opts.minKm2)),
+    withinLabel,
     el('label', { class: 'check' }, show, el('span', { text: 'Show the slope classes on the map' })),
     stats,
     el('div', { class: 'actions' }, draftButton),
     status));
   for (const i of [...Object.values(box), ...Object.values(opts)]) i.addEventListener('change', () => analyse());
   show.addEventListener('change', () => drawOverlay());
+  within.addEventListener('change', () => { analyse(); renderFeatures(); });
 
   const value = (i) => (i.value.trim() === '' ? NaN : Number(i.value));
   function useAo() {
@@ -15896,6 +15969,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     const lats = ao.points.map((p) => p.lat); const lngs = ao.points.map((p) => p.lng);
     box.north.value = Math.max(...lats).toFixed(4); box.south.value = Math.min(...lats).toFixed(4);
     box.west.value = Math.min(...lngs).toFixed(4); box.east.value = Math.max(...lngs).toFixed(4);
+    within.checked = true;
     return true;
   }
 
@@ -15930,7 +16004,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     const o = { restricted: value(opts.restricted), severe: value(opts.severe), block: value(opts.block), minKm2: value(opts.minKm2) };
     if (!(o.restricted > 0 && o.severe > o.restricted && o.block >= 30 && o.minKm2 >= 0)) { alert.textContent = 'Slopes must be above 0 with severely restricted the steeper; the block at least 30 m.'; return; }
     alert.textContent = '';
-    draft = mcooAreas(grid, o);
+    draft = mcooAreas(grid, { ...o, within: outline() });
     render();
     const bounds = L.latLngBounds([grid.north - grid.rows * grid.dy, grid.west], [grid.north, grid.west + grid.cols * grid.dx]);
     if (!map.getBounds().intersects(bounds) || map.getBounds().contains(bounds.pad(2))) map.fitBounds(bounds, { animate: false }); // bring the area into view
@@ -15943,7 +16017,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     if (!draft) { stats.textContent = ''; drawOverlay(); return; }
     const pct = (x) => `${Math.round(x * 100)} %`;
     const n = (level) => draft.areas.filter((a) => a.level === level).length;
-    stats.textContent = `${draft.stats.km2.toLocaleString('en-US')} km² at ${Math.round(grid.dy * 111320)} m posts: ${pct(draft.stats.share[0])} unrestricted, ${pct(draft.stats.share[1])} restricted, ${pct(draft.stats.share[2])} severely restricted. Draft: ${n(1)} restricted and ${n(2)} severely restricted areas (blocks of ${draft.stats.block} m)${draft.stats.dropped ? `; ${draft.stats.dropped} of the smallest left out` : ''}.`;
+    stats.textContent = `${draft.stats.km2.toLocaleString('en-US')} km²${outline() ? ' inside the area of operations' : ''} at ${Math.round(grid.dy * 111320)} m posts: ${pct(draft.stats.share[0])} unrestricted, ${pct(draft.stats.share[1])} restricted, ${pct(draft.stats.share[2])} severely restricted. Draft: ${n(1)} restricted and ${n(2)} severely restricted areas (blocks of ${draft.stats.block} m)${draft.stats.dropped ? `; ${draft.stats.dropped} of the smallest left out` : ''}.`;
     drawOverlay();
   }
 
@@ -15991,14 +16065,14 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   function drawOverlay() {
     if (overlay) { overlay.remove(); overlay = null; }
     if (!grid || !draft || !show.checked) { showLegend(); return; }
-    const classes = classify(slopePercent(grid), { restricted: value(opts.restricted), severe: value(opts.severe) });
+    const classes = draft.classes; // as drafted: outside the outline is not drawn
     const step = Math.max(1, Math.ceil(Math.max(grid.cols, grid.rows) / 2000)); // at most 2000 pixels a side
     const w = Math.floor(grid.cols / step); const h = Math.floor(grid.rows / step);
     const canvas = root.ownerDocument.createElement('canvas');
     canvas.width = w; canvas.height = h;
     const ctx = canvas.getContext('2d');
     const image = ctx.createImageData(w, h);
-    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170]];
+    const rgba = [[0, 0, 0, 0], [46, 125, 50, 120], [138, 75, 8, 170], [0, 0, 0, 0]];
     for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
       const c = rgba[classes[y * step * grid.cols + x * step]];
       const p = (y * w + x) * 4;
@@ -16064,7 +16138,8 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     const all = { roads: [], flowlines: [], waterbodies: [], waterAreas: [] };
     for (const t of sheets.values()) for (const k of Object.keys(all)) all[k].push(...t[k]);
     const bbox = featureBox();
-    return bbox ? draftFeatures(all, { bbox, classes: chosen() }) : null;
+    const localKm = value(localFrom);
+    return bbox ? draftFeatures(all, { bbox, classes: chosen(), within: outline(), ...(localKm >= 0 ? { localKm } : {}) }) : null;
   }
   function renderFeatures() {
     featureButton.disabled = sheets.size === 0;
@@ -16115,6 +16190,8 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
   const featureChecks = Object.fromEntries(FEATURE_CLASSES.map((c) => [c.id, el('input', { attrs: { type: 'checkbox', name: `terrain-class-${c.id}`, ...(c.on ? { checked: true } : {}) } })]));
   for (const i of Object.values(featureChecks)) i.addEventListener('change', () => renderFeatures());
   for (const i of Object.values(box)) i.addEventListener('change', () => renderFeatures());
+  const localFrom = num('local-km', 2, 'Local roads from (km)', 0.5);
+  localFrom.addEventListener('change', () => renderFeatures());
   const featureStats = el('p', { class: 'hint', dataset: { featureStats: '' } });
   const missingText = el('p', { class: 'hint is-warning' });
   const missingCommands = el('textarea', { attrs: { name: 'terrain-missing', readonly: true, rows: 2, spellcheck: 'false', 'aria-label': 'Download commands for the sheets not read yet' } });
@@ -16125,6 +16202,7 @@ function mountTerrainView({ client, root, L, map, aoStore, layers = null, summar
     el('p', { class: 'hint', text: 'From the USGS topo map data: one zip per 7.5-minute map sheet (US Topo Map Vector, Shapefile; about 1 MB each). Load one and the section lists the others your area needs.' }),
     el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { loadSheets: '' }, text: 'Load map sheets…', on: { click: () => sheetInput.click() } }), sheetInput),
     el('div', { class: 'stack feature-classes' }, ...FEATURE_CLASSES.map((c) => el('label', { class: 'check' }, featureChecks[c.id], el('span', { class: c.shape === 'line' ? 'terrain-swatch is-line' : 'terrain-swatch', attrs: { style: `background:${c.color}` } }), el('span', { text: c.text })))),
+    el('label', { class: 'inline-field' }, el('span', { text: 'Local roads only from (km long)' }), localFrom),
     featureStats, missing,
     el('div', { class: 'actions' }, featureButton)), status);
 

@@ -42,6 +42,32 @@ export function classify(slope, { restricted = SLOPE_CLASSES.restricted, severe 
   return out;
 }
 
+/** The class of a post outside the outline asked for: not ground of the area. */
+export const OUTSIDE = 3;
+/**
+ * Marks the posts outside an outline [{ lat, lng }] (such as the area of operations) as OUTSIDE, row
+ * by row between the outline's crossings. @returns {number} the posts inside
+ */
+export function maskOutside(classes, grid, polygon) {
+  let inside = 0;
+  for (let r = 0; r < grid.rows; r += 1) {
+    const lat = grid.north - (r + 0.5) * grid.dy;
+    const xs = [];
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+      const a = polygon[i]; const b = polygon[j];
+      if ((a.lat > lat) !== (b.lat > lat)) xs.push(a.lng + ((b.lng - a.lng) * (lat - a.lat)) / (b.lat - a.lat));
+    }
+    xs.sort((p, q) => p - q);
+    let k = 0; let isIn = false;
+    for (let c = 0; c < grid.cols; c += 1) {
+      const lng = grid.west + (c + 0.5) * grid.dx;
+      while (k < xs.length && xs[k] <= lng) { isIn = !isIn; k += 1; }
+      if (isIn) inside += 1; else classes[r * grid.cols + c] = OUTSIDE;
+    }
+  }
+  return inside;
+}
+
 /**
  * Blocks of factor × factor posts: a block is severely restricted when at least `share` of its posts
  * are; restricted when at least `share` are restricted or worse. So scattered steep posts do not make
@@ -183,14 +209,16 @@ export function simplifyRing(ring, tolerance) {
 /**
  * The restricted and severely restricted ground of a grid, as areas.
  * @param {object} grid an ElevationGrid
- * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number }} options
- * @returns {{ areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
+ * @param {{ restricted?: number, severe?: number, block?: number (metres, default 150), minKm2?: number (default 0.5), maxPoints?: number, maxAreas?: number,
+ *           within?: { lat, lng }[] (an outline, such as the area of operations: only the ground inside it is classed and drafted) }} options
+ * @returns {{ classes: Uint8Array (per post: 0, 1, 2, or OUTSIDE), areas: { level: 1|2, points: { lat: number, lng: number }[], km2: number }[], stats: { km2: number, share: number[], block: number, posts: number, dropped: number } }}
  *   A restricted area is the ground that is restricted or worse (the severely restricted areas lie
  *   inside it, drawn over it). stats.share: of the posts, unrestricted / restricted / severely restricted.
  */
-export function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150 } = {}) {
+export function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe = SLOPE_CLASSES.severe, block = 150, minKm2 = 0.5, maxPoints = 400, maxAreas = 150, within = null } = {}) {
   const classes = classify(slopePercent(grid), { restricted, severe });
-  const counts = [0, 0, 0];
+  const inside = within?.length >= 3 ? maskOutside(classes, grid, within) : classes.length;
+  const counts = [0, 0, 0, 0];
   for (const v of classes) counts[v] += 1;
   const midLat = grid.north - (grid.rows * grid.dy) / 2;
   const postX = grid.dx * M_PER_DEG * Math.cos((midLat * Math.PI) / 180); const postY = grid.dy * M_PER_DEG;
@@ -210,6 +238,6 @@ export function mcooAreas(grid, { restricted = SLOPE_CLASSES.restricted, severe 
         points: simple.map(([c, r]) => ({ lat: Math.round((grid.north - r * factor * grid.dy) * 1e6) / 1e6, lng: Math.round((grid.west + c * factor * grid.dx) * 1e6) / 1e6 })) });
     }
   }
-  const total = classes.length;
-  return { areas, stats: { km2: Math.round((grid.cols * postX * grid.rows * postY) / 1e6), share: counts.map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
+  const total = Math.max(1, inside);
+  return { classes, areas, stats: { km2: Math.round((inside * postX * postY) / 1e6), share: counts.slice(0, 3).map((n) => n / total), block: Math.round(Math.max(postX, postY) * factor), posts: total, dropped } };
 }

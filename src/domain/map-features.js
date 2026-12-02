@@ -61,38 +61,69 @@ export function clipRing(ring, bbox) {
 }
 
 /**
- * Lines joined end to end where exactly two of them meet (a road cut at a map sheet's edge, a stream
- * in segments), so a road is one line and not hundreds. At a junction of three or more they stay apart.
+ * Lines joined end to end, so a road is one line and not hundreds: where exactly two meet (a road cut
+ * at a map sheet's edge, a stream in segments) and, with `through`, at a junction too, along the pair
+ * that runs straightest through it (within `bend` degrees of straight on): the road goes on, the side
+ * street stops. Without `through`, lines meeting three or more at a point stay apart.
  */
-export function chainLines(lines) {
-  const ends = new Map();
-  lines.forEach((l, i) => { for (const k of [key(l[0]), key(l.at(-1))]) ends.set(k, [...(ends.get(k) ?? []), i]); });
+export function chainLines(lines, { through = false, bend = 30 } = {}) {
+  // Each line has two ends: 2i its start, 2i + 1 its end. partner[e]: the end it carries on into.
+  const at = new Map();
+  lines.forEach((l, i) => { for (const e of [0, 1]) { const k = key(e ? l.at(-1) : l[0]); at.set(k, [...(at.get(k) ?? []), i * 2 + e]); } });
+  const partner = new Int32Array(lines.length * 2).fill(-1);
+  const away = (e) => { const l = lines[e >> 1]; const [a, b] = e & 1 ? [l.at(-1), l.at(-2)] : [l[0], l[1]]; const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; };
+  const limit = -Math.cos((bend * Math.PI) / 180);
+  for (const ends of at.values()) {
+    if (ends.length === 2) { if (ends[0] >> 1 !== ends[1] >> 1) { partner[ends[0]] = ends[1]; partner[ends[1]] = ends[0]; } continue; }
+    if (!through || ends.length < 3 || ends.length > 8) continue;
+    const dirs = ends.map(away);
+    const pairs = [];
+    for (let i = 0; i < ends.length; i += 1) for (let j = i + 1; j < ends.length; j += 1) pairs.push([dirs[i][0] * dirs[j][0] + dirs[i][1] * dirs[j][1], i, j]); // -1: straight on
+    pairs.sort((x, y) => x[0] - y[0]);
+    const taken = new Set();
+    for (const [dot, i, j] of pairs) {
+      if (dot > limit) break;
+      if (taken.has(i) || taken.has(j) || ends[i] >> 1 === ends[j] >> 1) continue;
+      taken.add(i); taken.add(j);
+      partner[ends[i]] = ends[j]; partner[ends[j]] = ends[i];
+    }
+  }
   const used = new Uint8Array(lines.length);
-  const next = (i, at) => { const hits = ends.get(at); if (!hits || hits.length !== 2) return -1; const j = hits[0] === i ? hits[1] : hits[0]; return j === i || used[j] ? -1 : j; };
   const out = [];
   for (let start = 0; start < lines.length; start += 1) {
     if (used[start]) continue;
     used[start] = 1;
     let chain = [...lines[start]];
-    for (let i = start; ;) { // onwards from the end
-      const j = next(i, key(chain.at(-1)));
-      if (j < 0) break;
-      used[j] = 1;
-      const l = lines[j];
-      chain = chain.concat(key(l[0]) === key(chain.at(-1)) ? l.slice(1) : [...l].reverse().slice(1));
-      i = j;
+    for (let p = partner[start * 2 + 1]; p >= 0 && !used[p >> 1];) { // onwards from its end
+      const j = p >> 1; used[j] = 1;
+      chain = chain.concat((p & 1 ? [...lines[j]].reverse() : lines[j]).slice(1));
+      p = partner[j * 2 + (p & 1 ? 0 : 1)];
     }
-    for (let i = start; ;) { // and back from the start
-      const j = next(i, key(chain[0]));
-      if (j < 0) break;
-      used[j] = 1;
-      const l = lines[j];
-      chain = (key(l.at(-1)) === key(chain[0]) ? l.slice(0, -1) : [...l].reverse().slice(0, -1)).concat(chain);
-      i = j;
+    for (let p = partner[start * 2]; p >= 0 && !used[p >> 1];) { // and back from its start
+      const j = p >> 1; used[j] = 1;
+      chain = (p & 1 ? lines[j] : [...lines[j]].reverse()).slice(0, -1).concat(chain);
+      p = partner[j * 2 + (p & 1 ? 0 : 1)];
     }
     out.push(chain);
   }
   return out;
+}
+
+/** Whether a point [lng, lat] is inside an outline [{ lat, lng }] (crossings to the east: even is outside). */
+export function insidePolygon(p, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i, i += 1) {
+    const a = polygon[i]; const b = polygon[j];
+    if ((a.lat > p[1]) !== (b.lat > p[1]) && p[0] < a.lng + ((b.lng - a.lng) * (p[1] - a.lat)) / (b.lat - a.lat)) inside = !inside;
+  }
+  return inside;
+}
+/** The runs of a line inside an outline (each run from its first point inside to its last). */
+export function clipLineTo(points, polygon) {
+  const runs = []; let run = [];
+  for (const p of points) { if (insidePolygon(p, polygon)) run.push(p); else { if (run.length > 1) runs.push(run); run = []; } }
+  if (run.length > 1) runs.push(run);
+  return runs;
 }
 
 /** Fewer points (Douglas–Peucker), keeping the line within `tolerance` degrees of where it was. */
@@ -127,20 +158,23 @@ const geo = (p) => ({ lat: Math.round(p[1] * 1e6) / 1e6, lng: Math.round(p[0] * 
  * @param {{ roads?: object[], flowlines?: object[], waterbodies?: object[], waterAreas?: object[] }} data several sheets' together
  * @param {{ bbox: { west, south, east, north }, classes?: string[] (ids to draft; default: those on), tolerance?: number (metres, default 25),
  *           minKm?: number (lines shorter are left out, default 0.5; washes 3: there are thousands), minKm2?: number (default 0.05),
- *           maxPoints?: number (default 400), maxItems?: number (default 600: the longest lines and largest areas are kept) }} options
+ *           maxPoints?: number (default 400), maxItems?: number (default 600: the longest lines and largest areas are kept),
+ *           localKm?: number (local roads shorter are left out, default 2: the streets of a town go, the road across the desert stays),
+ *           within?: { lat, lng }[] (an outline, such as the area of operations: lines are cut to it, areas kept when part of them is inside) }} options
  * @returns {{ items: { id: string, kind: string, color: string, points: { lat, lng }[] }[], counts: Record<string, { found: number, drafted: number }>, dropped: number }}
  *   counts.found: features of that class in the area (so a class that is off still says what it would add).
  */
-export function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) => c.on).map((c) => c.id), tolerance = 25, minKm = 0.5, washKm = 3, minKm2 = 0.05, maxPoints = 400, maxItems = 600 } = {}) {
+export function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) => c.on).map((c) => c.id), tolerance = 25, minKm = 0.5, washKm = 3, localKm = 2, minKm2 = 0.05, maxPoints = 400, maxItems = 600, within = null } = {}) {
+  const cut = (points) => (within ? clipLine(points, bbox).flatMap((run) => clipLineTo(run, within)) : clipLine(points, bbox));
   const tol = tolerance / 111_320;
   const byClass = new Map(DRAFT_CLASSES.map((c) => [c.id, { c, lines: [], rings: [] }]));
-  for (const r of data.roads ?? []) { const id = roadClass(r.frc); if (id) byClass.get(id).lines.push(...clipLine(r.points, bbox)); }
-  for (const f of data.flowlines ?? []) { const id = flowClass(f.ftype, f.fcode); if (id) byClass.get(id).lines.push(...clipLine(f.points, bbox)); }
+  for (const r of data.roads ?? []) { const id = roadClass(r.frc); if (id) byClass.get(id).lines.push(...cut(r.points)); }
+  for (const f of data.flowlines ?? []) { const id = flowClass(f.ftype, f.fcode); if (id) byClass.get(id).lines.push(...cut(f.points)); }
   for (const w of [...(data.waterbodies ?? []), ...(data.waterAreas ?? [])]) {
     const id = waterClass(w.ftype, w.fcode);
     const outer = w.rings.reduce((best, r) => (!best || r.length > best.length ? r : best), null); // its outline; islands are not kept
-    const cut = id && outer ? clipRing(outer, bbox) : [];
-    if (cut.length >= 3) byClass.get(id).rings.push(cut);
+    const ring = id && outer ? clipRing(outer, bbox) : [];
+    if (ring.length >= 3 && (!within || ring.some((p) => insidePolygon(p, within)))) byClass.get(id).rings.push(ring);
   }
   const items = []; const counts = {};
   for (const [id, { c, lines, rings }] of byClass) {
@@ -151,9 +185,10 @@ export function draftFeatures(data, { bbox, classes = DRAFT_CLASSES.filter((c) =
       // The same line arrives once per sheet at a sheet's edge, and each segment separately: one of each, joined.
       const seen = new Set();
       const unique = lines.filter((l) => { const k = [key(l[0]), key(l.at(-1)), l.length].sort().join('|'); if (seen.has(k)) return false; seen.add(k); return true; });
-      for (const chain of chainLines(unique)) {
+      const isRoad = c.kind === 'route'; // a road runs on through its junctions; a stream does not
+      for (const chain of chainLines(unique, { through: isRoad })) {
         const km = lengthKm(chain);
-        if (km < (id === 'wash' ? Math.max(minKm, washKm) : minKm)) continue;
+        if (km < (id === 'wash' ? Math.max(minKm, washKm) : id === 'roadLocal' ? Math.max(minKm, localKm) : minKm)) continue;
         let t = tol; let simple = simplifyLine(chain, t);
         while (simple.length > maxPoints) { t *= 1.5; simple = simplifyLine(chain, t); }
         items.push({ id, kind: c.kind, color: c.color, points: simple.map(geo), size: km });

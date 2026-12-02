@@ -1,7 +1,7 @@
 // Water and roads for the MCOO (D72): classes from the data's codes, lines cut to the area, joined and thinned.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { roadClass, flowClass, waterClass, clipLine, clipRing, chainLines, simplifyLine, simplifyOutline, draftFeatures } from '../../src/domain/map-features.js';
+import { roadClass, flowClass, waterClass, clipLine, clipRing, clipLineTo, insidePolygon, chainLines, simplifyLine, simplifyOutline, draftFeatures } from '../../src/domain/map-features.js';
 import { draftedClass, terrainLegend, DRAFT_CLASSES } from '../../src/domain/terrain.js';
 
 const bbox = { west: 0, south: 0, east: 1, north: 1 };
@@ -27,6 +27,19 @@ describe('lines', () => {
     assert.deepEqual(chainLines([a, b, c]), [[[0, 0], [1, 0], [2, 0], [3, 0]]]);
     const fork = chainLines([a, [[1, 0], [2, 1]], [[1, 0], [2, -1]]]);
     assert.equal(fork.length, 3, 'three roads meet: none is the continuation of another');
+  });
+  it('a road runs on through a junction along the straightest pair; the side street stops there', () => {
+    const west = [[0, 0], [1, 0]]; const east = [[1, 0], [2, 0.05]]; const side = [[1, 0], [1, 1]];
+    const chains = chainLines([west, side, east], { through: true });
+    assert.deepEqual(chains.map((c) => c.length).sort(), [2, 3]);
+    assert.deepEqual(chains.find((c) => c.length === 3), [[0, 0], [1, 0], [2, 0.05]]);
+    // A T-junction with no straight way on: nothing is joined.
+    assert.equal(chainLines([[[0, 0], [1, 0]], [[1, 0], [1, 1]], [[1, 0], [1, -1]].reverse()], { through: true, bend: 30 }).length, 2, 'the stem ends; the bar is one road');
+  });
+  it('are cut to an outline that is not a rectangle', () => {
+    const L = [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }, { lat: 0.4, lng: 1 }, { lat: 0.4, lng: 0.4 }, { lat: 1, lng: 0.4 }, { lat: 1, lng: 0 }]; // an L
+    assert.deepEqual([[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]].map((p) => insidePolygon(p, L)), [true, true, false, true]);
+    assert.deepEqual(clipLineTo([[0.1, 0.2], [0.3, 0.2], [0.7, 0.7], [0.2, 0.9], [0.3, 0.9]], L), [[[0.1, 0.2], [0.3, 0.2]], [[0.2, 0.9], [0.3, 0.9]]]);
   });
   it('lose the points that add nothing', () => {
     assert.deepEqual(simplifyLine([[0, 0], [1, 0.00001], [2, 0], [3, 1]], 0.001), [[0, 0], [2, 0], [3, 1]]);
@@ -55,6 +68,18 @@ describe('the draft', () => {
     const capped = draftFeatures(many, { bbox, classes: ['roadLocal'], maxItems: 20 });
     assert.deepEqual([capped.items.length, capped.dropped, capped.counts.roadLocal.drafted], [20, 30, 20]);
     assert.equal(capped.items[0].points[1].lat, 0.249, 'the longest are kept');
+  });
+  it('local roads: the long road across stays, the streets of a town go; and only what is inside the outline', () => {
+    const town = Array.from({ length: 6 }, (_, i) => road(4, [0.5 + i * 0.001, 0.5], [0.5 + i * 0.001, 0.503])); // 300 m streets
+    const long = [road(4, [0.1, 0.3], [0.3, 0.3]), road(4, [0.3, 0.3], [0.5, 0.31]), road(4, [0.3, 0.3], [0.3, 0.303])]; // 45 km through a junction, and a stub
+    const d = draftFeatures({ roads: [...town, ...long] }, { bbox, classes: ['roadLocal'] });
+    assert.deepEqual(d.items.map((i) => i.points.length), [3], 'one road, through its junction');
+    assert.equal(draftFeatures({ roads: [...town, ...long] }, { bbox, classes: ['roadLocal'], localKm: 0 }).items.length, 1, 'still nothing under 500 m');
+    const west = [{ lat: 0, lng: 0 }, { lat: 0, lng: 0.2 }, { lat: 1, lng: 0.2 }, { lat: 1, lng: 0 }];
+    const cut = draftFeatures({ roads: long, waterbodies: data.waterbodies }, { bbox, classes: ['roadLocal', 'dryLake'], within: west, localKm: 0 });
+    assert.deepEqual(cut.items.map((i) => [i.id, i.points.map((q) => q.lng)]), [], 'the road has one point inside, the dry lake none');
+    const wide = [{ lat: 0, lng: 0 }, { lat: 0, lng: 0.45 }, { lat: 1, lng: 0.45 }, { lat: 1, lng: 0 }];
+    assert.deepEqual(draftFeatures({ roads: long, waterbodies: data.waterbodies }, { bbox, classes: ['roadLocal', 'dryLake'], within: wide, localKm: 0 }).items.map((i) => [i.id, i.points.length]), [['dryLake', 4], ['roadLocal', 3]], 'the lake is kept whole when part of it is inside; the road is cut (and runs on into its stub)');
   });
   it('what is drafted is known again by its colour, and asks for its line in the legend', () => {
     const d = draftFeatures(data, { bbox });

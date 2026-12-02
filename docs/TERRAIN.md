@@ -22,7 +22,10 @@ the data.
 **Map › Terrain**
 
 1. Type the area: north, west, south, east in degrees (west longitudes are negative), or **Use the
-   area of operations**.
+   area of operations**. With the area of operations, **Only inside the area of operations** is ticked:
+   the ground outside its outline (not just outside the rectangle round it) is left out of the
+   classes, the counts and the draft. Lines are cut at the outline; a lake or dry lake is kept whole
+   when part of it is inside.
 2. **Load elevation…** and pick the `.tif`. The slope classes are drawn over the map, and the
    section says how much of the area is in each.
 3. Change the thresholds, the block size or the smallest area if the draft is too busy or too coarse.
@@ -63,10 +66,11 @@ roads.
 | Stream or canal (perennial) | perennial streams, canals and ditches | yes |
 | Wash (intermittent) | intermittent and ephemeral streams, 3 km or longer | no: a desert has thousands |
 | Highway or connecting road | controlled-access and secondary highways, connecting roads, ramps | yes |
-| Local road | local roads | no |
+| Local road | local roads, 2 km or longer (**Local roads only from**: the streets of a town go, the road across the desert stays) | no |
 | Track (4WD) | four-wheel-drive roads | no |
 
-Segments are joined into one line where two meet end to end, lines and outlines are thinned (to
+Segments are joined into one line where two meet end to end (a road also runs on through a junction,
+along the way that is straightest), lines and outlines are thinned (to
 within 25 m), cut at the edge of the area, and short lines (under 500 m) and small areas (under
 0.05 km²) are left out. At most 600 are drafted: beyond that the longest and largest are kept.
 
