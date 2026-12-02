@@ -3,6 +3,8 @@
 // browser; and opens, saves and starts workbooks. Each workbook runs in a fresh engine (an app over
 // memory, from main.js): opening another one restarts the app with it.
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../files/workbook-apply.js';
+import { readSheetFiles, folderFiles, folderZip } from '../files/sheet-folder.js';
+import { workbookSheets } from '../files/workbook.js';
 
 export const BLANK_PROJECT = Object.freeze({ format: 'coa-builder/project', version: 1, name: 'Untitled workbook', coas: [] });
 const RECOVERY_DELAY_MS = 600;
@@ -17,11 +19,12 @@ const RECOVERY_DELAY_MS = 600;
 export function createWorkbookSession({ startEngine, recovery, files, restart, newId, now, legacy = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let state = { fileName: null, projectName: BLANK_PROJECT.name, handle: null, dirty: false, savedAt: null, changedAt: null, resumed: false, recoveryNote: '', lastSave: null, openProblems: [] };
   let engine = null;
+  let folder = null; // { name, handle } when the workbook is a folder of files (D76): Save writes them there
   let offEvents = () => {};
   let timer = null;
   const listeners = new Set();
   const notify = () => listeners.forEach((fn) => fn(get()));
-  const get = () => ({ ...state, inPlace: files.inPlace, hasLegacy: Boolean(legacy) });
+  const get = () => ({ ...state, inPlace: files.inPlace, folders: Boolean(files.folders), folderName: folder?.name ?? null, hasLegacy: Boolean(legacy) });
   const set = (changes) => { state = { ...state, ...changes }; notify(); };
 
   async function keepRecovery() {
@@ -73,26 +76,51 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
       const r = await readWorkbookFile(bytes, { fileName, newId });
       return r.problems ? r : { plan: r.plan, preview: previewPlan(r.plan) };
     },
-    /** Open a read workbook (restarts the app with it). */
-    open({ plan, fileName, handle = null, applyEdits = true }) {
+    /** Read a folder's files (CSV: one sheet each; .xlsx: its sheets), or several picked files, as one workbook (D76). */
+    async readFiles(list, name) {
+      const r = await readSheetFiles(list, { newId, fileName: name });
+      return r.problems ? r : { plan: r.plan, preview: previewPlan(r.plan) };
+    },
+    /** Open a read workbook (restarts the app with it). `folder` { name, handle? }: it came from a folder, and Save writes there. */
+    open({ plan, fileName, handle = null, applyEdits = true, folder: from = null }) {
+      folder = from;
       return restart({ project: plan.project, plan, applyEdits, fileName, handle, savedAt: null });
     },
     /** A new, empty workbook (restarts the app). */
-    start() { return restart({ project: BLANK_PROJECT, fileName: null }); },
+    start() { folder = null; return restart({ project: BLANK_PROJECT, fileName: null }); },
     /** A project file (JSON), opened as a workbook not saved yet. */
-    openProjectFile(project) { return restart({ project, fileName: `${project.name}.xlsx`, dirty: true }); },
+    openProjectFile(project) { folder = null; return restart({ project, fileName: `${project.name}.xlsx`, dirty: true }); },
 
     /** Save to the workbook file: over the opened one where the browser allows, else a downloaded copy. */
     async save({ as = false } = {}) {
       if (!engine) return { ok: false, reason: 'nothing is open' };
+      if (folder && !as) return this.saveFolder();
+      if (as) folder = null; // saved as a workbook file from here on
       const project = await engine.client.ask('project.export');
       const savedAt = now();
       const bytes = await workbookBytes(engine.client, { savedAt });
-      const r = await files.save(bytes, { fileName: state.fileName ?? `${project.ok ? project.value.name : 'workbook'}.xlsx`, handle: state.handle, as });
+      const r = await files.save(bytes, { fileName: (/ \(folder\)$/.test(state.fileName ?? '') ? null : state.fileName) ?? `${project.ok ? project.value.name : 'workbook'}.xlsx`, handle: state.handle, as });
       if (!r) return { ok: false, cancelled: true };
       set({ fileName: r.how === 'written' ? r.fileName : (state.fileName ?? r.fileName), handle: r.handle, dirty: false, savedAt, resumed: false, lastSave: { name: r.fileName, how: r.how, bytes: bytes.length } });
       await keepRecovery();
       return { ok: true, ...r, bytes: bytes.length };
+    },
+    /**
+     * Save as a folder: one CSV per sheet (D76). Into the folder it was opened from; `as`: one that is
+     * picked; where the browser cannot write a folder, one zip of the files is downloaded.
+     */
+    async saveFolder({ as = false } = {}) {
+      if (!engine) return { ok: false, reason: 'nothing is open' };
+      const project = await engine.client.ask('project.export');
+      if (!project.ok) return { ok: false, reason: project.error.message };
+      const savedAt = now();
+      const sheetFiles = folderFiles(workbookSheets(project.value, { savedAt }));
+      const r = await files.saveFolder(sheetFiles, { name: folder?.name ?? project.value.name, handle: as ? null : folder?.handle ?? null, zip: folderZip });
+      if (!r) return { ok: false, cancelled: true };
+      folder = { name: r.folder, handle: r.handle };
+      set({ fileName: r.how === 'written' ? `${r.folder} (folder)` : state.fileName, handle: null, dirty: false, savedAt, resumed: false, lastSave: { name: r.fileName, how: r.how, files: r.count } });
+      await keepRecovery();
+      return { ok: true, ...r, asFolder: true };
     },
     /** The open project as a project file (JSON). */
     exportProject: () => engine.client.ask('project.export'),

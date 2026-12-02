@@ -10,10 +10,52 @@ export const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsh
  */
 export function createFileAccess({ win, download, dtg }) {
   const pickers = typeof win.showOpenFilePicker === 'function' && typeof win.showSaveFilePicker === 'function';
+  const folders = typeof win.showDirectoryPicker === 'function';
   const cancelled = (e) => e?.name === 'AbortError';
   return {
     /** Save writes over the opened file (true), or downloads a copy (false). */
     inPlace: pickers,
+    /** A folder can be picked and written to (Chrome, Edge); elsewhere its files are chosen with a file input and saved as one zip. */
+    folders,
+    /** The files of a folder the person picks (D76). @returns {Promise<{ files: { name, bytes }[], name: string, handle: object } | null>} null: cancelled, or no picker */
+    async pickFolder() {
+      if (!folders) return null;
+      try {
+        const handle = await win.showDirectoryPicker({ mode: 'readwrite' });
+        const files = [];
+        for await (const entry of handle.values()) {
+          if (entry.kind !== 'file' || !/\.(csv|xlsx)$/i.test(entry.name) || /^(~\$|\.)/.test(entry.name)) continue;
+          const file = await entry.getFile();
+          files.push({ name: entry.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+        }
+        return { files, name: handle.name, handle };
+      } catch (e) { if (cancelled(e)) return null; throw e; }
+    },
+    /**
+     * Write a workbook's sheets as files into a folder (the one opened, or one picked); where a folder
+     * cannot be written, download them as one zip.
+     * @param {{ name: string, text: string }[]} sheetFiles @param {{ name: string, handle?: object|null, zip: (files) => Promise<Uint8Array> }} options
+     * @returns {Promise<{ folder: string, handle: object|null, how: 'written'|'downloaded', count: number, fileName: string } | null>} null: cancelled
+     */
+    async saveFolder(sheetFiles, { name, handle = null, zip }) {
+      if (!folders) {
+        const fileName = `${name}_${dtg()}.zip`;
+        await download(new Blob([await zip(sheetFiles)], { type: 'application/zip' }), fileName);
+        return { folder: name, handle: null, how: 'downloaded', count: sheetFiles.length, fileName };
+      }
+      try {
+        let target = handle;
+        if (target && typeof target.queryPermission === 'function' && (await target.queryPermission({ mode: 'readwrite' })) !== 'granted'
+          && (await target.requestPermission({ mode: 'readwrite' })) !== 'granted') target = null;
+        if (!target) target = await win.showDirectoryPicker({ mode: 'readwrite' });
+        for (const f of sheetFiles) {
+          const writable = await (await target.getFileHandle(f.name, { create: true })).createWritable();
+          await writable.write(new Blob([f.text], { type: 'text/csv' }));
+          await writable.close();
+        }
+        return { folder: target.name ?? name, handle: target, how: 'written', count: sheetFiles.length, fileName: target.name ?? name };
+      } catch (e) { if (cancelled(e)) return null; throw e; }
+    },
     /** @returns {Promise<{ bytes: Uint8Array, name: string, handle: object } | null>} null: cancelled, or no picker (use a file input) */
     async pickOpen() {
       if (!pickers) return null;

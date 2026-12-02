@@ -23,7 +23,7 @@ const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) 
 const dialog = (label) => document.querySelector(`dialog[aria-label="${label}"][open]`);
 
 /** The app as main.js builds it, with a browser storage and downloads the test can see. */
-async function start({ storage = new FakeStorage() } = {}) {
+async function start({ storage = new FakeStorage(), folder = {} } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -50,7 +50,7 @@ async function start({ storage = new FakeStorage() } = {}) {
   };
   t.session = createWorkbookSession({
     startEngine, recovery, restart: show, newId: (p) => ids.next(p), now: () => clock.now(),
-    files: { inPlace: false, pickOpen: async () => null, save: async (bytes, { fileName }) => { downloads.push({ bytes, name: fileName }); return { fileName, handle: null, how: 'downloaded' }; } },
+    files: { inPlace: false, pickOpen: async () => null, save: async (bytes, { fileName }) => { downloads.push({ bytes, name: fileName }); return { fileName, handle: null, how: 'downloaded' }; }, ...folder },
   });
   t.recovery = recovery;
   t.show = show;
@@ -127,6 +127,34 @@ describe('the workbook (the app as engine, the file as state)', () => {
     await waitFor(() => /notes\.xlsx cannot be opened/.test(dialog('Open workbook')?.textContent ?? ''));
     assert.match(dialog('Open workbook').querySelector('[data-open-problems]').textContent, /not a workbook/);
     button(dialog('Open workbook'), 'Cancel').click();
+  });
+
+  it('a folder of files (D76): a CSV made in a text editor is shown, applied, and Save writes one CSV per sheet back', async () => {
+    const written = [];
+    const csv = (text) => new TextEncoder().encode(text);
+    const folder = {
+      folders: true,
+      pickFolder: async () => ({ name: 'DESERT', handle: { name: 'DESERT' }, files: [
+        { name: 'Gaps.csv', bytes: csv('gap,why,assumption,status\nNo times in the order,Event matrix,Leave blank,RFI\n') },
+        { name: 'ORBAT_21_BDE.csv', bytes: csv(`label,sidc\n1 BN,${INF}\n`) }] }),
+      saveFolder: async (files, { name, handle }) => { written.push({ files, name, handle }); return { folder: name, handle, how: 'written', count: files.length, fileName: name }; },
+    };
+    const t = await start({ folder });
+    t.host.querySelector('[data-open-folder]').click();
+    await waitFor(() => dialog('Open workbook'));
+    assert.match(dialog('Open workbook').textContent, /Open DESERT \(folder\)/);
+    assert.match(dialog('Open workbook').textContent, /Gaps/);
+    button(dialog('Open workbook'), 'Open and apply').click();
+    await waitFor(() => /DESERT \(folder\)/.test(bar(t)));
+    await waitFor(async () => (await t.client.ask('gaps.get')).value.rows.length === 1);
+    assert.deepEqual((await t.client.ask('orbat.list')).value.map((o) => o.name), ['21 BDE']);
+    button(t.host, 'Save').click();
+    await waitFor(() => written.length === 1);
+    assert.equal(written[0].handle.name, 'DESERT', 'into the folder it was opened from');
+    assert.ok(['Gaps.csv', 'ORBAT_21_BDE.csv', '_data.csv'].every((n) => written[0].files.some((f) => f.name === n)));
+    assert.match(written[0].files.find((f) => f.name === 'Gaps.csv').text, /No times in the order,Event matrix,Leave blank,RFI,/);
+    await waitFor(() => /Saved \d+ files in the folder DESERT/.test(t.host.querySelector('[data-workbook-status]').textContent));
+    assert.equal(t.session.get().dirty, false);
   });
 
   it('resumes from the recovery copy, saying so', async () => {

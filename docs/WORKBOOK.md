@@ -289,6 +289,32 @@ A workbook with no `_data` sheet (made in Excel, or by another system) is read a
 named by the convention become COAs, layers and orders of battle in one go, with `Forecast`, `Light`
 and `AO`. Save it from the app to get the full workbook.
 
+## As a folder of files (CSV)
+
+A workbook can also be a folder, one file per sheet (D76). Use it where there is no Excel, or to keep
+a finished piece (the AO, an order of battle) as its own file.
+
+- **Open folder…** (Workbook section) reads every `.csv` and `.xlsx` directly in the folder.
+  `Gaps.csv` is the `Gaps` sheet; `ORBAT_21_BDE.csv` an order of battle; `EVENT_TEMP_polygon.csv`
+  the areas of a layer EVENT TEMP: the same names and columns as the sheets above.
+- An `.xlsx` in the folder brings all of its sheets. A CSV beside it is read **in place of** the
+  sheet of the same name. Keep one COA Builder workbook per folder.
+- What changes is shown first, and applied only when you say, as for a workbook.
+- **Save as folder…** writes one CSV per sheet, and `_data.csv` (the project itself: do not edit
+  it; with it, an edited CSV is told from what was written). Chrome and Edge write into the folder,
+  and **Save** keeps writing there; other browsers download one zip to unzip.
+- CSV files with no `_data.csv` and no workbook start a new project: everything in them is added.
+
+A CSV in Notepad: the first line is the column names, then one line per row, commas between cells;
+put a cell in double quotes when it contains a comma (`"IFV, ZBL-08 x14"`). Leave the `id` column
+empty (or out) for a new row. Save as UTF-8.
+
+```
+gap,why,assumption,status
+No times in the order,Event matrix,Leave blank until a timeline exists,RFI
+"No grids for EA 1, EA 3",Situation template,Placed by eye,open
+```
+
 ## On the command line
 
 `tools/coa-cli.mjs` takes a workbook wherever it takes a project file, with the edits in its tabs

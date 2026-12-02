@@ -31,6 +31,14 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
   const recoveryLine = el('p', { class: 'hint', dataset: { workbookRecovery: '' } });
   const title = el('input', { attrs: { name: 'project-title', autocomplete: 'off', maxlength: 120, 'aria-label': 'Name of the workbook\'s project' } });
   const fileInput = el('input', { attrs: { type: 'file', hidden: true, accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'aria-label': 'Open a workbook', tabindex: '-1' }, on: { change: () => { const f = fileInput.files?.[0]; fileInput.value = ''; if (f) f.arrayBuffer().then((b) => read(new Uint8Array(b), f.name, null)); } } });
+  const takeFiles = async (input) => {
+    const picked = [...(input.files ?? [])].filter((f) => /\.(csv|xlsx)$/i.test(f.name) && (f.webkitRelativePath ?? '').split('/').length <= 2); // the folder's own files, not its subfolders'
+    const name = (input.files?.[0]?.webkitRelativePath ?? '').split('/')[0] || 'Folder';
+    input.value = '';
+    if (picked.length) readMany(await Promise.all(picked.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) }))), name, null);
+    else fail('There is no .csv or .xlsx file there.');
+  };
+  const folderInput = el('input', { attrs: { type: 'file', hidden: true, webkitdirectory: true, multiple: true, 'aria-label': 'Open a folder of CSV and Excel files', tabindex: '-1' }, on: { change: () => takeFiles(folderInput) } });
   const projectInput = el('input', { attrs: { type: 'file', hidden: true, accept: '.json,application/json', 'aria-label': 'Open a project file', tabindex: '-1' }, on: { change: onProjectFile } });
   const legacyBox = el('fieldset', { class: 'group', attrs: { hidden: true }, dataset: { legacy: '' } });
 
@@ -43,6 +51,12 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       el('button', { attrs: { type: 'button' }, dataset: { openWorkbook: '' }, text: 'Open workbook…', on: { click: () => guard(pickOpen) } }),
       el('button', { attrs: { type: 'button' }, text: 'New workbook', on: { click: () => guard(() => session.start()) } }),
       fileInput),
+    el('fieldset', { class: 'group', dataset: { folder: '' } }, el('legend', { text: 'As a folder of files (CSV)' }),
+      el('div', { class: 'actions' },
+        el('button', { attrs: { type: 'button' }, dataset: { openFolder: '' }, text: 'Open folder…', on: { click: () => guard(pickFolder) } }),
+        el('button', { attrs: { type: 'button' }, dataset: { saveFolder: '' }, text: 'Save as folder…', on: { click: () => saveFolder() } }),
+        folderInput),
+      el('p', { class: 'hint', text: 'One file per sheet: Gaps.csv is the Gaps sheet, ORBAT_21_BDE.csv an order of battle. A CSV can be made and edited in Notepad; an .xlsx in the folder brings its sheets, and a CSV beside it is read in place of the sheet of the same name. Changes are shown before they are applied, as for a workbook.' })),
     recoveryLine,
     el('div', { class: 'row new-coa-row' }, title, el('button', { attrs: { type: 'button' }, text: 'Rename', on: { click: onRename } })),
     el('p', { class: 'hint', text: 'The workbook (.xlsx) holds the work: COAs, units, lines, threat models, weather and settings. Its tabs can be edited in Excel too; changes made there are shown before they are applied. This browser keeps a recovery copy of the last workbook, in case the tab closes or the file is lost; it is not the record.' }),
@@ -115,7 +129,8 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     try {
       const r = await session.save(options);
       if (destroyed) return r;
-      if (r.ok) say(r.how === 'written' ? `Saved ${r.fileName}.` : `Downloaded ${r.fileName}: keep it with your work (this browser saves a new copy each time).`);
+      if (r.ok && r.asFolder) say(r.how === 'written' ? `Saved ${r.count} files in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
+      else if (r.ok) say(r.how === 'written' ? `Saved ${r.fileName}.` : `Downloaded ${r.fileName}: keep it with your work (this browser saves a new copy each time).`);
       return r;
     } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); return { ok: false }; }
   }
@@ -129,16 +144,34 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     fileInput.click();
   }
 
-  async function read(bytes, fileName, handle) {
-    const r = await session.read(bytes, fileName);
+  async function pickFolder() {
+    try {
+      const picked = await session.files?.pickFolder?.();
+      if (picked) { readMany(picked.files, picked.name, picked.handle); return; }
+      if (picked === null && session.get().folders) return; // cancelled
+    } catch (e) { fail(`Could not open: ${e.message}`); return; }
+    folderInput.click();
+  }
+  async function saveFolder() {
+    try {
+      const r = await session.saveFolder({ as: !session.get().folderName });
+      if (destroyed || !r.ok) return;
+      say(r.how === 'written' ? `Saved ${r.count} files in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
+    } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); }
+  }
+  const readMany = (files, name, handle) => read(null, name, null, { files, folder: { name, handle } });
+
+  async function read(bytes, fileName, handle, { files = null, folder = null } = {}) {
+    const r = files ? await session.readFiles(files, fileName) : await session.read(bytes, fileName);
     if (destroyed) return;
-    pending = r.problems ? null : { plan: r.plan, fileName, handle };
+    if (folder) fileName = `${folder.name} (folder)`;
+    pending = r.problems ? null : { plan: r.plan, fileName, handle, folder };
     openProblems.replaceChildren();
     openTable.replaceChildren();
     if (r.problems) {
       openTitle.textContent = `${fileName} cannot be opened`;
       openNote.className = 'alert';
-      openNote.textContent = 'Nothing has changed. Correct these in the workbook, then open it again:';
+      openNote.textContent = `Nothing has changed. Correct these in the ${folder ? 'files' : 'workbook'}, then open it again:`;
       openProblems.replaceChildren(...r.problems.slice(0, 30).map((p) => el('li', { text: `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}${p.column ? `, column ${p.column}` : ''}: ` : ''}${p.reason}` })), ...(r.problems.length > 30 ? [el('li', { text: `… and ${r.problems.length - 30} more` })] : []));
       applyButton.hidden = true; plainButton.hidden = true;
       openDialog.showModal();
@@ -146,10 +179,10 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     }
     const p = r.preview;
     const edits = p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
-    if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false }); return; }
+    if (!edits) { session.open({ plan: r.plan, fileName, handle, applyEdits: false, folder }); return; }
     openTitle.textContent = `Open ${fileName}`;
     openNote.className = 'hint';
-    openNote.textContent = `${[...p.notes, `Edited in the workbook: ${p.edited.join(', ')}.`].join(' ')} Check these changes before they are applied:`;
+    openNote.textContent = `${[...p.notes, `Edited in the ${folder ? 'files' : 'workbook'}: ${p.edited.join(', ')}.`].join(' ')} Check these changes before they are applied:`;
     openTable.replaceChildren(
       el('thead', {}, el('tr', {}, ...['', 'Item', 'Change'].map((t) => el('th', { attrs: { scope: 'col' }, text: t })))),
       el('tbody', {},

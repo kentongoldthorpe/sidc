@@ -38,7 +38,7 @@ async function through(bytes, stream, limit = Infinity) {
 
 // ---- zip ----
 
-async function writeZip(files) {
+export async function writeZip(files) {
   const parts = [];
   const central = [];
   let offset = 0;
