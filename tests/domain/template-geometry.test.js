@@ -72,9 +72,11 @@ describe('coverageGraphics', () => {
     const unit = { id: 'u1', sidc: '10061000001211000000', position: { lat: 1, lng: 2 }, facing: 45,
       weapons: [{ name: 'SA-15', role: 'airDefence', maxRange: 12000, arc: 360 }, { name: 'Gun', role: 'direct', maxRange: 2500, minRange: 100, arc: 60 }] };
     assert.deepEqual(coverageGraphics(unit), [
-      { id: 'u1:weapon:0', kind: 'rangeRing', side: 'hostile', color: '#7b3fa0', label: 'SA-15', center: { lat: 1, lng: 2 }, radius: 12000, role: 'airDefence' },
-      { id: 'u1:weapon:1', kind: 'sector', side: 'hostile', color: '#c8102e', label: 'Gun', center: { lat: 1, lng: 2 }, radius: 2500, minRadius: 100, bearing: 45, arc: 60, role: 'direct' },
+      { id: 'u1:weapon:0', kind: 'rangeRing', side: 'hostile', color: '#1f5fbf', label: 'SA-15', center: { lat: 1, lng: 2 }, radius: 12000, role: 'airDefence', caption: 'SA-15 · 12 km', emphasis: 'subdued' },
+      { id: 'u1:weapon:1', kind: 'sector', side: 'hostile', color: '#d9730d', label: 'Gun', center: { lat: 1, lng: 2 }, radius: 2500, minRadius: 100, bearing: 45, arc: 60, role: 'direct', caption: 'Gun · 2.5 km', emphasis: 'faint' },
     ]);
+    assert.equal(coverageGraphics({ ...unit, label: '1/7-21', weapons: [{ name: 'PLL-09', role: 'indirect', maxRange: 18000, arc: 360 }] })[0].caption, '1/7-21 · PLL-09 · 18 km');
+    assert.deepEqual(['indirect', 'sensor', 'other'].map((role) => coverageGraphics({ ...unit, weapons: [{ name: 'x', role, maxRange: 800, arc: 360 }] })[0]).map((g) => [g.color, g.emphasis, g.caption]), [['#c8102e', 'subdued', 'x · 0.8 km'], ['#00838f', 'faint', 'x · 0.8 km'], ['#5b6157', 'faint', 'x · 0.8 km']]);
     assert.deepEqual(coverageGraphics({ ...unit, weapons: undefined }), []);
   });
 

@@ -50,7 +50,7 @@ describe('layoutTemplateSlide', () => {
       assert.ok(item.x >= s.area.x && item.x + item.w <= s.area.x + s.area.w && item.y >= s.area.y && item.y + item.h <= s.area.y + s.area.h, item.id);
     }
     const coverage = byRole(s, 'unit-coverage');
-    assert.deepEqual(coverage.map((c) => c.color), ['#c8102e', '#7b3fa0']);
+    assert.deepEqual(coverage.map((c) => c.color), ['#d9730d', '#1f5fbf']);
     for (const p of coverage.flatMap((c) => c.points)) assert.ok(p.x >= s.area.x - 1 && p.x <= s.area.x + s.area.w + 1 && p.y >= s.area.y - 1 && p.y <= s.area.y + s.area.h + 1);
   });
 
@@ -64,7 +64,8 @@ describe('layoutTemplateSlide', () => {
 
   it('labels weapons and lines, and has the direction of attack, a scale bar and the extent', () => {
     const s = slide();
-    assert.deepEqual(texts(s, 'graphic-label').sort(), ['AXIS', 'Gun', 'SA-15']);
+    assert.deepEqual(texts(s, 'graphic-label').sort(), ['AXIS']);
+    assert.deepEqual(texts(s, 'range-label').map((t) => t.split(' · ').slice(-2).join(' ')).sort(), ['Gun 2.5 km', 'SA-15 6 km']);
     assert.deepEqual(texts(s, 'attack'), ['↑ Direction of attack']);
     assert.match(texts(s, 'scale-text')[0], /^\d+(\.\d)? k?m$/);
     assert.deepEqual(texts(s, 'extent'), ['Frontage 900 m · Depth 4 km']);
@@ -133,7 +134,7 @@ describe('layoutTemplateSlide: nothing written over anything else', () => {
     const units = [-100, 0, 100].map((x, i) => ({ id: `u${i}`, sidc: INF, label: `${i}`, x, y: 0, facing: 0, weapons: [{ name: 'T-72 gun', role: 'direct', maxRange: 2500, arc: 60 }], hvt: false }));
     const model = { ...MODEL, coas: [{ ...MODEL.coas[0], template: { units, graphics: [] } }] };
     const s = layoutTemplateSlide({ model, play: 'tc-1', marking: MARKING, dtg: 'x', symbols: [SYMBOL, SYMBOL, SYMBOL] });
-    const labels = byRole(s, 'graphic-label');
+    const labels = byRole(s, 'range-label');
     assert.ok(labels.length >= 1);
     for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) assert.ok(!overlaps(box(labels[i]), box(labels[j])));
   });

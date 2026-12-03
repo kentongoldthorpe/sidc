@@ -140,7 +140,9 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
   for (const g of ranges) {
     items.push(pathOf(g, 'unit-coverage', 2.5, 0.08));
     const places = g.kind === 'rangeRing' ? [0, 90, 180, 270].map((b) => pointAt(g.center, b, g.radius)) : [0.66, 0.9, 0.45].map((f) => pointAt(g.center, g.bearing, g.radius * f));
-    labelAt(g, ...places.map(toSlide));
+    // The range's caption (D83): what it is from and its reach, in its colour; fainter for direct fires.
+    const faint = g.emphasis === 'faint';
+    labelTextAt(g, { role: 'range-label', text: g.caption, size: (faint ? 11 : 13) * k, weight: faint ? 400 : 600, color: withAlpha(g.color, faint ? 0.55 : 0.85), halo: 'rgba(255, 255, 255, 0.7)' }, ...places.map(toSlide));
   }
   for (const g of template.graphics) {
     if (shapeOf(g.kind) === 'point') { // a ring marker, its code and name to the right (CP 1)

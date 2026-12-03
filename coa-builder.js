@@ -1371,6 +1371,9 @@ Object.defineProperties(__exports, {
   "isEmptyExtra": { get: () => isEmptyExtra, enumerable: true },
   "withExtras": { get: () => withExtras, enumerable: true },
   "WEAPON_ROLE_COLORS": { get: () => WEAPON_ROLE_COLORS, enumerable: true },
+  "rangeKm": { get: () => rangeKm, enumerable: true },
+  "rangeCaption": { get: () => rangeCaption, enumerable: true },
+  "rangeEmphasis": { get: () => rangeEmphasis, enumerable: true },
   "sideOfSidc": { get: () => sideOfSidc, enumerable: true },
   "coverageGraphics": { get: () => coverageGraphics, enumerable: true },
 });
@@ -1524,8 +1527,15 @@ function withExtras(unit, extras) {
 
 // ---- a unit's weapon ranges on the map ----
 
-/** The colour of a weapon's range, by role, the same on the canvas, the map and slides. */
-const WEAPON_ROLE_COLORS = Object.freeze({ airDefence: '#7b3fa0', direct: '#c8102e', indirect: '#d9730d', sensor: '#00838f', other: '#5b6157' });
+/** The colour of a weapon's range, by role, the same on the canvas, the map and slides (D83): air defence blue, indirect fires red, direct fires orange. */
+const WEAPON_ROLE_COLORS = Object.freeze({ airDefence: '#1f5fbf', direct: '#d9730d', indirect: '#c8102e', sensor: '#00838f', other: '#5b6157' });
+
+/** A range in km as read on a ring: 18 km, 2.5 km, 0.8 km. */
+const rangeKm = (metres) => `${Math.round(metres / 100) / 10} km`;
+/** What a range is from and how far it reaches: "1/7-21 · PLL-09 (122mm) · 18 km" (D83). */
+const rangeCaption = (unit, weapon) => [unit.label, weapon.name, rangeKm(weapon.maxRange)].filter(Boolean).join(' · ');
+/** How much a range's caption stands out: air defence and indirect fires subdued, the rest fainter still. */
+const rangeEmphasis = (role) => (role === 'airDefence' || role === 'indirect' ? 'subdued' : 'faint');
 
 /** The side a unit is on, from its SIDC's standard identity (2525D/E digit 4, or 2525C letter 2). */
 function sideOfSidc(sidc) {
@@ -1538,13 +1548,14 @@ function sideOfSidc(sidc) {
  * A unit's weapons as range-ring and sector graphics (not stored: drawn from the unit, D28), in the
  * unit's own space: lat/lng on the map, metres in a template (its `position` is the centre). A
  * sector points along the unit's facing (north, or the direction of attack, when it has none).
- * Ids are "<unit id>:weapon:<n>"; `color` is the weapon role's colour.
+ * Ids are "<unit id>:weapon:<n>"; `color` is the weapon role's colour; `caption` what is written on it.
  */
 function coverageGraphics(unit) {
   const side = sideOfSidc(unit.sidc);
+  const said = (w) => ({ caption: rangeCaption(unit, w), emphasis: rangeEmphasis(w.role) });
   return (unit.weapons ?? []).map((w, i) => ((w.arc ?? 360) >= 360 && !w.minRange
-    ? { id: `${unit.id}:weapon:${i}`, kind: 'rangeRing', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, role: w.role }
-    : { id: `${unit.id}:weapon:${i}`, kind: 'sector', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, ...(w.minRange ? { minRadius: w.minRange } : {}), bearing: unit.facing ?? 0, arc: w.arc, role: w.role }));
+    ? { id: `${unit.id}:weapon:${i}`, kind: 'rangeRing', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, role: w.role, ...said(w) }
+    : { id: `${unit.id}:weapon:${i}`, kind: 'sector', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, ...(w.minRange ? { minRadius: w.minRange } : {}), bearing: unit.facing ?? 0, arc: w.arc, role: w.role, ...said(w) }));
 }
 });
 
@@ -10957,12 +10968,17 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     });
   }
   const labels = [];
-  if (graphicText(graphic)) {
+  const faint = graphic.emphasis === 'faint';
+  // A weapon range says what it is from and its reach, in its colour, subdued (D83).
+  const said = weapon
+    ? { role: 'range-label', text: graphic.caption ?? '', size: (faint ? 11 : 13) * k, weight: faint ? 400 : 600, color: withAlpha(color, faint ? 0.55 : 0.85), halo: 'rgba(255, 255, 255, 0.7)' }
+    : { role: 'graphic-label', text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, halo: '#ffffff' };
+  if (said.text) {
     const at = shape === 'line' ? (({ x, y }) => ({ x, y: y - 20 * k }))(halfway(points))
       : shape === 'circle' ? points.reduce((top, p) => (p.y < top.y ? p : top)) // the top edge: the centre is often a unit
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
-    if (inMap(at)) labels.push({ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'center', halo: '#ffffff' });
+    if (inMap(at)) labels.push({ kind: 'text', id: graphic.id, x: at.x, y: at.y, align: 'center', ...said });
   }
   if (shape === 'line' && graphic.annotation) { // above the name (or where the name would be)
     const mid = halfway(points);
@@ -13752,6 +13768,7 @@ Object.defineProperties(__exports, {
   "HOSTILE_DASH": { get: () => HOSTILE_DASH, enumerable: true },
   "shapeLayer": { get: () => shapeLayer, enumerable: true },
   "addLabel": { get: () => addLabel, enumerable: true },
+  "addRangeLabel": { get: () => addRangeLabel, enumerable: true },
   "weaponRanges": { get: () => weaponRanges, enumerable: true },
   "createIconCache": { get: () => createIconCache, enumerable: true },
   "markHvt": { get: () => markHvt, enumerable: true },
@@ -13820,6 +13837,19 @@ function addLabel(L, group, layer, graphic, space, doc) {
   if (shape === 'sector') return [L.tooltip(options).setLatLng(space.toLatLng(space.along(graphic.center, graphic.bearing, graphic.radius * 0.66))).setContent(text).addTo(group)];
   layer.bindTooltip(text, options).openTooltip();
   return [];
+}
+
+/**
+ * A weapon range's caption (D83): what it is from and its reach, in the role's colour with no box,
+ * subdued (air defence, indirect fires) or fainter (the rest). On a ring's top edge; along a sector.
+ */
+function addRangeLabel(L, group, graphic, space, doc) {
+  if (!graphic.caption) return [];
+  const ring = shapeOf(graphic.kind) === 'circle';
+  const at = ring ? space.above(graphic.center, graphic.radius) : space.along(graphic.center, graphic.bearing, graphic.radius * 0.66);
+  const tip = L.tooltip({ permanent: true, direction: ring ? 'top' : 'center', offset: [0, 0], className: `range-label role-${graphic.role} is-${graphic.emphasis}`, interactive: false })
+    .setLatLng(space.toLatLng(at)).setContent(doc.createTextNode(graphic.caption)).addTo(group);
+  return [tip];
 }
 
 /** Every unit's weapon ranges as graphics, in the units' space (`positionOf` gives a unit's centre). */
@@ -14190,7 +14220,7 @@ const { mountDrawTool } = __require("src/adapters/ui/views/draw-tool.js");
 const { createMapMessage } = __require("src/adapters/ui/views/map-message.js");
 const { describeError } = __require("src/adapters/ui/views/dom.js");
 const { formationExtent } = __require("src/domain/template-geometry.js");
-const { TEMPLATE_SPACE, shapeLayer, addLabel, weaponRanges, createIconCache, markHvt } = __require("src/adapters/ui/views/drawing.js");
+const { TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } = __require("src/adapters/ui/views/drawing.js");
 const { gridSpacing, roundTo } = __require("src/domain/snap.js");
 const { createSnapSettings, createSnapper, templateSnapTargets } = __require("src/adapters/ui/snapper.js");
 const { createMemoryPrefs } = __require("src/adapters/ui/prefs.js");
@@ -14353,6 +14383,7 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
     for (const g of weaponRanges(shownUnits, (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y }))) { // rings from equipment too (D63)
       const ring = g.kind === 'rangeRing';
       shapeLayer(L, g, TEMPLATE_SPACE, { weight: 1.5, fillOpacity: 0.07, dashArray: null, interactive: false, className: `coverage coverage-${ring ? 'ring' : 'sector'} role-${g.role}` }).addTo(coverage);
+      addRangeLabel(L, coverage, g, TEMPLATE_SPACE, container.ownerDocument);
     }
 
     for (const g of formation.graphics) {
@@ -17742,7 +17773,9 @@ function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg, symbo
   for (const g of ranges) {
     items.push(pathOf(g, 'unit-coverage', 2.5, 0.08));
     const places = g.kind === 'rangeRing' ? [0, 90, 180, 270].map((b) => pointAt(g.center, b, g.radius)) : [0.66, 0.9, 0.45].map((f) => pointAt(g.center, g.bearing, g.radius * f));
-    labelAt(g, ...places.map(toSlide));
+    // The range's caption (D83): what it is from and its reach, in its colour; fainter for direct fires.
+    const faint = g.emphasis === 'faint';
+    labelTextAt(g, { role: 'range-label', text: g.caption, size: (faint ? 11 : 13) * k, weight: faint ? 400 : 600, color: withAlpha(g.color, faint ? 0.55 : 0.85), halo: 'rgba(255, 255, 255, 0.7)' }, ...places.map(toSlide));
   }
   for (const g of template.graphics) {
     if (shapeOf(g.kind) === 'point') { // a ring marker, its code and name to the right (CP 1)
@@ -20718,7 +20751,7 @@ const { coaAsShown } = __require("src/domain/task-org.js");
 const { describeError } = __require("src/adapters/ui/views/dom.js");
 const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
 const { sectorOutlineGeo, destination, initialBearing } = __require("src/domain/geodesy.js");
-const { MAP_SPACE, shapeLayer, addLabel, weaponRanges } = __require("src/adapters/ui/views/drawing.js");
+const { MAP_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges } = __require("src/adapters/ui/views/drawing.js");
 const { createActiveCoa } = __require("src/adapters/ui/active-coa.js");
 const { createMapMessage } = __require("src/adapters/ui/views/map-message.js");
 
@@ -20786,7 +20819,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     // Labels: above the middle of a line, in the middle of an area or ring. Hidden while the graphic
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
-    if (!selected && labelsOn()) parts.push(...addLabel(L, shapes, layer, graphic, MAP_SPACE, map.getContainer().ownerDocument));
+    if (!selected && labelsOn()) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     return { layer, parts };

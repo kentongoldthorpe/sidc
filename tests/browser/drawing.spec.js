@@ -2,7 +2,7 @@
 // the template canvas and the placement preview draw with; this checks the two spaces agree.
 import { describe, it, afterEach, assert } from './runner.js';
 import { sandbox } from './app-fixture.js';
-import { MAP_SPACE, TEMPLATE_SPACE, shapeLayer, addLabel, weaponRanges } from '../../src/adapters/ui/views/drawing.js';
+import { MAP_SPACE, TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges } from '../../src/adapters/ui/views/drawing.js';
 
 const L = window.L;
 let cleanups = [];
@@ -24,14 +24,14 @@ describe('drawing.js: one renderer for the map and the template canvas', () => {
     const flat = mapIn(true);
     const ranges = (space, unit, map, host) => weaponRanges([unit]).map((g) => {
       const layer = shapeLayer(L, g, space, { className: `t-${g.role}` }).addTo(map);
-      addLabel(L, map, layer, g, space, document);
+      addRangeLabel(L, map, g, space, document);
       return [g.kind, host.querySelector(`.t-${g.role}`).getAttribute('stroke')];
     });
     const onMap = ranges(MAP_SPACE, { id: 'u', sidc: '10061000001211000000', position: { lat: 34, lng: -118 }, facing: 90, weapons: [AD, GUN] }, geo.map, geo.host);
     const onCanvas = ranges(TEMPLATE_SPACE, { id: 'u', sidc: '10061000001211000000', position: { x: 0, y: 0 }, facing: 90, weapons: [AD, GUN] }, flat.map, flat.host);
-    assert.deepEqual(onMap, [['rangeRing', '#7b3fa0'], ['sector', '#c8102e']]);
+    assert.deepEqual(onMap, [['rangeRing', '#1f5fbf'], ['sector', '#d9730d']]);
     assert.deepEqual(onCanvas, onMap);
-    for (const host of [geo.host, flat.host]) assert.deepEqual([...host.querySelectorAll('.graphic-label')].map((l) => l.textContent).sort(), ['Gun', 'SA-15']);
+    for (const host of [geo.host, flat.host]) assert.deepEqual([...host.querySelectorAll('.range-label')].map((l) => [l.textContent, l.classList.contains('is-faint')]).sort(), [['Gun · 2.5 km', true], ['SA-15 · 5 km', false]]);
   });
 
   it('points a sector along the facing in both spaces (east is right)', () => {

@@ -148,8 +148,15 @@ export function withExtras(unit, extras) {
 
 // ---- a unit's weapon ranges on the map ----
 
-/** The colour of a weapon's range, by role, the same on the canvas, the map and slides. */
-export const WEAPON_ROLE_COLORS = Object.freeze({ airDefence: '#7b3fa0', direct: '#c8102e', indirect: '#d9730d', sensor: '#00838f', other: '#5b6157' });
+/** The colour of a weapon's range, by role, the same on the canvas, the map and slides (D83): air defence blue, indirect fires red, direct fires orange. */
+export const WEAPON_ROLE_COLORS = Object.freeze({ airDefence: '#1f5fbf', direct: '#d9730d', indirect: '#c8102e', sensor: '#00838f', other: '#5b6157' });
+
+/** A range in km as read on a ring: 18 km, 2.5 km, 0.8 km. */
+export const rangeKm = (metres) => `${Math.round(metres / 100) / 10} km`;
+/** What a range is from and how far it reaches: "1/7-21 · PLL-09 (122mm) · 18 km" (D83). */
+export const rangeCaption = (unit, weapon) => [unit.label, weapon.name, rangeKm(weapon.maxRange)].filter(Boolean).join(' · ');
+/** How much a range's caption stands out: air defence and indirect fires subdued, the rest fainter still. */
+export const rangeEmphasis = (role) => (role === 'airDefence' || role === 'indirect' ? 'subdued' : 'faint');
 
 /** The side a unit is on, from its SIDC's standard identity (2525D/E digit 4, or 2525C letter 2). */
 export function sideOfSidc(sidc) {
@@ -162,11 +169,12 @@ export function sideOfSidc(sidc) {
  * A unit's weapons as range-ring and sector graphics (not stored: drawn from the unit, D28), in the
  * unit's own space: lat/lng on the map, metres in a template (its `position` is the centre). A
  * sector points along the unit's facing (north, or the direction of attack, when it has none).
- * Ids are "<unit id>:weapon:<n>"; `color` is the weapon role's colour.
+ * Ids are "<unit id>:weapon:<n>"; `color` is the weapon role's colour; `caption` what is written on it.
  */
 export function coverageGraphics(unit) {
   const side = sideOfSidc(unit.sidc);
+  const said = (w) => ({ caption: rangeCaption(unit, w), emphasis: rangeEmphasis(w.role) });
   return (unit.weapons ?? []).map((w, i) => ((w.arc ?? 360) >= 360 && !w.minRange
-    ? { id: `${unit.id}:weapon:${i}`, kind: 'rangeRing', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, role: w.role }
-    : { id: `${unit.id}:weapon:${i}`, kind: 'sector', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, ...(w.minRange ? { minRadius: w.minRange } : {}), bearing: unit.facing ?? 0, arc: w.arc, role: w.role }));
+    ? { id: `${unit.id}:weapon:${i}`, kind: 'rangeRing', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, role: w.role, ...said(w) }
+    : { id: `${unit.id}:weapon:${i}`, kind: 'sector', side, color: WEAPON_ROLE_COLORS[w.role], label: w.name, center: unit.position, radius: w.maxRange, ...(w.minRange ? { minRadius: w.minRange } : {}), bearing: unit.facing ?? 0, arc: w.arc, role: w.role, ...said(w) }));
 }

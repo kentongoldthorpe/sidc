@@ -64,6 +64,19 @@ export function addLabel(L, group, layer, graphic, space, doc) {
   return [];
 }
 
+/**
+ * A weapon range's caption (D83): what it is from and its reach, in the role's colour with no box,
+ * subdued (air defence, indirect fires) or fainter (the rest). On a ring's top edge; along a sector.
+ */
+export function addRangeLabel(L, group, graphic, space, doc) {
+  if (!graphic.caption) return [];
+  const ring = shapeOf(graphic.kind) === 'circle';
+  const at = ring ? space.above(graphic.center, graphic.radius) : space.along(graphic.center, graphic.bearing, graphic.radius * 0.66);
+  const tip = L.tooltip({ permanent: true, direction: ring ? 'top' : 'center', offset: [0, 0], className: `range-label role-${graphic.role} is-${graphic.emphasis}`, interactive: false })
+    .setLatLng(space.toLatLng(at)).setContent(doc.createTextNode(graphic.caption)).addTo(group);
+  return [tip];
+}
+
 /** Every unit's weapon ranges as graphics, in the units' space (`positionOf` gives a unit's centre). */
 export function weaponRanges(units, positionOf = (u) => u.position) {
   return units.flatMap((u) => coverageGraphics({ ...u, position: positionOf(u) }).map((g) => ({ ...g, coverage: true, unitId: u.id })));

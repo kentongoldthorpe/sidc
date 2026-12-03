@@ -316,10 +316,12 @@ describe('unit extras on the slide (D28)', () => {
   const rich = { ...unit('A', 34.1, -117.3, 'AD Bty'), hvt: true, facing: 90, weapons: [{ name: 'SA-15', role: 'airDefence', maxRange: 5000, arc: 360 }, { name: 'Gun', role: 'direct', maxRange: 2500, arc: 60 }] };
   const s = () => slide({ coa: { ...COA, symbols: [rich] } });
 
-  it('draws each weapon range from the unit, under the drawn graphics, with its name', () => {
+  it('draws each weapon range from the unit, under the drawn graphics, saying what it is from and its reach (D83)', () => {
     assert.deepEqual(byRole(s(), 'unit-coverage').map((i) => i.id), ['A:weapon:0', 'A:weapon:1']);
-    const labels = byRole(s(), 'graphic-label').map((i) => i.text);
-    assert.ok(labels.includes('SA-15') && labels.includes('Gun'));
+    const labels = byRole(s(), 'range-label');
+    assert.deepEqual(labels.map((i) => i.text), ['AD Bty · SA-15 · 5 km', 'AD Bty · Gun · 2.5 km']);
+    assert.ok(labels[1].size < labels[0].size && labels[1].weight < labels[0].weight, 'direct fires fainter than air defence');
+    assert.deepEqual(byRole(s(), 'unit-coverage').map((i) => i.color), ['#1f5fbf', '#d9730d']);
   });
 
   it('badges an HVT under its symbol and says so in the legend', () => {

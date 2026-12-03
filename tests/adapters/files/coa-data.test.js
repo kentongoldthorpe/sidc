@@ -248,7 +248,7 @@ describe('GeoJSON v2 and the weapons CSV (Epic 5 X-2)', () => {
     });
     const ranges = doc.features.filter((f) => f.properties.layer === 'weapon');
     assert.deepEqual(ranges.map((f) => [f.geometry.type, f.properties.weapon_name, f.properties.max_m, f.properties.bearing_deg, f.properties.stroke]), [
-      ['Polygon', 'SA-15', 12000, 0, '#7b3fa0'], ['Polygon', 'Gun', 2500, 90, '#c8102e'],
+      ['Polygon', 'SA-15', 12000, 0, '#1f5fbf'], ['Polygon', 'Gun', 2500, 90, '#d9730d'],
     ]);
   });
 

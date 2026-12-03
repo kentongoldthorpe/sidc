@@ -46,7 +46,7 @@ describe('writeKml', () => {
     assert.match(kml, /<LineString><tessellate>1<\/tessellate><coordinates>-118,34,0 -117.9,34.1,0<\/coordinates><\/LineString>/);
     assert.equal((kml.match(/<Polygon>/g) ?? []).length, 2, 'the sector and the weapon range');
     assert.match(kml, /<LineStyle><color>ff1b02d0<\/color>/, 'hostile red as aabbggrr');
-    assert.match(kml, /<LineStyle><color>e6a03f7b<\/color>/, 'air-defence purple');
+    assert.match(kml, /<LineStyle><color>e6bf5f1f<\/color>/, 'air-defence blue');
   });
 
   it('uses the unit\'s symbol icon when one is given (KMZ)', () => {

@@ -437,6 +437,14 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .unit-marker.is-hvt { overflow: visible; }
 /* A unit's weapon ranges (D28): thinner than drawn graphics, not clickable. */
 .unit-coverage { pointer-events: none; }
+/* A weapon range's caption (D83): no box, the role's colour, subdued; direct fires and the rest fainter still. */
+.range-label { background: none; border: none; box-shadow: none; padding: 0; font-size: 10px; font-weight: 600; white-space: nowrap; color: #5b6157; opacity: 0.75; text-shadow: 0 0 2px #fff, 0 0 2px #fff; pointer-events: none; }
+.range-label::before { display: none; }
+.range-label.role-airDefence { color: #1f5fbf; }
+.range-label.role-indirect { color: #c8102e; }
+.range-label.role-direct { color: #d9730d; }
+.range-label.role-sensor { color: #00838f; }
+.range-label.is-faint { font-size: 9px; font-weight: 500; opacity: 0.45; }
 /* Linked SITTEMPs (D30) */
 .linked-coa { padding: 8px 10px; border: 1px solid var(--color-border); border-radius: 6px; background: var(--color-surface); }
 .linked-coa .link-changed { color: #b45309; }

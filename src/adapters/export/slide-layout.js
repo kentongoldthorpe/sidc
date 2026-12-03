@@ -116,12 +116,17 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     });
   }
   const labels = [];
-  if (graphicText(graphic)) {
+  const faint = graphic.emphasis === 'faint';
+  // A weapon range says what it is from and its reach, in its colour, subdued (D83).
+  const said = weapon
+    ? { role: 'range-label', text: graphic.caption ?? '', size: (faint ? 11 : 13) * k, weight: faint ? 400 : 600, color: withAlpha(color, faint ? 0.55 : 0.85), halo: 'rgba(255, 255, 255, 0.7)' }
+    : { role: 'graphic-label', text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, halo: '#ffffff' };
+  if (said.text) {
     const at = shape === 'line' ? (({ x, y }) => ({ x, y: y - 20 * k }))(halfway(points))
       : shape === 'circle' ? points.reduce((top, p) => (p.y < top.y ? p : top)) // the top edge: the centre is often a unit
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
-    if (inMap(at)) labels.push({ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'center', halo: '#ffffff' });
+    if (inMap(at)) labels.push({ kind: 'text', id: graphic.id, x: at.x, y: at.y, align: 'center', ...said });
   }
   if (shape === 'line' && graphic.annotation) { // above the name (or where the name would be)
     const mid = halfway(points);

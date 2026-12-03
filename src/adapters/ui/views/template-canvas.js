@@ -14,7 +14,7 @@ import { mountDrawTool } from './draw-tool.js';
 import { createMapMessage } from './map-message.js';
 import { describeError } from './dom.js';
 import { formationExtent } from '../../../domain/template-geometry.js';
-import { TEMPLATE_SPACE, shapeLayer, addLabel, weaponRanges, createIconCache, markHvt } from './drawing.js';
+import { TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } from './drawing.js';
 import { gridSpacing, roundTo } from '../../../domain/snap.js';
 import { createSnapSettings, createSnapper, templateSnapTargets } from '../snapper.js';
 import { createMemoryPrefs } from '../prefs.js';
@@ -177,6 +177,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     for (const g of weaponRanges(shownUnits, (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y }))) { // rings from equipment too (D63)
       const ring = g.kind === 'rangeRing';
       shapeLayer(L, g, TEMPLATE_SPACE, { weight: 1.5, fillOpacity: 0.07, dashArray: null, interactive: false, className: `coverage coverage-${ring ? 'ring' : 'sector'} role-${g.role}` }).addTo(coverage);
+      addRangeLabel(L, coverage, g, TEMPLATE_SPACE, container.ownerDocument);
     }
 
     for (const g of formation.graphics) {
