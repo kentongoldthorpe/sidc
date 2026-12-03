@@ -16,6 +16,7 @@ import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
 import { avenueOutline, corridorSymbol, readCorridorSize } from '../../domain/mobility.js';
+import { isTask, taskSymbol } from '../../domain/tactical-task.js';
 
 const HVT_COLOR = '#c8102e';
 import { wrapLng } from '../../shared/values.js';
@@ -121,6 +122,12 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
       }
     }
   }
+  // A tactical task is its symbol, not its points (D88).
+  const task = isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points) : null;
+  if (task) {
+    shapes.splice(0, 1, ...task.lines.map((line, i) => ({ kind: 'path', role: 'graphic-task', id: graphic.id, points: flat(line), closed: false, color, width: 4 * k,
+      dash: task.dashed ? [18 * k, 10 * k] : null, fill: task.hollow && i === 0 ? 'rgba(255, 255, 255, 0.4)' : null })));
+  }
   if (graphic.kind === 'axisOfAdvance') {
     const end = points.at(-1);
     const prev = points.at(-2);
@@ -141,7 +148,8 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     ? { role: 'range-label', text: graphic.caption ?? '', size: (faint ? 11 : 13) * k, weight: faint ? 400 : 600, color: withAlpha(color, faint ? 0.55 : 0.85), halo: 'rgba(255, 255, 255, 0.7)' }
     : { role: 'graphic-label', text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, halo: '#ffffff' };
   if (said.text) {
-    const at = shape === 'line' ? (({ x, y }) => ({ x, y: y - 20 * k }))(halfway(points))
+    const at = task ? toSlide(task.textAt.lat, task.textAt.lng)
+      : shape === 'line' ? (({ x, y }) => ({ x, y: y - 20 * k }))(halfway(points))
       : shape === 'circle' ? points.reduce((top, p) => (p.y < top.y ? p : top)) // the top edge: the centre is often a unit
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };

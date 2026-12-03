@@ -241,6 +241,19 @@ describe('lines, areas and range rings on the slide (COA-8.3)', () => {
     assert.equal(byRole(typed, 'graphic-label')[0].text, 'MC 1 · 2.76 km');
   });
 
+  it('draws a tactical task as its symbol, its letter and name on it (D88)', () => {
+    const points = [{ lat: 34.05, lng: -117.4 }, { lat: 34.1, lng: -117.4 }];
+    const s = withGraphics([{ id: 'b', kind: 'block', side: 'hostile', label: '3-21', points }, { id: 'c', kind: 'counterattack', side: 'hostile', label: '', points }]);
+    assert.equal(graphic(s, 'b'), undefined, 'the line itself is not drawn');
+    const parts = byRole(s, 'graphic-task');
+    assert.equal(parts.filter((x) => x.id === 'b').length, 2, 'a stem and a bar');
+    assert.equal(parts.find((x) => x.id === 'b').dash, null);
+    const catk = parts.find((x) => x.id === 'c');
+    assert.equal(catk.dash.length, 2, 'a counterattack is dashed');
+    assert.match(catk.fill, /^rgba\(255, 255, 255/);
+    assert.deepEqual(byRole(s, 'graphic-label').map((l) => l.text).sort(), ['B 3-21', 'CATK']);
+  });
+
   it('draws a line through its points, placed like the units (Web Mercator)', () => {
     const s = withGraphics([LINE]);
     const path = graphic(s, 'g1');

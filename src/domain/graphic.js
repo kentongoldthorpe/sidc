@@ -12,10 +12,12 @@
 import { parseLatLng } from './lat-lng.js';
 import { distanceText } from './measure.js';
 import { corridorWidth } from './mobility.js';
+import { TASK_KINDS, isTask, taskText } from './tactical-task.js';
 
 export const GRAPHIC_KINDS = Object.freeze({
   phaseLine: 'line', boundary: 'line', axisOfAdvance: 'line', route: 'line', line: 'line',
   avenueOfApproach: 'line', mobilityCorridor: 'line', // the MCOO's own symbols (D87, mobility.js)
+  ...Object.fromEntries(TASK_KINDS.map((k) => [k, 'line'])), // tactical tasks: screen, block, counterattack… (D88, tactical-task.js)
   objective: 'area', assemblyArea: 'area', engagementArea: 'area', area: 'area',
   nai: 'area', tai: 'area', // named and target areas of interest (the event template)
   checkpoint: 'point', decisionPoint: 'point', keyTerrain: 'point', contactPoint: 'point', point: 'point',
@@ -30,6 +32,7 @@ export const AREA_CODES = Object.freeze({ nai: 'NAI', tai: 'TAI' });
 export const graphicText = (g) => {
   // A mobility corridor says its measured width after its name (D87).
   if (g.kind === 'mobilityCorridor' && g.points?.length > 1) return [g.label, distanceText(corridorWidth(g.points))].filter(Boolean).join(' · ');
+  if (isTask(g.kind)) return taskText(g); // its letter, then its name: S 9-21 (D88)
   const code = POINT_CODES[g.kind] ?? AREA_CODES[g.kind];
   if (!code) return g.label ?? '';
   return g.label && !g.label.toUpperCase().startsWith(code) ? `${code} ${g.label}` : g.label || code; // "NAI 3" typed in full stays as it is

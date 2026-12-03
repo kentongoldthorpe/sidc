@@ -65,6 +65,8 @@ export const VALUES = Object.freeze([
   'nai', 'tai', 'checkpoint', 'decisionPoint', 'keyTerrain', 'contactPoint', 'point',
   // D87
   'avenueOfApproach', 'mobilityCorridor',
+  // D88
+  'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush',
 ]);
 const VALUE_INDEX = new Map(VALUES.map((v, i) => [v, i]));
 

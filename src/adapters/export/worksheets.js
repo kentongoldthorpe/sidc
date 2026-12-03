@@ -13,6 +13,7 @@
 // column heading is the CSV column it is typed into, so transcription is mechanical. Blank worksheets
 // have no COA; pre-filled ones list the COA's items and leave blank lines for additions.
 import { toMgrs } from '../../domain/mgrs.js';
+import { TASKS } from '../../domain/tactical-task.js';
 
 export const WORKSHEET_KINDS = Object.freeze(['units', 'lines', 'changes']);
 export const PAPERS = Object.freeze({
@@ -28,6 +29,7 @@ export const KIND_CODES = Object.freeze({
   PL: 'phaseLine', BDY: 'boundary', AXIS: 'axisOfAdvance', RTE: 'route', LN: 'line', AOA: 'avenueOfApproach', MC: 'mobilityCorridor',
   OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', NAI: 'nai', TAI: 'tai', RING: 'rangeRing', SECT: 'sector',
   CP: 'checkpoint', DP: 'decisionPoint', KT: 'keyTerrain', CTP: 'contactPoint', PT: 'point',
+  ...Object.fromEntries(Object.entries(TASKS).map(([k, t]) => [t.code, k])), // tactical tasks: SCR, BLK, CATK… (D88)
 });
 const CODE_OF = Object.freeze(Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k, c])));
 /** Side letters, as written on paper. */

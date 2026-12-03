@@ -325,6 +325,18 @@
             "line",
             "avenueOfApproach",
             "mobilityCorridor",
+            "screen",
+            "guard",
+            "cover",
+            "block",
+            "fix",
+            "disrupt",
+            "delay",
+            "withdraw",
+            "counterattack",
+            "attackByFire",
+            "supportByFire",
+            "ambush",
             "objective",
             "assemblyArea",
             "engagementArea",
@@ -339,7 +351,7 @@
             "rangeRing",
             "sector"
           ],
-          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
+          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes), and the tactical tasks screen, guard, cover, block, fix, disrupt, delay, withdraw, counterattack, attackByFire, supportByFire, ambush (first point: the unit or one flank; last point: where the task takes effect or the other flank; a counterattack follows all its points). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
         },
         "side": {
           "enum": [
@@ -416,7 +428,19 @@
                   "route",
                   "line",
                   "avenueOfApproach",
-                  "mobilityCorridor"
+                  "mobilityCorridor",
+                  "screen",
+                  "guard",
+                  "cover",
+                  "block",
+                  "fix",
+                  "disrupt",
+                  "delay",
+                  "withdraw",
+                  "counterattack",
+                  "attackByFire",
+                  "supportByFire",
+                  "ambush"
                 ]
               }
             }

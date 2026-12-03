@@ -5,10 +5,12 @@ import { el, describeError } from './dom.js';
 import { readTypedPoints } from '../../../domain/typed-points.js';
 import { GRAPHIC_KINDS, SIDES, graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { createActiveCoa } from '../active-coa.js';
+import { TASKS, isTask } from '../../../domain/tactical-task.js';
 
 export const KIND_NAMES = Object.freeze({
   phaseLine: 'Phase line', boundary: 'Boundary', axisOfAdvance: 'Axis of advance', route: 'Route', line: 'Line',
   avenueOfApproach: 'Avenue of approach', mobilityCorridor: 'Mobility corridor (its width)',
+  ...Object.fromEntries(Object.entries(TASKS).map(([k, t]) => [k, t.name])), // tactical tasks (D88)
   objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area', nai: 'NAI (named area of interest)', tai: 'TAI (target area of interest)',
   checkpoint: 'Checkpoint', decisionPoint: 'Decision point', keyTerrain: 'Key terrain', contactPoint: 'Contact point', point: 'Point',
   rangeRing: 'Range ring', sector: 'Sector of fire',
@@ -27,7 +29,7 @@ function parseKm(text) {
 }
 
 function kindSelect(name, kinds) {
-  const grouped = SHAPE_GROUPS.map(([shape, label]) => [label, kinds.filter((k) => GRAPHIC_KINDS[k] === shape)]).filter(([, ks]) => ks.length);
+  const grouped = [...SHAPE_GROUPS.map(([shape, label]) => [label, kinds.filter((k) => GRAPHIC_KINDS[k] === shape && !isTask(k))]), ['Tactical tasks', kinds.filter(isTask)]].filter(([, ks]) => ks.length);
   const options = (ks) => ks.map((k) => el('option', { attrs: { value: k }, text: KIND_NAMES[k] }));
   return el('select', { attrs: { name } }, ...(grouped.length > 1 ? grouped.map(([label, ks]) => el('optgroup', { attrs: { label } }, ...options(ks))) : options(kinds)));
 }
@@ -54,6 +56,7 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
   const drawArc = el('input', { attrs: { name: 'draw-arc', inputmode: 'decimal', autocomplete: 'off', value: '60' } });
   const drawBearing = el('input', { attrs: { name: 'draw-bearing', inputmode: 'decimal', autocomplete: 'off', placeholder: 'or click the direction' } });
   const sectorRow = el('div', { class: 'position' }, field('Arc (°)', drawArc), field('Bearing (°, typed points)', drawBearing));
+  const drawHint = el('p', { class: 'hint', attrs: { 'data-draw-hint': '' } }); // a tactical task: where its points go (D88)
   const drawButton = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Draw', on: { click: onDraw } });
   const drawStatus = el('p', { class: 'status', attrs: { role: 'status' } });
   // Typed points: drawing without a mouse (keyboard and screen-reader users, coordinates from orders).
@@ -64,11 +67,13 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
     el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, text: 'Add from points', on: { click: onAddTyped } })));
   const drawForm = el('fieldset', { class: 'group draw-form' }, el('legend', { text: 'New line, area or ring' }),
     el('div', { class: 'position' }, field('Kind', drawKind), field('Side', drawSide)),
-    field('Label', drawLabel), radiusRow, sectorRow, el('div', { class: 'actions' }, drawButton), typedRow, drawStatus);
+    field('Label', drawLabel), drawHint, radiusRow, sectorRow, el('div', { class: 'actions' }, drawButton), typedRow, drawStatus);
   const showShapeFields = () => {
     const shape = shapeOf(drawKind.value);
     radiusRow.hidden = shape !== 'circle' && shape !== 'sector';
     sectorRow.hidden = shape !== 'sector';
+    drawHint.hidden = !isTask(drawKind.value);
+    drawHint.textContent = isTask(drawKind.value) ? `Click ${TASKS[drawKind.value].points}. The symbol is drawn between the first and last point.` : '';
   };
   drawKind.addEventListener('change', showShapeFields);
   showShapeFields();

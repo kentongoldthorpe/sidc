@@ -126,7 +126,7 @@ Each entry of a COA's `graphics` list is one of three shapes. Its `kind` decides
 
 | Shape | `kind` | Geometry |
 |---|---|---|
-| Line | `phaseLine`, `boundary`, `axisOfAdvance` (arrow at the last point), `route`, `line`, `avenueOfApproach` (hollow arrow), `mobilityCorridor` (the width across a gap, first to last point) | `points`: 2 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`, in order |
+| Line | `phaseLine`, `boundary`, `axisOfAdvance` (arrow at the last point), `route`, `line`, `avenueOfApproach` (hollow arrow), `mobilityCorridor` (the width across a gap, first to last point), the tactical tasks `screen`, `guard`, `cover`, `block`, `fix`, `disrupt`, `delay`, `withdraw`, `counterattack`, `attackByFire`, `supportByFire`, `ambush` (drawn between the first and last point; a counterattack along all of them) | `points`: 2 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`, in order |
 | Area | `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai` | `points`: 3 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`. Don't repeat the first point at the end; the area is closed automatically |
 | Point | `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` | `points`: exactly one `{ "lat", "lng" }` or `{ "mgrs" }` |
 | Range ring | `rangeRing` | `center`: `{ "lat", "lng" }` or `{ "mgrs" }`, and `radius`: metres, more than 0, at most 5 000 000 |

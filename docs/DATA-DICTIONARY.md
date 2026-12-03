@@ -154,7 +154,7 @@ storage, slides.
 | Field | Type | Notes |
 |---|---|---|
 | `id` | text | |
-| `kind` | text | lines `phaseLine`, `boundary`, `axisOfAdvance`, `route`, `line`, `avenueOfApproach`, `mobilityCorridor` (D87); areas `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai`; points `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` (one point); `rangeRing`; `sector` |
+| `kind` | text | lines `phaseLine`, `boundary`, `axisOfAdvance`, `route`, `line`, `avenueOfApproach`, `mobilityCorridor` (D87), the tactical tasks `screen`, `guard`, `cover`, `block`, `fix`, `disrupt`, `delay`, `withdraw`, `counterattack`, `attackByFire`, `supportByFire`, `ambush` (D88: first point the unit or one flank, last point where the task takes effect or the other flank); areas `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai`; points `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` (one point); `rangeRing`; `sector` |
 | `side` | text | `friendly`, `hostile`, `neutral`, `unknown`: the colour |
 | `label` | text | ≤ 40 |
 | `annotation` | text | lines only, optional, ≤ 40: a second line of text above the line, e.g. a time or `H+2` |

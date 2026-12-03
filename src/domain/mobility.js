@@ -35,7 +35,7 @@ export function readCorridorSize(text) {
 export const corridorSize = (metres, override = '') => readCorridorSize(override) ?? CORRIDOR_SIZES.find((s) => metres >= s.min);
 
 /** A flat plane through `origin`: metres east (x) and north (y). */
-function plane(origin) {
+export function plane(origin) {
   const k = (Math.PI / 180) * EARTH_RADIUS;
   const kx = k * Math.cos((origin.lat * Math.PI) / 180);
   return {
