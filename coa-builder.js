@@ -11435,12 +11435,15 @@ function mapAreaRatio(aspect) {
  *           legendSymbols?: object[] }} input
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
+ * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
+ * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols }) {
+function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa }) {
+  const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
-  const items = slideChrome({ W, H, marking, title: coa.name, dtg, version: coaFingerprint(coa) });
+  const items = slideChrome({ W, H, marking, title: coa.name, dtg, version: coaFingerprint(versionOf) });
 
   // ---- map: edge to edge between the strip and the bottom banner; the frame fills it exactly ----
   const map = { x: 0, y: bannerH + headerH, w: W, h: H - 2 * bannerH - headerH };
@@ -11482,8 +11485,9 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   // Lines, areas and range rings: over the grid, under the units (the clip trims what sticks out).
   const inMap = (p) => p.x >= map.x && p.x <= map.x + map.w && p.y >= map.y && p.y <= map.y + map.h;
   // A unit's weapon ranges come first, thinner, so drawn lines and areas stay on top (D28).
-  const ranges = coa.symbols.flatMap((u) => coverageGraphics(u)).map((g) => graphicItems(g, toSlide, k, inMap, { weapon: true }));
-  const drawn = [...ranges, ...coa.graphics.map((g) => graphicItems(g, toSlide, k, inMap))];
+  const silent = ({ shapes }) => ({ shapes, labels: [] });
+  const ranges = coa.symbols.flatMap((u) => coverageGraphics(u)).filter((g) => rangeShown(g.role)).map((g) => graphicItems(g, toSlide, k, inMap, { weapon: true })).map(unitLabels ? (d) => d : silent);
+  const drawn = [...ranges, ...coa.graphics.map((g) => (g.noLabel ? silent(graphicItems(g, toSlide, k, inMap)) : graphicItems(g, toSlide, k, inMap)))];
   drawn.forEach(({ shapes }) => items.push(...shapes));
   drawn.forEach(({ labels }) => items.push(...labels));
 
@@ -14663,11 +14667,13 @@ Object.defineProperties(__exports, {
   "RANGE_GROUPS": { get: () => RANGE_GROUPS, enumerable: true },
   "createLayersStore": { get: () => createLayersStore, enumerable: true },
   "withLayers": { get: () => withLayers, enumerable: true },
+  "asShownOnMap": { get: () => asShownOnMap, enumerable: true },
 });
 // The project's layers (Epic 8, D52): its own graphics (an event template, obstacles, boundaries),
 // kept as COA documents marked `layer` and drawn under every COA. This store holds them whole, for
 // the map, slides and printed overlays, and follows every change made to them.
 const { coalesce } = __require("src/adapters/ui/views/coalesce.js");
+const { isGridGraphic } = __require("src/domain/zone-grid.js");
 
 /** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
 const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
@@ -14751,6 +14757,24 @@ function withLayers(coa, layers) {
   const under = layers.filter((l) => l.layer?.slides !== false && l.id !== coa.id)
     .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })));
   return under.length ? { ...coa, graphics: [...under, ...coa.graphics] } : coa;
+}
+
+/**
+ * A COA as the map shows it now (D93), for a slide: under it the layers that go on slides and are
+ * shown on the map; its zone grid only if that is on; graphics whose names are off marked `noLabel`.
+ * @param {object} coa
+ * @param {object} store the layers store
+ * @returns {{ coa: object, view: { unitLabels: boolean, rangeShown: (role: string) => boolean } }}
+ *   view: whether units carry their text, and which weapon ranges are drawn
+ */
+function asShownOnMap(coa, store) {
+  if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
+  const quiet = (g) => ({ ...g, noLabel: true });
+  const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
+    .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
+  const labels = store.labelsFor(coa);
+  const own = coa.graphics.filter((g) => store.zoneGrid() || !isGridGraphic(g)).map(labels ? (g) => g : quiet);
+  return { coa: { ...coa, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
 }
 });
 
@@ -20867,7 +20891,7 @@ const { createMemoryPrefs } = __require("src/adapters/ui/prefs.js");
 const { ASPECTS } = __require("src/domain/frame.js");
 const { textColorOn } = __require("src/adapters/export/colors.js");
 const { layoutSlide, formatDtg, slideFileName, mapAreaRatio } = __require("src/adapters/export/slide-layout.js");
-const { withLayers } = __require("src/adapters/ui/layers-store.js");
+const { withLayers, asShownOnMap } = __require("src/adapters/ui/layers-store.js");
 const { paintSlide, canvasToPng, downloadBlob, svgToPng } = __require("src/adapters/export/paint-slide.js");
 const { buildKmz } = __require("src/adapters/exchange/kmz.js");
 const { buildTakPackage } = __require("src/adapters/exchange/cot.js");
@@ -20962,6 +20986,9 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   const frameAo = el('button', { attrs: { type: 'button', hidden: true }, dataset: { frameAo: '' }, text: 'Frame the area of operations', on: { click: onFrameAo } });
   const offAo = aoStore?.subscribe((ao) => { frameAo.hidden = !ao; }) ?? null;
   frameAo.hidden = !aoStore?.get();
+  let asOnMap = prefs.get('slidesAsOnMap', true) !== false; // D93
+  const asOnMapToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-as-on-map' }, on: { change: (e) => { asOnMap = e.target.checked; prefs.set('slidesAsOnMap', asOnMap); } } });
+  asOnMapToggle.checked = asOnMap;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -21004,7 +21031,8 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
       el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, text: 'Save marking', on: { click: onSaveMarking } }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slides (PNG)' }),
       el('div', { class: 'actions' }, exportPng, exportAll),
-      el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' }))),
+      el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
+      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -21094,17 +21122,22 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   async function renderSlide(coaOnly, frame, dtg) {
     // The project's layers under the COA (Epic 8); its units as task-organised (D60).
     const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
-    const target = withLayers(orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly, layers?.get() ?? []);
+    const organised = orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly;
+    const whole = withLayers(organised, layers?.get() ?? []);
+    // As the map shows it (D93): hidden layers, names, range rings and the zone grid follow the Layers section.
+    const shown = asOnMap && layers ? asShownOnMap(organised, layers) : { coa: whole, view: {} };
+    const target = shown.coa;
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
     const size = Math.round(SLIDE_SYMBOL_SIZE * k);
-    const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
+    const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
+    const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.
     const plain = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
     const failed = [...previews, ...plain].find((r) => !r.ok);
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value),
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole,
     });
     return { ok: true, png: await canvasToPng(await paintSlide(slide, root.ownerDocument)), fileName: slideFileName(target.name, dtg) };
   }

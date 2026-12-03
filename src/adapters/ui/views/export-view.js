@@ -6,7 +6,7 @@ import { createMemoryPrefs } from '../prefs.js';
 import { ASPECTS } from '../../../domain/frame.js';
 import { textColorOn } from '../../export/colors.js';
 import { layoutSlide, formatDtg, slideFileName, mapAreaRatio } from '../../export/slide-layout.js';
-import { withLayers } from '../layers-store.js';
+import { withLayers, asShownOnMap } from '../layers-store.js';
 import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/paint-slide.js';
 import { buildKmz } from '../../exchange/kmz.js';
 import { buildTakPackage } from '../../exchange/cot.js';
@@ -101,6 +101,9 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   const frameAo = el('button', { attrs: { type: 'button', hidden: true }, dataset: { frameAo: '' }, text: 'Frame the area of operations', on: { click: onFrameAo } });
   const offAo = aoStore?.subscribe((ao) => { frameAo.hidden = !ao; }) ?? null;
   frameAo.hidden = !aoStore?.get();
+  let asOnMap = prefs.get('slidesAsOnMap', true) !== false; // D93
+  const asOnMapToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-as-on-map' }, on: { change: (e) => { asOnMap = e.target.checked; prefs.set('slidesAsOnMap', asOnMap); } } });
+  asOnMapToggle.checked = asOnMap;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -143,7 +146,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, text: 'Save marking', on: { click: onSaveMarking } }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slides (PNG)' }),
       el('div', { class: 'actions' }, exportPng, exportAll),
-      el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' }))),
+      el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
+      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -233,17 +237,22 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   async function renderSlide(coaOnly, frame, dtg) {
     // The project's layers under the COA (Epic 8); its units as task-organised (D60).
     const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
-    const target = withLayers(orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly, layers?.get() ?? []);
+    const organised = orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly;
+    const whole = withLayers(organised, layers?.get() ?? []);
+    // As the map shows it (D93): hidden layers, names, range rings and the zone grid follow the Layers section.
+    const shown = asOnMap && layers ? asShownOnMap(organised, layers) : { coa: whole, view: {} };
+    const target = shown.coa;
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
     const size = Math.round(SLIDE_SYMBOL_SIZE * k);
-    const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
+    const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
+    const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.
     const plain = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
     const failed = [...previews, ...plain].find((r) => !r.ok);
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value),
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole,
     });
     return { ok: true, png: await canvasToPng(await paintSlide(slide, root.ownerDocument)), fileName: slideFileName(target.name, dtg) };
   }

@@ -355,6 +355,21 @@ describe('unit extras on the slide (D28)', () => {
   const rich = { ...unit('A', 34.1, -117.3, 'AD Bty'), hvt: true, facing: 90, weapons: [{ name: 'SA-15', role: 'airDefence', maxRange: 5000, arc: 360 }, { name: 'Gun', role: 'direct', maxRange: 2500, arc: 60 }] };
   const s = () => slide({ coa: { ...COA, symbols: [rich] } });
 
+  it('follows the map\'s choices when given them: ranges by type, names off, the version unchanged (D93)', () => {
+    const line = { id: 'g1', kind: 'phaseLine', side: 'friendly', label: 'PL GOLD', points: [{ lat: 34.1, lng: -117.4 }, { lat: 34.1, lng: -117.2 }] };
+    const coa = { ...COA, symbols: [rich], graphics: [line, { ...line, id: 'g2', label: 'PL HIDDEN', noLabel: true }] };
+    const all = slide({ coa });
+    const cut = slide({ coa, view: { unitLabels: false, rangeShown: (role) => role !== 'direct' }, versionOf: { ...COA, symbols: [rich], graphics: [line] } });
+    assert.deepEqual(byRole(cut, 'unit-coverage').map((i) => i.id), ['A:weapon:0'], 'direct fires off');
+    assert.equal(byRole(cut, 'range-label').length, 0, 'names off: no captions');
+    assert.deepEqual(byRole(cut, 'graphic-label').map((l) => l.text), ['PL GOLD'], 'a graphic marked noLabel is drawn without its name');
+    assert.equal(byRole(cut, 'graphic').length, 2);
+    assert.deepEqual(byRole(all, 'graphic-label').map((l) => l.text), ['PL GOLD']);
+    const same = slide({ coa, view: { unitLabels: false }, versionOf: coa });
+    assert.equal(one(same, 'dtg').text, one(all, 'dtg').text, 'the version printed is that of the COA asked for');
+    assert.notEqual(one(cut, 'dtg').text, one(all, 'dtg').text);
+  });
+
   it('draws each weapon range from the unit, under the drawn graphics, saying what it is from and its reach (D83)', () => {
     assert.deepEqual(byRole(s(), 'unit-coverage').map((i) => i.id), ['A:weapon:0', 'A:weapon:1']);
     const labels = byRole(s(), 'range-label');

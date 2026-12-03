@@ -212,12 +212,15 @@ export function mapAreaRatio(aspect) {
  *           legendSymbols?: object[] }} input
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
+ * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
+ * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa }) {
+  const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
-  const items = slideChrome({ W, H, marking, title: coa.name, dtg, version: coaFingerprint(coa) });
+  const items = slideChrome({ W, H, marking, title: coa.name, dtg, version: coaFingerprint(versionOf) });
 
   // ---- map: edge to edge between the strip and the bottom banner; the frame fills it exactly ----
   const map = { x: 0, y: bannerH + headerH, w: W, h: H - 2 * bannerH - headerH };
@@ -259,8 +262,9 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   // Lines, areas and range rings: over the grid, under the units (the clip trims what sticks out).
   const inMap = (p) => p.x >= map.x && p.x <= map.x + map.w && p.y >= map.y && p.y <= map.y + map.h;
   // A unit's weapon ranges come first, thinner, so drawn lines and areas stay on top (D28).
-  const ranges = coa.symbols.flatMap((u) => coverageGraphics(u)).map((g) => graphicItems(g, toSlide, k, inMap, { weapon: true }));
-  const drawn = [...ranges, ...coa.graphics.map((g) => graphicItems(g, toSlide, k, inMap))];
+  const silent = ({ shapes }) => ({ shapes, labels: [] });
+  const ranges = coa.symbols.flatMap((u) => coverageGraphics(u)).filter((g) => rangeShown(g.role)).map((g) => graphicItems(g, toSlide, k, inMap, { weapon: true })).map(unitLabels ? (d) => d : silent);
+  const drawn = [...ranges, ...coa.graphics.map((g) => (g.noLabel ? silent(graphicItems(g, toSlide, k, inMap)) : graphicItems(g, toSlide, k, inMap)))];
   drawn.forEach(({ shapes }) => items.push(...shapes));
   drawn.forEach(({ labels }) => items.push(...labels));
 

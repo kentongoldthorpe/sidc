@@ -2,6 +2,7 @@
 // kept as COA documents marked `layer` and drawn under every COA. This store holds them whole, for
 // the map, slides and printed overlays, and follows every change made to them.
 import { coalesce } from './views/coalesce.js';
+import { isGridGraphic } from '../../domain/zone-grid.js';
 
 /** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
 export const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
@@ -85,4 +86,22 @@ export function withLayers(coa, layers) {
   const under = layers.filter((l) => l.layer?.slides !== false && l.id !== coa.id)
     .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })));
   return under.length ? { ...coa, graphics: [...under, ...coa.graphics] } : coa;
+}
+
+/**
+ * A COA as the map shows it now (D93), for a slide: under it the layers that go on slides and are
+ * shown on the map; its zone grid only if that is on; graphics whose names are off marked `noLabel`.
+ * @param {object} coa
+ * @param {object} store the layers store
+ * @returns {{ coa: object, view: { unitLabels: boolean, rangeShown: (role: string) => boolean } }}
+ *   view: whether units carry their text, and which weapon ranges are drawn
+ */
+export function asShownOnMap(coa, store) {
+  if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
+  const quiet = (g) => ({ ...g, noLabel: true });
+  const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
+    .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
+  const labels = store.labelsFor(coa);
+  const own = coa.graphics.filter((g) => store.zoneGrid() || !isGridGraphic(g)).map(labels ? (g) => g : quiet);
+  return { coa: { ...coa, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
 }

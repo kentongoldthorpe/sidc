@@ -1,0 +1,42 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { asShownOnMap } from '../../../src/adapters/ui/layers-store.js';
+
+const g = (id, extra = {}) => ({ id, kind: 'phaseLine', side: 'friendly', label: id, points: [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }], ...extra });
+const LAYERS = [
+  { id: 'L1', name: 'EVENT TEMP', layer: { slides: true }, graphics: [g('a')] },
+  { id: 'L2', name: 'MCOO', layer: { slides: true }, graphics: [g('b')] },
+  { id: 'L3', name: 'NOTES', layer: { slides: false }, graphics: [g('c')] },
+];
+const COA = { id: 'C', name: 'SITTEMP', symbols: [], graphics: [g('own'), g('zone', { link: { key: 'grid:zone:z1' } }), g('lane', { link: { key: 'grid:lane:l2' } })] };
+const store = (over = {}) => ({
+  get: () => LAYERS, isShown: () => true, labelsShown: () => true, labelsFor: () => true, zoneGrid: () => true, rangeShown: () => true, ...over,
+});
+
+describe('a COA as the map shows it (D93)', () => {
+  it('with everything on: the layers that go on slides underneath, all named', () => {
+    const { coa, view } = asShownOnMap(COA, store());
+    assert.deepEqual(coa.graphics.map((x) => x.id), ['L1:a', 'L2:b', 'own', 'zone', 'lane']);
+    assert.ok(coa.graphics.every((x) => !x.noLabel));
+    assert.equal(view.unitLabels, true);
+    assert.equal(view.rangeShown('direct'), true);
+  });
+
+  it('leaves out a layer hidden on the map, and the zone grid when it is off', () => {
+    const { coa } = asShownOnMap(COA, store({ isShown: (id) => id !== 'L2', zoneGrid: () => false }));
+    assert.deepEqual(coa.graphics.map((x) => x.id), ['L1:a', 'own']);
+  });
+
+  it('marks graphics whose names are off, layer by layer and for the COA itself; units and ranges follow', () => {
+    const { coa, view } = asShownOnMap(COA, store({ labelsShown: (id) => id !== 'L1', labelsFor: () => false, rangeShown: (role) => role !== 'indirect' }));
+    assert.deepEqual(coa.graphics.filter((x) => x.noLabel).map((x) => x.id), ['L1:a', 'own', 'zone', 'lane']);
+    assert.equal(view.unitLabels, false);
+    assert.equal(view.rangeShown('indirect'), false);
+    assert.equal(COA.graphics[0].noLabel, undefined, 'the COA itself is not changed');
+  });
+
+  it('a layer being exported gets the others, not itself', () => {
+    const { coa } = asShownOnMap(LAYERS[0], store());
+    assert.deepEqual(coa.graphics.map((x) => x.id), ['L2:b', 'a']);
+  });
+});
