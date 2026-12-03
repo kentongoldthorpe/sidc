@@ -285,31 +285,6 @@ describe('map view', () => {
     assert.equal(second.layersRoot.querySelector('input[name="translucent-units"]').checked, true);
   });
 
-  it('can hide the labels (D82): units drawn without their names, the COA unchanged, and remembers it', async () => {
-    const prefs = createMemoryPrefs();
-    const first = await mountMap({ prefs });
-    const { coa, symbols } = await coaWithUnits(first.client, [{ sidc: INFANTRY, label: 'ALPHA-ONE', position: { lat: 0, lng: 0 } }]);
-    first.selection.set(coa.id);
-    await waitFor(() => markers(first.container).length === 1);
-    const svgText = () => markerFor(first.container, symbols[0].id)?.querySelector('svg')?.textContent ?? '';
-    await waitFor(() => /ALPHA-ONE/.test(svgText()));
-    const toggle = first.layersRoot.querySelector('input[name="map-labels"]');
-    assert.equal(toggle.checked, true);
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitFor(() => markerFor(first.container, symbols[0].id)?.querySelector('svg') && !/ALPHA-ONE/.test(svgText()));
-    assert.ok(first.container.classList.contains('labels-hidden'), 'graphic names are hidden by this class');
-    assert.equal((await first.client.ask('coa.get', { coaId: coa.id })).value.symbols[0].label, 'ALPHA-ONE', 'nothing removed');
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    await waitFor(() => /ALPHA-ONE/.test(svgText()));
-    toggle.checked = false;
-    toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    view.destroy(); map.remove(); host.remove(); view = null;
-    const second = await mountMap({ prefs });
-    assert.equal(second.layersRoot.querySelector('input[name="map-labels"]').checked, false);
-  });
-
   it('stops listening and removes its layers on destroy', async () => {
     const { client, other, selection, container, layersRoot, calls } = await mountMap();
     const { coa } = await coaWithUnits(client, [{ sidc: INFANTRY, position: { lat: 0, lng: 0 } }]);

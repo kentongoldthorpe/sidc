@@ -12,6 +12,9 @@ export function createLayersStore({ client, prefs = null }) {
   let destroyed = false;
   const listeners = new Set();
   const hidden = new Set(prefs?.get('hiddenLayers', []) ?? []);
+  // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
+  const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
+  let coaLabels = prefs?.get('mapLabels', true) !== false;
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -35,6 +38,18 @@ export function createLayersStore({ client, prefs = null }) {
       prefs?.set('hiddenLayers', [...hidden]);
       notify();
     },
+    /** Names drawn for this layer on the map. */
+    labelsShown: (id) => !unlabelled.has(id),
+    setLabels(id, shown) {
+      if (shown) unlabelled.delete(id); else unlabelled.add(id);
+      prefs?.set('unlabelledLayers', [...unlabelled]);
+      notify();
+    },
+    /** Names drawn for the selected COA's own units and graphics. */
+    coaLabels: () => coaLabels,
+    setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
+    labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     destroy() { destroyed = true; offs.forEach((off) => off()); listeners.clear(); },

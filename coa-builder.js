@@ -19174,7 +19174,7 @@ const cssVar = (name, fallback) => getComputedStyle(document.documentElement).ge
  *   mgrsGrid: the MGRS overlay (G-1), switched on and off here and remembered (shared with the snapper).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null }) {
+function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null, layers = null }) {
   let destroyed = false;
   let showSeq = 0;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -19209,15 +19209,8 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
     if (on) map.addLayer(mgrsGrid.layer); else map.removeLayer(mgrsGrid.layer);
     prefs.set('mgrsGrid', on);
   };
-  // Labels (D82): off, units are drawn without their name and text modifiers and graphics without their names. Nothing is removed from the COA.
-  let labelsOn = prefs.get('mapLabels', true) !== false;
-  const setLabels = (on) => {
-    labelsOn = on;
-    map.getContainer().classList.toggle('labels-hidden', !on);
-    prefs.set('mapLabels', on);
-    if (store.get()) apply(store.get());
-  };
-  map.getContainer().classList.toggle('labels-hidden', !labelsOn);
+  // Labels (D82, chosen in the Layers section): off, units are drawn without their name and text modifiers. Nothing is removed from the COA.
+  let labelsOn = true;
   const mgrsOn = prefs.get('mgrsGrid', false) === true;
   setMgrs(mgrsOn);
   layersRoot?.replaceChildren(
@@ -19231,9 +19224,6 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'mgrs-grid', checked: mgrsOn }, on: { change: (e) => setMgrs(e.target.checked) } }),
         el('span', { text: 'MGRS grid (over either base map)' })),
-      el('label', { class: 'check' },
-        el('input', { attrs: { type: 'checkbox', name: 'map-labels', checked: labelsOn }, on: { change: (e) => setLabels(e.target.checked) } }),
-        el('span', { text: 'Labels (unit and graphic names)' })),
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'translucent-units', checked: translucent }, on: { change: (e) => setTranslucent(e.target.checked) } }),
         el('span', { text: 'Semi-transparent units (50%)' }))));
@@ -19325,6 +19315,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
     if (switched) fitPending = true;
     if (error) say(describeError(error));
     if (coa === null) { units.clearLayers(); markers.clear(); return; }
+    labelsOn = layers ? layers.labelsFor(coa) : true;
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
     coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
@@ -19380,6 +19371,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
+    ...(layers ? [layers.subscribe(() => { if (store.get() && layers.labelsFor(store.get()) !== labelsOn) apply(store.get()); })] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];
@@ -19394,7 +19386,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
       pickHint?.remove();
       map.off('click', onMapClick);
       document.removeEventListener('keydown', onKeydown);
-      map.getContainer().classList.remove('is-picking', 'units-translucent', 'labels-hidden');
+      map.getContainer().classList.remove('is-picking', 'units-translucent');
       [units, grid, osm, mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
       layersRoot?.replaceChildren();
     },
@@ -20012,6 +20004,9 @@ function createLayersStore({ client, prefs = null }) {
   let destroyed = false;
   const listeners = new Set();
   const hidden = new Set(prefs?.get('hiddenLayers', []) ?? []);
+  // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
+  const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
+  let coaLabels = prefs?.get('mapLabels', true) !== false;
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -20035,6 +20030,18 @@ function createLayersStore({ client, prefs = null }) {
       prefs?.set('hiddenLayers', [...hidden]);
       notify();
     },
+    /** Names drawn for this layer on the map. */
+    labelsShown: (id) => !unlabelled.has(id),
+    setLabels(id, shown) {
+      if (shown) unlabelled.delete(id); else unlabelled.add(id);
+      prefs?.set('unlabelledLayers', [...unlabelled]);
+      notify();
+    },
+    /** Names drawn for the selected COA's own units and graphics. */
+    coaLabels: () => coaLabels,
+    setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
+    labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     destroy() { destroyed = true; offs.forEach((off) => off()); listeners.clear(); },
@@ -20718,7 +20725,7 @@ const MIN_POINTS = { line: 2, area: 3 };
  *   activeCoa: the shared active-COA store (one is created when the layer is mounted on its own).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null }) {
+function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null, layers = null }) {
   let destroyed = false;
   let coa = null;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -20755,6 +20762,8 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     });
   }
 
+  const labelsOn = () => (layers ? layers.labelsFor(coa) : true); // D82: chosen in the Layers section
+
   /** Draw one graphic. @returns {{ layer: object, parts: object[] }} parts: every layer added for it */
   function addShape(graphic) {
     const parts = [];
@@ -20773,7 +20782,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     // Labels: above the middle of a line, in the middle of an area or ring. Hidden while the graphic
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
-    if (!selected) parts.push(...addLabel(L, shapes, layer, graphic, MAP_SPACE, map.getContainer().ownerDocument));
+    if (!selected && labelsOn()) parts.push(...addLabel(L, shapes, layer, graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     return { layer, parts };
@@ -20875,7 +20884,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     const wanted = new Map([...ranges, ...(coa?.graphics ?? [])].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
-      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing()]);
+      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn()]);
       if (drawn.get(graphic.id)?.look === look) continue;
       if (drawn.has(graphic.id)) undraw(graphic.id);
       drawn.set(graphic.id, { look, ...addShape(graphic) });
@@ -20900,6 +20909,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => render())] : []),
+    ...(layers ? [layers.subscribe(() => render())] : []),
     selection.subscribe(() => graphicSelection.set(null)),
     graphicSelection.subscribe(render),
     ...(drawer ? [drawer.subscribe(render)] : []),
@@ -21735,6 +21745,9 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   let renaming = null;
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
   const list = el('ul', { class: 'graphic-items', dataset: { layers: '' }, attrs: { 'aria-label': 'Layers' } });
+  // Labels (D82): the selected COA's own units and graphics; each layer has its own below.
+  const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
+  const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
   const confirmText = el('p', {});
@@ -21745,10 +21758,12 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
       el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onConfirmDelete } })));
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
-    alert, list, form, dialog));
+    el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
+    coaRow, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();
+    coaLabels.checked = layers.coaLabels();
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }
     list.replaceChildren(...all.map((l) => {
@@ -21756,6 +21771,9 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
       const shown = el('input', { attrs: { type: 'checkbox', name: 'layer-shown', 'aria-label': `Show ${l.name} on the map` } });
       shown.checked = layers.isShown(l.id);
       shown.addEventListener('change', () => layers.setShown(l.id, shown.checked));
+      const labels = el('input', { attrs: { type: 'checkbox', name: 'layer-labels', 'aria-label': `Show the names in ${l.name} on the map` } });
+      labels.checked = layers.labelsShown(l.id);
+      labels.addEventListener('change', () => layers.setLabels(l.id, labels.checked));
       const slides = el('input', { attrs: { type: 'checkbox', name: 'layer-slides', 'aria-label': `Put ${l.name} on slides and overlays` } });
       slides.checked = l.layer?.slides !== false;
       slides.addEventListener('change', () => update(l, { layer: { slides: slides.checked } }));
@@ -21768,6 +21786,7 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
         head,
         el('div', { class: 'coa-actions' },
           el('label', { class: 'check' }, shown, el('span', { text: 'Map' })),
+          el('label', { class: 'check' }, labels, el('span', { text: 'Labels' })),
           el('label', { class: 'check' }, slides, el('span', { text: 'Slides' })),
           onZoom && pointsOf(l).length ? el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom to ${l.name}` }, dataset: { zoomLayer: '' }, text: 'Zoom', on: { click: () => onZoom(pointsOf(l)) } }) : null,
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Rename ${l.name}` }, text: 'Rename', on: { click: () => { renaming = l.id; render(); } } }),
@@ -21842,7 +21861,7 @@ function mountLayersOnMap({ L, map, layers, selection }) {
       for (const g of l.graphics) {
         const layer = shapeLayer(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85 });
         group.addLayer(layer);
-        addLabel(L, group, layer, g, MAP_SPACE, doc);
+        if (layers.labelsShown(l.id)) addLabel(L, group, layer, g, MAP_SPACE, doc);
       }
     }
   }
@@ -25148,9 +25167,9 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
     mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs }), // Epic 8
-    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList }),
+    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList, layers }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
-    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper, orbatList }),
+    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper, orbatList, layers }),
     mountDrawTool({ L, map, drawer, snapper }),
     mountGraphicsView({ client, root: root.querySelector('[data-region="graphics"]'), selection, graphicSelection, drawer, activeCoa }),
     exportView,

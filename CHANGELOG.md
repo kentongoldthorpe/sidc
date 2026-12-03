@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Hide the labels on the map** (D82): a *Labels* checkbox in the Map section. Off, units are drawn as the symbol alone and graphics without their names; nothing is removed from the COA.
+- **Hide the labels on the map, layer by layer** (D82): in the Layers section each layer has a *Labels* checkbox, and one more covers the selected COA's own units and graphics. Off, units are drawn as the symbol alone and graphics without their names; nothing is removed.
 - **Strength of an order of battle** (D81): type a percentage in the Orders of battle panel and every unit's equipment is reduced evenly: each count rounded to the nearest whole number, never below 1. The panel says what it came to. The units keep their full numbers, so the strength can be changed or cleared.
 - **Type the forecast in from the weather page, row for row** (D80): the Weather board has a grid with the page's rows in the page's order and a day per pair of columns (0600, 1800). Each cell is typed as it reads on the page (`W 2 kt`, `3 - 17 kt`, `16407.03 m`, `27.41 in/Hg`, `58°F | 44°F`, a dash for no ceiling); the weather picture is a choice. A cell that cannot be read is marked and named. What is kept reads back the same way.
 - **A forecast typed as the weather page shows it** (D79): the forecast CSV (and the workbook's Forecast sheet) now reads a unit after the number (`17045.08 m`, `93%`, `26.99 in/Hg`), a gust range (`4 - 15 kt`: 15), `Trace`, a compass wind (`NW`), and `0600` / `1800` as the two periods of a day. New values: **dew point** (`dew_f` / `dew_c`) and **pressure** (`pressure_inhg`, or hPa / mb). The board and slide show the wind as `NW 315`.

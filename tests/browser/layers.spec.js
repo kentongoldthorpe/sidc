@@ -1,0 +1,79 @@
+// The Layers section: labels on or off for each layer and for the selected COA (D82).
+import { describe, it, afterEach, assert, waitFor } from './runner.js';
+import { createTestApp, sandbox } from './app-fixture.js';
+import { mountMapView } from '../../src/adapters/ui/views/map-view.js';
+import { mountGraphicsLayer } from '../../src/adapters/ui/views/graphics-layer.js';
+import { mountLayersView, mountLayersOnMap } from '../../src/adapters/ui/views/layers-view.js';
+import { createLayersStore } from '../../src/adapters/ui/layers-store.js';
+import { createActiveCoa } from '../../src/adapters/ui/active-coa.js';
+import { createSelection } from '../../src/adapters/ui/selection.js';
+import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
+
+const INFANTRY = '10031000001211000000';
+let cleanups = [];
+afterEach(() => { cleanups.reverse().forEach((f) => f()); cleanups = []; });
+const line = (name) => ({ kind: 'phaseLine', label: name, points: [{ lat: 0, lng: 0 }, { lat: 0, lng: 1 }] });
+
+async function setup(prefs = createMemoryPrefs()) {
+  const { client } = createTestApp();
+  const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+  const unit = (await client.send('symbol.add', { coaId: coa.id, sidc: INFANTRY, label: 'ALPHA-ONE', position: { lat: 0, lng: 0 } })).value.symbol;
+  await client.send('graphic.add', { coaId: coa.id, ...line('PL COA') });
+  const made = [];
+  for (const name of ['EVENT TEMP', 'OBSTACLES']) {
+    const l = (await client.send('coa.create', { name, layer: { slides: true } })).value;
+    await client.send('graphic.add', { coaId: l.id, ...line(`PL ${name}`) });
+    made.push(l);
+  }
+  const host = sandbox();
+  const panel = document.createElement('div');
+  const container = document.createElement('div');
+  container.style.cssText = 'width: 800px; height: 600px;';
+  host.append(panel, container);
+  const map = window.L.map(container, { center: [0, 0], zoom: 6 });
+  const selection = createSelection(coa.id);
+  const activeCoa = createActiveCoa({ client, selection });
+  const layers = createLayersStore({ client, prefs });
+  const views = [
+    mountLayersView({ client, root: panel, layers, selection }),
+    mountLayersOnMap({ L: window.L, map, layers, selection }),
+    mountMapView({ client, L: window.L, map, selection, activeCoa, layers }),
+    mountGraphicsLayer({ client, L: window.L, map, selection, graphicSelection: createSelection(), activeCoa, layers }),
+  ];
+  cleanups.push(() => host.remove(), () => map.remove(), () => layers.destroy(), () => activeCoa.destroy(), () => views.forEach((v) => v.destroy()));
+  await Promise.all([layers.ready, activeCoa.ready, ...views.map((v) => v.ready)]);
+  const names = () => [...container.querySelectorAll('.graphic-label')].map((x) => x.textContent).sort();
+  const unitText = () => container.querySelector(`[data-symbol-id="${unit.id}"] svg`)?.textContent ?? '';
+  const box = (layerName, input) => [...panel.querySelectorAll('[data-layer-id]')].find((li) => li.querySelector('[data-layer-name]').textContent === layerName).querySelector(`[name="${input}"]`);
+  const set = (input, on) => { input.checked = on; input.dispatchEvent(new Event('change', { bubbles: true })); };
+  return { client, coa, made, panel, container, names, unitText, box, set, prefs };
+}
+
+describe('labels by layer (D82)', () => {
+  it('turns the names off for one layer and leaves the others, and the graphics stay', async () => {
+    const s = await setup();
+    await waitFor(() => s.names().length === 3);
+    assert.deepEqual(s.names(), ['PL COA', 'PL EVENT TEMP', 'PL OBSTACLES']);
+    const shapes = s.container.querySelectorAll('path').length;
+    s.set(s.box('EVENT TEMP', 'layer-labels'), false);
+    await waitFor(() => s.names().length === 2);
+    assert.deepEqual(s.names(), ['PL COA', 'PL OBSTACLES']);
+    assert.equal(s.container.querySelectorAll('path').length, shapes, 'the lines are still drawn');
+    s.set(s.box('EVENT TEMP', 'layer-labels'), true);
+    await waitFor(() => s.names().length === 3);
+  });
+
+  it('turns the names off for the selected COA: its units and its graphics, nothing removed; remembered', async () => {
+    const s = await setup();
+    await waitFor(() => /ALPHA-ONE/.test(s.unitText()) && s.names().length === 3);
+    s.set(s.panel.querySelector('[name="coa-labels"]'), false);
+    await waitFor(() => !/ALPHA-ONE/.test(s.unitText()) && s.names().length === 2);
+    assert.equal(s.container.querySelectorAll('.unit-marker svg').length, 1, 'the symbol is still drawn');
+    assert.deepEqual(s.names(), ['PL EVENT TEMP', 'PL OBSTACLES']);
+    assert.equal((await s.client.ask('coa.get', { coaId: s.coa.id })).value.symbols[0].label, 'ALPHA-ONE');
+    s.set(s.box('OBSTACLES', 'layer-labels'), false);
+    cleanups.reverse().forEach((f) => f()); cleanups = [];
+    const again = await setup(s.prefs);
+    assert.equal(again.panel.querySelector('[name="coa-labels"]').checked, false);
+  });
+});

@@ -2,6 +2,7 @@
 import './csp-watch.js'; // first: records policy violations from the start
 import { run } from './runner.js';
 import './shell.spec.js';
+import './layers.spec.js';
 import './select-search.spec.js';
 import './zone-grid.spec.js';
 import './systems.spec.js';

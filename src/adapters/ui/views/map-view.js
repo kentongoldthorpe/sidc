@@ -26,7 +26,7 @@ const cssVar = (name, fallback) => getComputedStyle(document.documentElement).ge
  *   mgrsGrid: the MGRS overlay (G-1), switched on and off here and remembered (shared with the snapper).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null }) {
+export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null, layers = null }) {
   let destroyed = false;
   let showSeq = 0;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -61,15 +61,8 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (on) map.addLayer(mgrsGrid.layer); else map.removeLayer(mgrsGrid.layer);
     prefs.set('mgrsGrid', on);
   };
-  // Labels (D82): off, units are drawn without their name and text modifiers and graphics without their names. Nothing is removed from the COA.
-  let labelsOn = prefs.get('mapLabels', true) !== false;
-  const setLabels = (on) => {
-    labelsOn = on;
-    map.getContainer().classList.toggle('labels-hidden', !on);
-    prefs.set('mapLabels', on);
-    if (store.get()) apply(store.get());
-  };
-  map.getContainer().classList.toggle('labels-hidden', !labelsOn);
+  // Labels (D82, chosen in the Layers section): off, units are drawn without their name and text modifiers. Nothing is removed from the COA.
+  let labelsOn = true;
   const mgrsOn = prefs.get('mgrsGrid', false) === true;
   setMgrs(mgrsOn);
   layersRoot?.replaceChildren(
@@ -83,9 +76,6 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'mgrs-grid', checked: mgrsOn }, on: { change: (e) => setMgrs(e.target.checked) } }),
         el('span', { text: 'MGRS grid (over either base map)' })),
-      el('label', { class: 'check' },
-        el('input', { attrs: { type: 'checkbox', name: 'map-labels', checked: labelsOn }, on: { change: (e) => setLabels(e.target.checked) } }),
-        el('span', { text: 'Labels (unit and graphic names)' })),
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'translucent-units', checked: translucent }, on: { change: (e) => setTranslucent(e.target.checked) } }),
         el('span', { text: 'Semi-transparent units (50%)' }))));
@@ -177,6 +167,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (switched) fitPending = true;
     if (error) say(describeError(error));
     if (coa === null) { units.clearLayers(); markers.clear(); return; }
+    labelsOn = layers ? layers.labelsFor(coa) : true;
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
     coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
@@ -232,6 +223,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
+    ...(layers ? [layers.subscribe(() => { if (store.get() && layers.labelsFor(store.get()) !== labelsOn) apply(store.get()); })] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];
@@ -246,7 +238,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
       pickHint?.remove();
       map.off('click', onMapClick);
       document.removeEventListener('keydown', onKeydown);
-      map.getContainer().classList.remove('is-picking', 'units-translucent', 'labels-hidden');
+      map.getContainer().classList.remove('is-picking', 'units-translucent');
       [units, grid, osm, mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
       layersRoot?.replaceChildren();
     },

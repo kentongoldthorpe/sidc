@@ -17,6 +17,9 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   let renaming = null;
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
   const list = el('ul', { class: 'graphic-items', dataset: { layers: '' }, attrs: { 'aria-label': 'Layers' } });
+  // Labels (D82): the selected COA's own units and graphics; each layer has its own below.
+  const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
+  const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
   const confirmText = el('p', {});
@@ -27,10 +30,12 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
       el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onConfirmDelete } })));
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
-    alert, list, form, dialog));
+    el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
+    coaRow, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();
+    coaLabels.checked = layers.coaLabels();
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }
     list.replaceChildren(...all.map((l) => {
@@ -38,6 +43,9 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
       const shown = el('input', { attrs: { type: 'checkbox', name: 'layer-shown', 'aria-label': `Show ${l.name} on the map` } });
       shown.checked = layers.isShown(l.id);
       shown.addEventListener('change', () => layers.setShown(l.id, shown.checked));
+      const labels = el('input', { attrs: { type: 'checkbox', name: 'layer-labels', 'aria-label': `Show the names in ${l.name} on the map` } });
+      labels.checked = layers.labelsShown(l.id);
+      labels.addEventListener('change', () => layers.setLabels(l.id, labels.checked));
       const slides = el('input', { attrs: { type: 'checkbox', name: 'layer-slides', 'aria-label': `Put ${l.name} on slides and overlays` } });
       slides.checked = l.layer?.slides !== false;
       slides.addEventListener('change', () => update(l, { layer: { slides: slides.checked } }));
@@ -50,6 +58,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
         head,
         el('div', { class: 'coa-actions' },
           el('label', { class: 'check' }, shown, el('span', { text: 'Map' })),
+          el('label', { class: 'check' }, labels, el('span', { text: 'Labels' })),
           el('label', { class: 'check' }, slides, el('span', { text: 'Slides' })),
           onZoom && pointsOf(l).length ? el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom to ${l.name}` }, dataset: { zoomLayer: '' }, text: 'Zoom', on: { click: () => onZoom(pointsOf(l)) } }) : null,
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Rename ${l.name}` }, text: 'Rename', on: { click: () => { renaming = l.id; render(); } } }),
@@ -124,7 +133,7 @@ export function mountLayersOnMap({ L, map, layers, selection }) {
       for (const g of l.graphics) {
         const layer = shapeLayer(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85 });
         group.addLayer(layer);
-        addLabel(L, group, layer, g, MAP_SPACE, doc);
+        if (layers.labelsShown(l.id)) addLabel(L, group, layer, g, MAP_SPACE, doc);
       }
     }
   }

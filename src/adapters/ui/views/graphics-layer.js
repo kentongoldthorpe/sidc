@@ -22,7 +22,7 @@ const MIN_POINTS = { line: 2, area: 3 };
  *   activeCoa: the shared active-COA store (one is created when the layer is mounted on its own).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null }) {
+export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null, layers = null }) {
   let destroyed = false;
   let coa = null;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -59,6 +59,8 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     });
   }
 
+  const labelsOn = () => (layers ? layers.labelsFor(coa) : true); // D82: chosen in the Layers section
+
   /** Draw one graphic. @returns {{ layer: object, parts: object[] }} parts: every layer added for it */
   function addShape(graphic) {
     const parts = [];
@@ -77,7 +79,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     // Labels: above the middle of a line, in the middle of an area or ring. Hidden while the graphic
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
-    if (!selected) parts.push(...addLabel(L, shapes, layer, graphic, MAP_SPACE, map.getContainer().ownerDocument));
+    if (!selected && labelsOn()) parts.push(...addLabel(L, shapes, layer, graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     return { layer, parts };
@@ -179,7 +181,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     const wanted = new Map([...ranges, ...(coa?.graphics ?? [])].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
-      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing()]);
+      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn()]);
       if (drawn.get(graphic.id)?.look === look) continue;
       if (drawn.has(graphic.id)) undraw(graphic.id);
       drawn.set(graphic.id, { look, ...addShape(graphic) });
@@ -204,6 +206,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => render())] : []),
+    ...(layers ? [layers.subscribe(() => render())] : []),
     selection.subscribe(() => graphicSelection.set(null)),
     graphicSelection.subscribe(render),
     ...(drawer ? [drawer.subscribe(render)] : []),
