@@ -39,6 +39,7 @@ const SYM = {
   supply: (e) => sidc(e, '163400'), maint: (e) => sidc(e, '161100'), med: (e) => sidc(e, '161300'),
   engCbt: (e) => sidc(e, '140700', '09'), ew: (e) => sidc(e, '150500'), cbrn: (e) => sidc(e, '140100', '07'), // modifier 1: chemical (the C)
   signal: (e) => sidc(e, '111000'), security: (e) => sidc(e, '141700'),
+  mtr: (e) => sidc(e, '130802'), // mortar, self-propelled wheeled
 };
 const BDE = '21 MECH APC BDE';
 const units = [];
@@ -48,6 +49,28 @@ const add = (label, code, higher, info, own = '', strength = '', ref = '', notes
   details: { ...(own ? { equipment: readEquipmentText(own) } : {}), ...(strength ? { strength } : {}), ...(ref ? { reference: ref } : {}), ...(notes ? { notes } : {}) },
 });
 const BB = (p) => `Olvana Battle Book (AY25) p.${p}`;
+// Platoons under a company. The book's company pages draw the platoons but give equipment only for the
+// company, so each split is an assumption, said in the platoon's notes; a company keeps what its platoons
+// do not hold, and every total above it stays as it was.
+const SPLIT = 'The book gives the company total only; this split is an assumption.';
+const plts = (coy, rows, ref) => rows.forEach(([name, code, info, own, notes = SPLIT]) => add(`${name}/${coy}`, code, coy, info, own, '', BB(ref), notes));
+const three = (coy, sym, info, own, ref, notes) => plts(coy, [1, 2, 3].map((p) => [p, sym('plt'), info, own, notes]), ref);
+const rifleCoy = (coy, bn, ref) => {
+  add(coy, SYM.mechInf('coy'), bn, 'MECH RIFLE COY', 'IFV, ZBL-08 x1', '181 pers', BB(ref), 'Own: the company HQ’s IFV. 14 in all: three rifle platoons of 3 (one a squad), 4 in the weapons platoon (one a section), 1 HQ, as the chart on p.74 draws them.');
+  three(coy, SYM.mechInf, 'RIFLE PLT', 'IFV, ZBL-08 x3', ref, 'Three squads, an IFV each (p.74). ' + SPLIT);
+  plts(coy, [['WPN', SYM.mechInf('plt'), 'WEAPONS PLT', 'IFV, ZBL-08 x4', 'Mortar (60mm x3), anti-tank (Red Arrow 73 x3), grenade launcher (35mm AGL) and sniper sections, an IFV each (p.74). ' + SPLIT]], ref);
+};
+const firepowerCoy = (coy, bn, own, ref, agl, notes) => {
+  const apc = agl ? 2 : 1;
+  add(coy, SYM.fireSpt('coy'), bn, 'FIREPOWER COY', own, agl ? '118 pers' : '', BB(ref), notes);
+  const by = 'One weapon to a platoon, as the PLA firepower company is organised; the book gives the company total only, so the APC split is an assumption.';
+  plts(coy, [
+    [1, SYM.mtr('plt'), 'MORTAR PLT', `MTR, PLL-05 (120mm) x6; APC, ZSL-08 x${apc}`, by],
+    ...(agl ? [[2, SYM.mechInf('plt'), 'AGL PLT', `AGL, QLZ-04 x6; APC, ZSL-08 x${apc}`, by]] : []),
+    [agl ? 3 : 2, SYM.atArmd('plt'), 'ATGM PLT', `ATGM, PF-98 x6; APC, ZSL-08 x${apc}`, by],
+    [agl ? 4 : 3, SYM.adMslWh('plt'), 'MANPAD PLT', `MANPAD, QW-18 x6; APC, ZSL-08 x${apc}`, by],
+  ], ref);
+};
 
 add(BDE, SYM.mechInf('bde'), '', 'MEDIUM CA BDE (714)', '', '', BB('52, 114'), 'Brigade totals are the sum of its units (the roll-up). Battle book p.114 totals list AG 51 and MTR 18, which count three battalions, not four: the four-battalion totals are AG 65 and MTR 24. For DESERT VICTORY the fourth battalion is a tank battalion (4-21 TANK BN), so this brigade has MBT 44 and AG 51 (42 in its three medium battalions, 9 in the FA battalion).');
 add('HQ/21 MECH APC BDE', SYM.hq('coy'), BDE, 'BDE HQ', '', '', BB('52'), 'Under the brigade (p.52: HQ CA-Bde), drawn in the SSB column.');
@@ -57,16 +80,18 @@ add('1-21 SSB', SYM.ss('bn'), BDE, 'SERVICE SPT BN', '', '', BB('52, 71, 114'));
 add('SPLY/1-21', SYM.supply('coy'), '1-21 SSB', 'SUPPLY COY', '', '', BB('71'));
 add('MNT/1-21', SYM.maint('coy'), '1-21 SSB', 'MAINT COY', '', '', BB('71'));
 add('MED/1-21', SYM.med('coy'), '1-21 SSB', 'MEDICAL COY', '', '', BB('71'));
-add('UAS/1-21', SYM.uas('coy'), '1-21 SSB', 'UAS COY', 'UAV, H16-V12 x16', '', BB('71, 114'), 'p.114 lists 16 H16-V12 under the service support battalion; the UAS company is its only UAS unit.');
+add('UAS/1-21', SYM.uas('coy'), '1-21 SSB', 'UAS COY', '', '', BB('71, 114'), 'p.114 lists 16 H16-V12 under the service support battalion; the UAS company is its only UAS unit. They are in its two platoons (p.71).');
+plts('UAS/1-21', [1, 2].map((p) => [p, SYM.uas('plt'), 'UAS PLT', 'UAV, H16-V12 x8']), '71');
 
 // 2-21, 3-21 and 5-21 Combined Arms Battalions (Medium)
 for (const b of [2, 3, 5]) {
   const bn = `${b}-21 CA BN`;
   add(bn, SYM.mechInf('bn'), BDE, 'CA BN (MEDIUM)', 'ACV, ZBL-08C x2; Hunter, SHH100 x2; UAV, DJI Matrice x3', '', BB('64, 114'),
     'Own: the HQ’s 2 ACV (p.64), and the 2 Hunter SHH100 and 3 DJI Matrice p.114 lists for the battalion without giving them to a company.');
-  for (const c of [1, 2, 3]) add(`${c}/${b}-21`, SYM.mechInf('coy'), bn, 'MECH RIFLE COY', 'IFV, ZBL-08 x14', '181 pers', BB('74'));
-  add(`4/${b}-21`, SYM.atArmd('coy'), bn, 'ASSAULT GUN COY', 'AG, ZTL-11 (105mm) x14', '53 pers', BB('80'));
-  add(`5/${b}-21`, SYM.fireSpt('coy'), bn, 'FIREPOWER COY', 'APC, ZSL-08 x10; MTR, PLL-05 (120mm) x6; AGL, QLZ-04 x6; ATGM, PF-98 x6; MANPAD, QW-18 x6', '118 pers', BB('86'));
+  for (const c of [1, 2, 3]) rifleCoy(`${c}/${b}-21`, bn, '74');
+  add(`4/${b}-21`, SYM.atArmd('coy'), bn, 'ASSAULT GUN COY', 'AG, ZTL-11 (105mm) x2', '53 pers', BB('80'), 'Own: the company HQ’s 2 guns. 14 in all: three platoons of 4 and 2 HQ (the chart on p.80 draws three to a platoon, which does not reach 14).');
+  three(`4/${b}-21`, SYM.atArmd, 'ASSAULT GUN PLT', 'AG, ZTL-11 (105mm) x4', '80');
+  firepowerCoy(`5/${b}-21`, bn, 'APC, ZSL-08 x2', '86', true, 'Own: 2 APC (HQ and fire support platoon). In all APC 10, MTR 6, AGL 6, ATGM 6, MANPAD 6 (p.86), in its four platoons.');
   add(`REC/${b}-21`, SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('64, 114'), 'p.64 lists these 3 as ARV; p.114 as REC, ZBL-08R.');
   add(`SSC/${b}-21`, SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('64'));
 }
@@ -77,34 +102,52 @@ for (const b of [2, 3, 5]) {
   const bn = '4-21 TANK BN';
   add(bn, SYM.armor('bn'), BDE, 'CA BN (HEAVY - TANK)', 'MBT, Type-96B x2', '', BB('65'),
     'Replaces the fourth medium CA battalion (the unit’s decision for DESERT VICTORY; the order calls it 24 TANK BN). Organised as the heavy tank CA-Bn, p.65: MBT 44, IFV 14, ATGM 6, ARV 3, APC 4, MTR 6, MANPAD 6. Own: the 2 MBT the three companies of 14 do not account for. Assumptions: Type-96B (p.76 allows Type-96B, Type-99A2 or VT4); the rifle company keeps the brigade’s ZBL-08.');
-  for (const c of [1, 2, 3]) add(`${c}/4-21`, SYM.armor('coy'), bn, 'TANK COY', 'MBT, Type-96B x14', '53 pers', BB('76'));
-  add('4/4-21', SYM.mechInf('coy'), bn, 'MECH RIFLE COY', 'IFV, ZBL-08 x14', '181 pers', BB('65, 74'));
-  add('5/4-21', SYM.fireSpt('coy'), bn, 'FIREPOWER COY', 'APC, ZSL-08 x4; MTR, PLL-05 (120mm) x6; ATGM, PF-98 x6; MANPAD, QW-18 x6', '', BB('65'), 'Counts from the heavy tank CA-Bn totals (p.65); the systems are the brigade’s.');
+  for (const c of [1, 2, 3]) {
+    add(`${c}/4-21`, SYM.armor('coy'), bn, 'TANK COY', 'MBT, Type-96B x2', '53 pers', BB('76'), 'Own: the company HQ’s 2 tanks. 14 in all: three platoons of 4 and 2 HQ (the chart on p.76 draws three to a platoon, which does not reach 14).');
+    three(`${c}/4-21`, SYM.armor, 'TANK PLT', 'MBT, Type-96B x4', '76');
+  }
+  rifleCoy('4/4-21', bn, '65, 74');
+  firepowerCoy('5/4-21', bn, 'APC, ZSL-08 x1', '65', false, 'Counts from the heavy tank CA-Bn totals (p.65: APC 4, MTR 6, ATGM 6, MANPAD 6); the systems are the brigade’s. Own: 1 APC; the rest in three platoons.');
   add('REC/4-21', SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('65'), 'p.65 lists these 3 as ARV.');
   add('SSC/4-21', SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('65'));
 }
 
 // 6-21 Reconnaissance Battalion
 add('6-21 REC BN', SYM.recon('bn'), BDE, 'RECON BN', '', '', BB('67, 114'));
-for (const c of [1, 2]) add(`${c}/6-21`, SYM.recon('coy'), '6-21 REC BN', 'RECON TROOP', 'REC, ZBL-08R x10', '', BB('67, 114'), 'The battalion’s 20 ZBL-08R split evenly between its two troops (the book gives only the battalion total).');
-add('3/6-21', SYM.miRadar('coy'), '6-21 REC BN', 'BATTLEFIELD SURV COY', 'RDR, BS 903A x4; RDR, JY-17A x4; RDR, ST-312 x4', '', BB('67, 114'));
-add('4/6-21', SYM.uas('coy'), '6-21 REC BN', 'UAS COY', 'UAV, CH-91 x4; UAV, DJI Matrice x6', '', BB('67, 114'), 'p.67 lists UAV 4 only; p.114 adds 6 DJI Matrice.');
+for (const c of [1, 2]) {
+  add(`${c}/6-21`, SYM.recon('coy'), '6-21 REC BN', 'RECON TROOP', 'REC, ZBL-08R x1', '', BB('67, 114'), 'The battalion’s 20 ZBL-08R split evenly between its two troops (the book gives only the battalion total): 10 each, three platoons of 3 (p.67 draws three platoons) and 1 HQ, the troop’s own.');
+  three(`${c}/6-21`, SYM.recon, 'RECON PLT', 'REC, ZBL-08R x3', '67', 'The book gives the battalion total only; this split is an assumption.');
+}
+add('3/6-21', SYM.miRadar('coy'), '6-21 REC BN', 'BATTLEFIELD SURV COY', '', '', BB('67, 114'), 'RDR BS 903A 4, JY-17A 4, ST-312 4 (p.67), in its three platoons.');
+plts('3/6-21', [[1, 'BS 903A'], [2, 'JY-17A'], [3, 'ST-312']].map(([p, r]) => [p, SYM.miRadar('plt'), `SURV PLT (${r})`, `RDR, ${r} x4`, 'p.67 draws three platoons and lists four each of three radars: one radar type to a platoon is an assumption.']), '67');
+add('4/6-21', SYM.uas('coy'), '6-21 REC BN', 'UAS COY', '', '', BB('67, 114'), 'p.67 lists UAV 4 only; p.114 adds 6 DJI Matrice. In its two platoons (p.67 draws two and a maintenance section).');
+plts('4/6-21', [1, 2].map((p) => [p, SYM.uas('plt'), 'UAS PLT', 'UAV, CH-91 x2; UAV, DJI Matrice x3', 'Half the company each (p.67 draws two platoons); an assumption.']), '67');
 add('SSC/6-21', SYM.ss('coy'), '6-21 REC BN', 'SERVICE SPT COY', '', '', BB('67'));
 
 // 7-21 Artillery Battalion
 add('7-21 FA BN', SYM.fa('bn'), BDE, 'ARTILLERY BN', '', '', BB('68, 114'));
-for (const c of [1, 2, 3]) add(`${c}/7-21`, SYM.faWh('coy'), '7-21 FA BN', 'SP HOW BTRY', 'SPG, PLL-09 (122mm) x9', '126 pers', BB('91'));
-add('4/7-21', SYM.mrl('coy'), '7-21 FA BN', 'LIGHT ROCKET BTRY', 'MRL, Type-90B (122mm) x9', '126 pers', BB('96'));
-add('5/7-21', SYM.atArmd('coy'), '7-21 FA BN', 'ANTI-TANK COY', 'AG, ZTL-11 (105mm) x9', '41 pers', BB('83'));
+const firing = 'Three firing platoons of 3 (p.%: three platoons and a fire support platoon, 9 in the battery).';
+for (const c of [1, 2, 3]) {
+  add(`${c}/7-21`, SYM.faWh('coy'), '7-21 FA BN', 'SP HOW BTRY', '', '126 pers', BB('91'), 'SPG, PLL-09 x9 (p.91), in its three firing platoons.');
+  three(`${c}/7-21`, SYM.faWh, 'HOW PLT', 'SPG, PLL-09 (122mm) x3', '91', firing.replace('%', '91'));
+}
+add('4/7-21', SYM.mrl('coy'), '7-21 FA BN', 'LIGHT ROCKET BTRY', '', '126 pers', BB('96'), 'MRL, Type-90B x9 (p.96), in its three firing platoons.');
+three('4/7-21', SYM.mrl, 'ROCKET PLT', 'MRL, Type-90B (122mm) x3', '96', firing.replace('%', '96'));
+add('5/7-21', SYM.atArmd('coy'), '7-21 FA BN', 'ANTI-TANK COY', '', '41 pers', BB('83'), 'AG, ZTL-11 x9 (p.83), in its three platoons.');
+three('5/7-21', SYM.atArmd, 'ANTI-TANK PLT', 'AG, ZTL-11 (105mm) x3', '83', 'Three platoons of 3, as the chart on p.83 draws them.');
 add('UAS/7-21', SYM.uas('coy'), '7-21 FA BN', 'UAS COY', 'UAV, CH-91 x4', '', BB('68, 114'), 'p.68 calls it a UAS company; the 714 spreadsheet calls it a platoon.');
 add('SSC/7-21', SYM.ss('coy'), '7-21 FA BN', 'SERVICE SPT COY', '', '', BB('68'));
 add('TAP/7-21', SYM.ta('plt'), '7-21 FA BN', 'TARGET ACQ PLT', 'RDR, SLC-2E x2', '', BB('68, 114'), 'p.114 lists 2 SLC-2E; p.68 lists RDR 1. Check which is right.');
 
 // 8-21 Air Defense Battalion
 add('8-21 AD BN', SYM.adMsl('bn'), BDE, 'AIR DEFENSE BN', '', '', BB('69, 114'));
-for (const c of [1, 2, 3]) add(`${c}/8-21`, SYM.adGunWh('coy'), '8-21 AD BN', 'SPAAG BTRY', 'AA, ZBL-08AA (35mm) x6', '', BB('69, 101, 114'),
-  'Battalion total 18 AA in 3 batteries (p.69, p.114) = 6 each. The battery page (p.101) shows 18 AA and 6 QW-18 per battery, which does not match.');
-add('4/8-21', SYM.adMslWh('coy'), '8-21 AD BN', 'SHORAD BTRY', 'SHORAD, HQ-17A x6', '73 pers', BB('105'));
+for (const c of [1, 2, 3]) {
+  add(`${c}/8-21`, SYM.adGunWh('coy'), '8-21 AD BN', 'SPAAG BTRY', '', '', BB('69, 101, 114'),
+    'Battalion total 18 AA in 3 batteries (p.69, p.114) = 6 each, in three platoons of 2. The battery page (p.101) shows 18 AA and 6 QW-18 per battery, which does not match.');
+  three(`${c}/8-21`, SYM.adGunWh, 'SPAAG PLT', 'AA, ZBL-08AA (35mm) x2', '101', 'p.101 draws three platoons; 2 guns each from the battery’s 6. An assumption.');
+}
+add('4/8-21', SYM.adMslWh('coy'), '8-21 AD BN', 'SHORAD BTRY', '', '73 pers', BB('105'), 'SHORAD, HQ-17A x6 (p.105), in its three platoons.');
+three('4/8-21', SYM.adMslWh, 'SHORAD PLT', 'SHORAD, HQ-17A x2', '105', 'Three platoons of 2 launchers, as the chart on p.105 draws them.');
 add('SSC/8-21', SYM.ss('coy'), '8-21 AD BN', 'SERVICE SPT COY', '', '', BB('69'));
 
 // 9-21 Operational Support Battalion

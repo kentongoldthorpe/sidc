@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The 21 MECH APC BDE order of battle goes **down to platoon** (180 units): the combat, reconnaissance, fires and air defence companies have their platoons, so a battalion's threat model can place platoons and a brigade's can split a company (the UAS company's two platoons). The battle book gives equipment by company, so each split is an assumption, said in the platoon's notes; every company, battalion and brigade total is unchanged (`docs/orbats/README.md`).
 - **Hide the labels on the map, layer by layer** (D82): in the Layers section each layer has a *Labels* checkbox, one more covers the selected COA's own units and graphics, and one the name on the area of operations. Off, units are drawn as the symbol alone and graphics without their names; nothing is removed.
 - **Strength of an order of battle** (D81): type a percentage in the Orders of battle panel and every unit's equipment is reduced evenly: each count rounded to the nearest whole number, never below 1. The panel says what it came to. The units keep their full numbers, so the strength can be changed or cleared.
 - **Type the forecast in from the weather page, row for row** (D80): the Weather board has a grid with the page's rows in the page's order and a day per pair of columns (0600, 1800). Each cell is typed as it reads on the page (`W 2 kt`, `3 - 17 kt`, `16407.03 m`, `27.41 in/Hg`, `58°F | 44°F`, a dash for no ceiling); the weather picture is a choice. A cell that cannot be read is marked and named. What is kept reads back the same way.
