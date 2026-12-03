@@ -47,6 +47,7 @@ import { mountGraphicsView } from './views/graphics-view.js';
 import { createSnapSettings, createSnapper, coaSnapTargets, latLngGrid } from './snapper.js';
 import { mountSnapControl } from './views/snap-control.js';
 import { mountMeasureTool } from './views/measure-tool.js';
+import { mountDeselectControl } from './views/deselect-control.js';
 import { mountCoaVersionView } from './views/coa-version-view.js';
 import { mountCoaSyncView } from './views/coa-sync-view.js';
 import { createLayersStore } from './layers-store.js';
@@ -137,7 +138,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const snapper = createSnapper({ L, map, settings: snapSettings, targets: () => coaSnapTargets(activeCoa.get()), gridAt: (ll) => mgrsGrid.snap(ll) ?? latLngGridAt(ll) });
   const snapControl = mountSnapControl({ L, map, settings: snapSettings });
   const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer, client, selection }); // D86
-  cleanups.push(() => { measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
+  const deselectControl = mountDeselectControl({ L, map, selections: [symbolSelection, graphicSelection] }); // D92
+  cleanups.push(() => { deselectControl.destroy(); measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
   const backup = () => backupAllCoas({ client, activeCoa, saveFile });
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)
   const summary = (name) => root.querySelector(`[data-section="${name}"] [data-summary]`);

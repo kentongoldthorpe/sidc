@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Deselect** (D92): a button on the map under Measure lets go of the selected unit or graphic, so its handles and editor go away. It is greyed out when nothing is selected. The COA or layer you are working on stays chosen.
 - **Battle position** (D91): a new kind with the tactical tasks. Click its left flank, then its right flank, as the defender faces his front: it is drawn as an elongated oval between them. Type its unit's size as its text above the line (`I`, `II`, `X`, `XX` or `...`) and the mark is drawn on the front edge. Workbook code `BP`.
 - **Tactical task symbols checked** (D91) against two open-source renderers of MIL-STD-2525 (the manual itself could not be reached). Changed: a **screen, guard or cover** writes its letter on both arms, leaving the middle for the unit; **disrupt** has the standard proportions (the longest arrow from one end of the bar, four fifths from the middle, three fifths from the other end, a short stem); **fix** has a longer, finer zigzag; **delay** and **withdraw** end at the half circle, with no tail; **ambush** has six strokes behind its arc. Block, attack by fire, support by fire and counterattack matched.
 - **Move or turn a whole line or area** (D90): select it on the map and two blue grips appear beside its point handles. Drag **✥** (at its middle) to move every point together; drag **↻** (above it) round to turn it about its middle. The shape keeps its size and angles. Undo takes either back. Rings, sectors and points already move by their centre.
