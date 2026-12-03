@@ -60,7 +60,7 @@ export const GRAPHIC_COLUMNS = Object.freeze({
 /** Threat models (D67): the index, each model's zones and lanes, and its units by the zone and lane they are in. */
 export const THREAT_COLUMNS = Object.freeze(['name', 'sheet', 'description', 'facing', 'units', 'id']);
 export const ZONE_COLUMNS = Object.freeze(['axis', 'name', 'size', 'part of', 'id']);
-export const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'x', 'y', 'id']);
+export const TM_UNIT_COLUMNS = Object.freeze(['label', 'sidc', 'zone', 'lane', 'task', 'purpose', 'hvt', 'higherFormation', 'x', 'y', 'id']);
 /** The last five before `id` make a COA a situation template (D68): a threat model laid on the map at an anchor and a bearing. */
 /** The event matrix (D69): an NAI, what would be seen there, when from H-hour, the COA it points to, a decision point. */
 export const EVENT_COLUMNS = Object.freeze(['nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'id']);
@@ -151,7 +151,7 @@ export function threatUnitRows(template) {
   const rank = (u) => (u.cell ? order.get(cellKey(u.cell.zone, u.cell.lane)) ?? 1e9 : 1e9 + 1);
   const name = (list, id) => { const leaf = list.find((x) => x.id === id); return leaf ? leafName(leaf) : ''; };
   return template.units.map((u, i) => ({ u, i })).sort((a, b) => rank(a.u) - rank(b.u) || (a.u.cell?.slot ?? 0) - (b.u.cell?.slot ?? 0) || a.i - b.i)
-    .map(({ u }) => [u.label ?? '', u.sidc, u.cell ? name(zs, u.cell.zone) : '', u.cell ? name(ls, u.cell.lane) : '', u.task ?? '', u.purpose ?? '', u.hvt ? 'X' : '', u.cell ? '' : u.x, u.cell ? '' : u.y, u.id]);
+    .map(({ u }) => [u.label ?? '', u.sidc, u.cell ? name(zs, u.cell.zone) : '', u.cell ? name(ls, u.cell.lane) : '', u.task ?? '', u.purpose ?? '', u.hvt ? 'X' : '', u.modifiers?.higherFormation ?? '', u.cell ? '' : u.x, u.cell ? '' : u.y, u.id]);
 }
 export const typeRow = (t) => [t.name, t.sidc, equipmentText(t.details?.equipment), t.hvt ? 'X' : '', t.id];
 export function unitRow(s) {
@@ -255,7 +255,7 @@ export function workbookSheets(project, { savedAt }) {
     [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
     [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
     ['TM_<NAME>_zones', 'A threat model\'s zones (front to back) and lanes (left to right): axis (zone or lane), name, size in metres; "part of" names the zone or lane a part belongs to.'],
-    ['TM_<NAME>_units', 'Its units: the name of an order-of-battle unit (its symbol is filled in), the zone and lane it is in (row order is the order in the cell), its task and purpose. No zone: x and y in metres.'],
+    ['TM_<NAME>_units', 'Its units: the name of an order-of-battle unit (its symbol is filled in), the zone and lane it is in (row order is the order in the cell), its task and purpose. higherFormation: the unit it is under; name another to attach it there (+). No zone: x and y in metres.'],
     [TABS.threatCoas, 'Each threat model\'s COAs: name, rank (most likely, most dangerous, other), the statement (who, what, when, where, why, how) and end state. A new row adds one.'],
     [TABS.phases, 'A threat COA by phase: one row per change in a phase: the unit (its name in the threat model), the zone and lane it goes to, its task and purpose there, or X in out when it is no longer there. A phase starts from the one before; time is from H-hour (H+4).'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
@@ -782,6 +782,13 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
           const u = { ...kept, sidc, label: cells.label ?? '', x: original?.x ?? 0, y: original?.y ?? 0, hvt: unitTab.columns.includes('hvt') ? (BOOL[(cells.hvt ?? '').toLowerCase()] ?? cells.hvt) : (original?.hvt ?? named?.hvt ?? false),
             ...(named?.modifiers && Object.keys(named.modifiers).length ? { modifiers: named.modifiers } : {}),
             ...(cells.task ? { task: cells.task } : {}), ...(cells.purpose ? { purpose: cells.purpose } : {}) };
+          // higherFormation (D85): the unit it is under here; another unit than its order of battle's attaches it (D60).
+          const higher = (cells.higherFormation ?? '').trim();
+          if (unitTab.columns.includes('higherFormation') && (higher || original)) { // a new row left empty takes its order of battle's
+            const { higherFormation: _h, ...others } = u.modifiers ?? {};
+            const next = { ...others, ...(higher ? { higherFormation: higher } : {}) };
+            if (Object.keys(next).length) u.modifiers = next; else delete u.modifiers;
+          }
           if (cells.zone || cells.lane) {
             if (!grid) { problems.push({ ...where, column: 'zone', reason: `needs zones and lanes: a ${e.code}_zones sheet` }); continue; }
             const z = pick(zs, cells.zone ?? ''); const l = pick(ls, cells.lane ?? '');

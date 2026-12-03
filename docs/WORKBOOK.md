@@ -61,7 +61,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `ORBAT_<NAME>` | An order of battle, e.g. `ORBAT_21_APC`: units with no position: `label`, `sidc`, `higherFormation`, `additionalInformation`, `staffComments`, `quantity`, `hvt`, `type`, `equipment` (the unit's own: `ZBL-08 IFV x14; QW-18 x6`), `id` | Yes |
 | `Threats` | Threat models (D67): `name`, `sheet`, `description`, `facing` (degrees: 0 the front faces up, 90 right), `units`, `id` | Name, description, facing; a new row adds one |
 | `TM_<NAME>_zones` | A threat model's zones, front to back, then its lanes, left to right: `axis` (zone or lane), `name`, `size` (metres), `part of` (the zone or lane a part belongs to), `id` | Yes |
-| `TM_<NAME>_units` | Its units: `label`, `sidc`, `zone`, `lane`, `task`, `purpose`, `hvt`, `x`, `y` (metres, for a unit in no zone), `id` | Yes |
+| `TM_<NAME>_units` | Its units: `label`, `sidc`, `zone`, `lane`, `task`, `purpose`, `hvt`, `higherFormation` (the unit it is under; another unit's name attaches it there), `x`, `y` (metres, for a unit in no zone), `id` | Yes |
 | `Threat COAs` | Each threat model's COAs (D70): `model`, `name`, `rank` (most likely, most dangerous, other), `who`, `what`, `when`, `where`, `why`, `how`, `end state`, `id` | Yes; a new row adds one (removing one is done in the app) |
 | `Phases` | A threat COA by phase: one row per change: `model`, `coa`, `phase`, `time`, `unit`, `zone`, `lane`, `x`, `y`, `task`, `purpose`, `out` | Yes |
 | `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |

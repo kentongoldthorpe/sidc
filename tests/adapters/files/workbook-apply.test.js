@@ -180,6 +180,21 @@ describe('threat models in the workbook (D67)', () => {
     assert.equal(by['1/2-21'].purpose, 'Deny the northern approach');
   });
 
+  it('higherFormation: naming another unit attaches a unit there; emptied, it is its order of battle\'s again (D85)', async () => {
+    const s = await model();
+    const formation = async (o) => okValue(await o.h.query('threat-model.get', { modelId: okValue(await o.h.query('threat-model.list'))[0].id })).formation;
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const units = rowsOf(sheets, 'TM_AREA_DEFENSE_units');
+      units[2][col('higherFormation')] = '1/2-21';
+      units.push(['3/2-21', '', 'Battle zone', 'South', 'Defend']);
+    }));
+    assert.deepEqual([o.read.problems ?? [], o.result.problems], [[], []]);
+    const by = Object.fromEntries((await formation(o)).units.map((u) => [u.label, u.modifiers?.higherFormation ?? null]));
+    assert.deepEqual(by, { '1/2-21': null, '2/2-21': '1/2-21', '3/2-21': null });
+    const { sheets } = await readXlsx(await workbookBytes(clientOf(o.h), { savedAt: '2026-12-01T11:00:00Z' }));
+    assert.deepEqual(rowsOf(sheets, 'TM_AREA_DEFENSE_units').slice(1).map((r) => [r[0], r[col('higherFormation')]]), [['1/2-21', ''], ['2/2-21', '1/2-21'], ['3/2-21', '']]);
+  });
+
   it('zones resized, split and added in the sheet; a new model from sheets alone; problems name the row', async () => {
     const s = await model();
     const o = await open(await edit(s.bytes, (sheets) => {
