@@ -50,6 +50,16 @@ async function setup(prefs = createMemoryPrefs()) {
 }
 
 describe('labels by layer (D82)', () => {
+  it('draws a layer\'s avenues of approach and mobility corridors as their symbols (D87)', async () => {
+    const s = await setup();
+    const layer = s.made[0];
+    await s.client.send('graphic.add', { coaId: layer.id, kind: 'avenueOfApproach', label: 'AA 1', points: [{ lat: 0, lng: 0 }, { lat: 0.5, lng: 0.5 }] });
+    await s.client.send('graphic.add', { coaId: layer.id, kind: 'mobilityCorridor', side: 'neutral', label: 'MC 1', points: [{ lat: 0.2, lng: 0 }, { lat: 0.2, lng: 0.0243 }] });
+    await waitFor(() => s.container.querySelectorAll('path.layer-symbol.graphic-avenueOfApproach').length === 1);
+    await waitFor(() => s.container.querySelectorAll('path.layer-symbol.graphic-mobilityCorridor').length === 6);
+    await waitFor(() => s.names().includes('MC 1 · 2.70 km'));
+  });
+
   it('turns the names off for one layer and leaves the others, and the graphics stay', async () => {
     const s = await setup();
     await waitFor(() => s.names().length === 3);

@@ -8,6 +8,7 @@ import { createActiveCoa } from '../active-coa.js';
 
 export const KIND_NAMES = Object.freeze({
   phaseLine: 'Phase line', boundary: 'Boundary', axisOfAdvance: 'Axis of advance', route: 'Route', line: 'Line',
+  avenueOfApproach: 'Avenue of approach', mobilityCorridor: 'Mobility corridor (its width)',
   objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area', nai: 'NAI (named area of interest)', tai: 'TAI (target area of interest)',
   checkpoint: 'Checkpoint', decisionPoint: 'Decision point', keyTerrain: 'Key terrain', contactPoint: 'Contact point', point: 'Point',
   rangeRing: 'Range ring', sector: 'Sector of fire',

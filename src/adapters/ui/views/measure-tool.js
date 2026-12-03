@@ -6,15 +6,18 @@
 // path can start on one. Picking and drawing turn it off, and it turns them off.
 import { el } from './dom.js';
 import { measure, distanceText, legText } from '../../../domain/measure.js';
+import { corridorSize } from '../../../domain/mobility.js';
 
 const LINE = { color: '#1b1b1b', weight: 2, dashArray: '6 4', interactive: false };
 const DOT = { color: '#1b1b1b', weight: 2, radius: 4, fillColor: '#ffffff', fillOpacity: 1, interactive: false };
 
 /**
- * @param {{ L: object, map: object, snapper?: object | null, picker?: object | null, drawer?: object | null, position?: string }} options
+ * @param {{ L: object, map: object, snapper?: object | null, picker?: object | null, drawer?: object | null, position?: string,
+ *   client?: object | null, selection?: object | null }} options  client and selection (the selected COA or layer):
+ *   with both, the last leg can be kept as a mobility corridor (D87)
  * @returns {{ isActive(): boolean, start(): void, stop(): void, destroy(): void }}
  */
-export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer = null, position = 'topleft' }) {
+export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer = null, position = 'topleft', client = null, selection = null }) {
   let on = false;
   let points = [];
   let cursor = null;
@@ -27,6 +30,8 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
   let button = null;
   let readout = null;
   let panel = null;
+  let keep = null; // the button that keeps the last leg as a mobility corridor
+  let note = null;
 
   const plain = (ll) => ({ lat: ll.lat, lng: ll.lng });
   function at(e) {
@@ -51,6 +56,11 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
       readout.textContent = m.legs.length === 0 ? 'Click the map to start.'
         : m.legs.length === 1 ? legText(m.legs[0])
           : `Total ${distanceText(m.total)} · last leg ${legText(m.legs.at(-1))}`;
+    }
+    if (keep) {
+      const leg = measure(points.map(plain)).legs.at(-1); // a leg that was clicked, not the one to the cursor
+      keep.disabled = !leg || !selection?.get();
+      keep.textContent = leg ? `Add as mobility corridor (${corridorSize(leg.metres).size})` : 'Add as mobility corridor';
     }
   }
 
@@ -87,6 +97,16 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
     sync();
   }
 
+  /** Keep the last leg as a mobility corridor in the selected COA or layer: its width; the symbol lies across it. */
+  async function keepCorridor() {
+    const leg = measure(points.map(plain)).legs.at(-1);
+    const coaId = selection?.get();
+    if (!leg || !coaId || !client) return;
+    const result = await client.send('graphic.add', { coaId, kind: 'mobilityCorridor', side: 'neutral', label: '', points: [leg.from, leg.to] });
+    if (note) note.textContent = result.ok ? `Added: ${distanceText(leg.metres)}, ${corridorSize(leg.metres).size}.` : 'Could not add it: select a COA or layer first.';
+    if (result.ok) { points = []; cursor = null; ended = false; redraw(); }
+  }
+
   const near = (a, b) => map.latLngToContainerPoint(a).distanceTo(map.latLngToContainerPoint(b)) < 4;
   const onClick = (e) => {
     if (!on) return;
@@ -119,7 +139,13 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
   control.onAdd = () => {
     button = el('button', { class: 'snap-toggle measure-toggle', attrs: { type: 'button', 'aria-pressed': 'false', title: 'Measure distance and direction' } });
     readout = el('p', { class: 'measure-readout', attrs: { role: 'status' }, dataset: { measureReadout: '' } });
-    panel = el('div', { class: 'snap-panel measure-panel', attrs: { hidden: true } }, readout,
+    if (client && selection) {
+      keep = el('button', { class: 'measure-keep', attrs: { type: 'button', disabled: true }, dataset: { measureKeep: '' }, text: 'Add as mobility corridor' });
+      note = el('p', { class: 'hint', attrs: { role: 'status' }, dataset: { measureNote: '' } });
+      keep.addEventListener('click', keepCorridor);
+    }
+    panel = el('div', { class: 'snap-panel measure-panel', attrs: { hidden: true } }, readout, keep, note,
+      keep ? el('p', { class: 'hint', text: 'The last leg is kept as the corridor\'s width, in the selected COA or layer; its symbol lies across it.' }) : null,
       el('p', { class: 'hint', text: 'Click to add points. Double-click or Enter ends the line. Backspace removes the last point. Esc clears. Directions are from true north.' }));
     const box = el('div', { class: 'leaflet-bar snap-control measure-control', dataset: { measureControl: '' } }, button, panel);
     button.addEventListener('click', () => (on ? stop() : start()));
@@ -133,6 +159,7 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
   const offs = [
     picker?.subscribe((active) => { if (active) stop(); }),
     drawer?.subscribe((request) => { if (request) stop(); }),
+    selection?.subscribe(() => { if (on) redraw(); }),
   ];
   map.on('click', onClick);
   map.on('dblclick', onDblClick);

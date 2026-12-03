@@ -136,7 +136,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const latLngGridAt = latLngGrid(map, stepFor);
   const snapper = createSnapper({ L, map, settings: snapSettings, targets: () => coaSnapTargets(activeCoa.get()), gridAt: (ll) => mgrsGrid.snap(ll) ?? latLngGridAt(ll) });
   const snapControl = mountSnapControl({ L, map, settings: snapSettings });
-  const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer }); // D86
+  const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer, client, selection }); // D86
   cleanups.push(() => { measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
   const backup = () => backupAllCoas({ client, activeCoa, saveFile });
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)

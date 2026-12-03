@@ -11,7 +11,7 @@ import { coaAsShown } from '../../../domain/task-org.js';
 import { describeError } from './dom.js';
 import { graphicColor, shapeOf } from '../../../domain/graphic.js';
 import { sectorOutlineGeo, destination, initialBearing } from '../../../domain/geodesy.js';
-import { MAP_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges } from './drawing.js';
+import { MAP_SPACE, shapeLayer, symbolLayers, addLabel, addRangeLabel, weaponRanges } from './drawing.js';
 import { createActiveCoa } from '../active-coa.js';
 import { createMapMessage } from './map-message.js';
 
@@ -82,6 +82,13 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     if (!selected && labelsOn()) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
+    // An avenue of approach's arrow and a mobility corridor's symbol (D87): clicked like the line itself.
+    for (const part of symbolLayers(L, graphic, MAP_SPACE, { weight: selected ? 4 : 2.5, className: `graphic graphic-symbol graphic-${graphic.kind}${selected ? ' is-selected' : ''}`, interactive: !drawing(), bubblingMouseEvents: false })) {
+      part.addTo(shapes);
+      part.getElement()?.setAttribute('data-symbol-of', graphic.id);
+      part.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
+      parts.push(part);
+    }
     return { layer, parts };
   }
 

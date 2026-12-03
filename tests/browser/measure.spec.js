@@ -29,14 +29,15 @@ async function setup() {
   const picker = createPicker();
   const drawer = createDrawer();
   const view = mountMapView({ client: fixture.client, L, map, selection, symbolSelection, picker, activeCoa });
-  const tool = mountMeasureTool({ L, map, picker, drawer });
+  const tool = mountMeasureTool({ L, map, picker, drawer, client: fixture.client, selection });
   cleanups.push(() => { tool.destroy(); view.destroy(); activeCoa.destroy?.(); map.remove(); host.remove(); });
   await Promise.all([view.ready, activeCoa.ready]);
   await waitFor(() => container.querySelector('.leaflet-marker-icon'));
   const click = (p) => map.fire('click', { latlng: L.latLng(p.lat, p.lng), originalEvent: {} });
   const labels = () => [...container.querySelectorAll('.measure-label')].map((e) => e.textContent);
   const control = container.querySelector('[data-measure-control]');
-  return { map, container, tool, picker, drawer, symbolSelection, click, labels, control, button: control.querySelector('.measure-toggle'), readout: control.querySelector('[data-measure-readout]') };
+  const stored = async () => (await fixture.client.ask('coa.get', { coaId: coa.id })).value;
+  return { stored, selection, map, container, tool, picker, drawer, symbolSelection, click, labels, control, button: control.querySelector('.measure-toggle'), readout: control.querySelector('[data-measure-readout]') };
 }
 
 describe('the Measure tool', () => {
@@ -108,6 +109,30 @@ describe('the Measure tool', () => {
     assert.equal(s.tool.isActive(), false);
     s.button.click();
     assert.equal(s.drawer.isActive(), false);
+  });
+
+  it('keeps the last leg as a mobility corridor in the selected COA, sized by its width (D87)', async () => {
+    const s = await setup();
+    const keep = s.control.querySelector('[data-measure-keep]');
+    s.button.click();
+    assert.equal(keep.disabled, true, 'nothing measured yet');
+    const a = { lat: 35.2, lng: -116.5 };
+    const b = destination(a, 90, 2700);
+    s.click(a); s.click(b);
+    assert.equal(keep.disabled, false);
+    assert.equal(keep.textContent, 'Add as mobility corridor (battalion)');
+    keep.click();
+    await waitFor(async () => (await s.stored()).graphics.length === 1);
+    const g = (await s.stored()).graphics[0];
+    assert.equal(g.kind, 'mobilityCorridor');
+    assert.equal(g.side, 'neutral');
+    assert.ok(Math.abs(g.points[0].lat - a.lat) < 1e-9 && Math.abs(g.points[1].lng - b.lng) < 1e-9);
+    await waitFor(() => s.control.querySelector('[data-measure-note]').textContent === 'Added: 2.70 km, battalion.');
+    assert.deepEqual(s.labels(), [], 'the measurement is cleared; measuring goes on');
+    assert.equal(s.tool.isActive(), true);
+    s.selection.set(null);
+    s.click(a); s.click(b);
+    assert.equal(keep.disabled, true, 'no COA or layer selected');
   });
 
   it('lets a click through an area, a line and a label while measuring', async () => {

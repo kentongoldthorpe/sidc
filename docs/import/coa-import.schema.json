@@ -323,6 +323,8 @@
             "axisOfAdvance",
             "route",
             "line",
+            "avenueOfApproach",
+            "mobilityCorridor",
             "objective",
             "assemblyArea",
             "engagementArea",
@@ -337,7 +339,7 @@
             "rangeRing",
             "sector"
           ],
-          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line. Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
+          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
         },
         "side": {
           "enum": [
@@ -412,7 +414,9 @@
                   "boundary",
                   "axisOfAdvance",
                   "route",
-                  "line"
+                  "line",
+                  "avenueOfApproach",
+                  "mobilityCorridor"
                 ]
               }
             }

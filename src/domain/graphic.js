@@ -10,9 +10,12 @@
 // Points are kept continuous: each longitude is within 180° of the previous one, so a line across
 // the 180° meridian does not go round the world. The first point is wrapped into [-180, 180).
 import { parseLatLng } from './lat-lng.js';
+import { distanceText } from './measure.js';
+import { corridorWidth } from './mobility.js';
 
 export const GRAPHIC_KINDS = Object.freeze({
   phaseLine: 'line', boundary: 'line', axisOfAdvance: 'line', route: 'line', line: 'line',
+  avenueOfApproach: 'line', mobilityCorridor: 'line', // the MCOO's own symbols (D87, mobility.js)
   objective: 'area', assemblyArea: 'area', engagementArea: 'area', area: 'area',
   nai: 'area', tai: 'area', // named and target areas of interest (the event template)
   checkpoint: 'point', decisionPoint: 'point', keyTerrain: 'point', contactPoint: 'point', point: 'point',
@@ -25,6 +28,8 @@ export const POINT_CODES = Object.freeze({ checkpoint: 'CP', decisionPoint: 'DP'
 export const AREA_CODES = Object.freeze({ nai: 'NAI', tai: 'TAI' });
 /** A graphic's text: a point's or an NAI/TAI's code and name ("CP 1", "NAI 3"); other graphics: their name. */
 export const graphicText = (g) => {
+  // A mobility corridor says its measured width after its name (D87).
+  if (g.kind === 'mobilityCorridor' && g.points?.length > 1) return [g.label, distanceText(corridorWidth(g.points))].filter(Boolean).join(' · ');
   const code = POINT_CODES[g.kind] ?? AREA_CODES[g.kind];
   if (!code) return g.label ?? '';
   return g.label && !g.label.toUpperCase().startsWith(code) ? `${code} ${g.label}` : g.label || code; // "NAI 3" typed in full stays as it is

@@ -6,6 +6,7 @@ import { sectorOutlineGeo, destination } from '../../../domain/geodesy.js';
 import { sectorOutline, pointAt } from '../../../domain/template-geometry.js';
 import { graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { coverageGraphics } from '../../../domain/weapon.js';
+import { avenueOutline, corridorSymbol, readCorridorSize } from '../../../domain/mobility.js';
 
 /** Map space: { lat, lng } points, geodesic sectors. */
 export const MAP_SPACE = Object.freeze({
@@ -13,6 +14,7 @@ export const MAP_SPACE = Object.freeze({
   sector: (g) => sectorOutlineGeo(g.center, g),
   along: (center, bearing, metres) => destination(center, bearing, metres),
   above: (center, metres) => ({ lat: center.lat + metres / 111195, lng: center.lng }),
+  symbols: true, // avenues of approach and mobility corridors are drawn as their symbols (D87)
 });
 
 /** Template space: { x, y } metres, +y the direction of attack (Leaflet CRS.Simple: latlng = [y, x]). */
@@ -36,7 +38,35 @@ export function shapeLayer(L, graphic, space, style = {}) {
   if (shape === 'sector') return L.polygon(space.sector(graphic).map(space.toLatLng), { fillOpacity: 0.1, ...base });
   if (shape === 'area') return L.polygon(graphic.points.map(space.toLatLng), { fillOpacity: 0.12, ...base });
   if (shape === 'point') return L.circleMarker(space.toLatLng(graphic.points[0]), { radius: 7, fillOpacity: 0.3, ...base, dashArray: null });
+  // An avenue of approach's own path is not drawn (its arrow is, symbolLayers); a mobility corridor's
+  // measured width is a fine dotted line under its symbol. Both stay there to be clicked and edited.
+  if (space.symbols && graphic.kind === 'avenueOfApproach') return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false, opacity: 0, weight: 14, dashArray: null });
+  if (space.symbols && graphic.kind === 'mobilityCorridor') return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false, weight: 1.5, opacity: 0.6, dashArray: '2 5' });
   return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false });
+}
+
+/**
+ * The symbol of an avenue of approach (a hollow arrow) or a mobility corridor (>-||-<), as layers
+ * to draw over its line (D87). Only where the space is the ground (the map): a template's flat
+ * metres draw these as plain lines. @returns {object[]}
+ */
+export function symbolLayers(L, graphic, space, style = {}) {
+  if (!space.symbols) return [];
+  const color = graphicColor(graphic);
+  const look = { color, weight: 3, dashArray: null, lineJoin: 'round', ...style };
+  if (graphic.kind === 'avenueOfApproach') {
+    const arrow = avenueOutline(graphic.points);
+    return arrow ? [L.polyline(arrow.outline.map(space.toLatLng), { ...look, fill: true, fillColor: '#ffffff', fillOpacity: 0.6 })] : [];
+  }
+  if (graphic.kind === 'mobilityCorridor') {
+    const symbol = corridorSymbol(graphic.points, graphic.annotation);
+    if (!symbol) return [];
+    return [
+      ...symbol.lines.map((line) => L.polyline(line.map(space.toLatLng), { ...look, fill: false })),
+      ...symbol.dots.map((dot) => L.circleMarker(space.toLatLng(dot), { ...look, radius: Math.max(2, look.weight), fill: true, fillColor: color, fillOpacity: 1 })),
+    ];
+  }
+  return [];
 }
 
 /**
@@ -47,10 +77,13 @@ export function shapeLayer(L, graphic, space, style = {}) {
 export function addLabel(L, group, layer, graphic, space, doc) {
   const shape = shapeOf(graphic.kind);
   const onLine = shape === 'line';
-  const annotation = onLine ? graphic.annotation ?? '' : '';
+  const symbol = Boolean(space.symbols) && (graphic.kind === 'avenueOfApproach' || graphic.kind === 'mobilityCorridor');
+  // A mobility corridor's annotation is its size typed by hand, when it reads as one: drawn, not written.
+  const annotation = onLine && !(graphic.kind === 'mobilityCorridor' && readCorridorSize(graphic.annotation)) ? graphic.annotation ?? '' : '';
   const name = graphicText(graphic); // a point: its code and name (CP 1)
   if (!name && !annotation) return [];
-  const options = { permanent: true, direction: onLine ? 'top' : shape === 'point' ? 'right' : 'center', offset: onLine ? [0, -4] : shape === 'point' ? [8, 0] : [0, 0], className: 'graphic-label', interactive: false };
+  const inside = symbol && graphic.kind === 'avenueOfApproach'; // an avenue's name sits in its arrow
+  const options = { permanent: true, direction: onLine && !inside ? 'top' : shape === 'point' ? 'right' : 'center', offset: onLine && !inside ? [0, -4] : shape === 'point' ? [8, 0] : [0, 0], className: `graphic-label${symbol ? ' is-symbol' : ''}`, interactive: false };
   let text = doc.createTextNode(name);
   if (annotation) { // a line's annotation (a time, H+2…) sits above its name, both above the line
     text = doc.createElement('span');

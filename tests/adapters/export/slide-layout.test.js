@@ -219,6 +219,28 @@ describe('lines, areas and range rings on the slide (COA-8.3)', () => {
   const withGraphics = (graphics) => slide({ coa: { ...COA, symbols: [unit('A', 34.1, -117.4)], graphics } });
   const graphic = (s, id) => s.items.find((i) => i.role === 'graphic' && i.id === id);
 
+  it('draws an avenue of approach as a hollow arrow, not as its path (D87)', () => {
+    const s = withGraphics([{ id: 'aa', kind: 'avenueOfApproach', side: 'friendly', label: 'AA 1', points: [{ lat: 34.05, lng: -117.4 }, { lat: 34.1, lng: -117.3 }, { lat: 34.15, lng: -117.3 }] }]);
+    assert.equal(graphic(s, 'aa'), undefined, 'the path itself is not drawn');
+    const arrow = one(s, 'graphic-avenue');
+    assert.equal(arrow.closed, false);
+    assert.ok(arrow.points.length >= 7);
+    assert.match(arrow.fill, /^rgba\(255, 255, 255/);
+    assert.equal(byRole(s, 'graphic-label')[0].text, 'AA 1');
+  });
+
+  it('draws a mobility corridor as its symbol over the dotted width, and says the width (D87)', () => {
+    const width = [{ lat: 34.1, lng: -117.33 }, { lat: 34.1, lng: -117.3 }]; // about 2.76 km: a battalion
+    const s = withGraphics([{ id: 'mc', kind: 'mobilityCorridor', side: 'neutral', label: '', points: width }]);
+    assert.deepEqual(graphic(s, 'mc').dash.length, 2, 'the measured width is dotted');
+    assert.equal(byRole(s, 'graphic-corridor').length, 6, 'two shafts, two chevrons, two strokes');
+    assert.equal(byRole(s, 'graphic-label')[0].text, '2.76 km');
+    const typed = withGraphics([{ id: 'mc', kind: 'mobilityCorridor', side: 'neutral', label: 'MC 1', annotation: 'X', points: width }]);
+    assert.equal(byRole(typed, 'graphic-corridor').length, 6, 'a brigade typed by hand: one cross');
+    assert.equal(byRole(typed, 'graphic-annotation').length, 0, 'the size typed is drawn, not written');
+    assert.equal(byRole(typed, 'graphic-label')[0].text, 'MC 1 · 2.76 km');
+  });
+
   it('draws a line through its points, placed like the units (Web Mercator)', () => {
     const s = withGraphics([LINE]);
     const path = graphic(s, 'g1');

@@ -3,7 +3,7 @@
 // Lines & areas. Each can be hidden on this map, and kept off slides and printed overlays.
 // The layers are drawn on the map by mountLayersOnMap, below the selected COA's own graphics.
 import { el, describeError } from './dom.js';
-import { MAP_SPACE, shapeLayer, addLabel } from './drawing.js';
+import { MAP_SPACE, shapeLayer, symbolLayers, addLabel } from './drawing.js';
 import { rangeToggles } from './range-toggles.js';
 
 /** Every point of a COA or layer (its units, the corners of its lines and areas, the centres of its rings): what a zoom must show. */
@@ -137,6 +137,8 @@ export function mountLayersOnMap({ L, map, layers, selection }) {
       for (const g of l.graphics) {
         const layer = shapeLayer(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85 });
         group.addLayer(layer);
+        // An avenue of approach's arrow, a mobility corridor's symbol (D87).
+        for (const part of symbolLayers(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85, weight: 2.5, className: `layer-symbol graphic-${g.kind}` })) group.addLayer(part);
         if (layers.labelsShown(l.id)) addLabel(L, group, layer, g, MAP_SPACE, doc);
       }
     }

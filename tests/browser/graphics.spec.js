@@ -86,6 +86,32 @@ describe('graphics layer: showing lines, areas and range rings', () => {
     await waitFor(() => container.querySelector('.graphic-arrow'));
   });
 
+  it('draws an avenue of approach as a hollow arrow with its name inside (D87)', async () => {
+    const { container, stored, graphicSelection } = await setup({ graphics: [{ expectedRevision: 1, kind: 'avenueOfApproach', label: 'AA 1', points: [...PL, { lat: 3, lng: 3 }] }] });
+    const id = (await stored()).graphics[0].id;
+    const arrow = container.querySelector(`path.graphic-symbol[data-symbol-of="${id}"]`);
+    assert.ok(arrow, 'the arrow');
+    assert.equal(arrow.getAttribute('fill'), '#ffffff');
+    assert.equal(pathFor(container, id).getAttribute('stroke-opacity'), '0', 'its path is there to be edited, not seen');
+    assert.equal(container.querySelector('.graphic-label.is-symbol').textContent, 'AA 1');
+    arrow.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    assert.equal(graphicSelection.get(), id, 'clicking the arrow selects it');
+  });
+
+  it('draws a mobility corridor as its symbol across the measured width, sized by it (D87)', async () => {
+    const a = { lat: 1, lng: 1 };
+    const { container, stored, client, coa } = await setup({ graphics: [{ expectedRevision: 1, kind: 'mobilityCorridor', side: 'neutral', points: [a, { lat: 1, lng: 1.0243 }] }] });
+    const g = (await stored()).graphics[0];
+    const parts = () => container.querySelectorAll(`path.graphic-symbol[data-symbol-of="${g.id}"]`).length;
+    assert.equal(parts(), 6, 'a battalion (2.7 km): two shafts, two chevrons, two strokes');
+    assert.equal(container.querySelector('.graphic-label.is-symbol').textContent, '2.70 km');
+    await client.send('graphic.update', { coaId: coa.id, graphicId: g.id, expectedRevision: (await stored()).revision, points: [a, { lat: 1, lng: 1.0072 }] });
+    await waitFor(() => parts() === 5, { message: 'a company (800 m): one stroke' });
+    await client.send('graphic.update', { coaId: coa.id, graphicId: g.id, expectedRevision: (await stored()).revision, annotation: 'X' });
+    await waitFor(() => parts() === 6, { message: 'a brigade typed by hand: a cross' });
+    assert.equal(container.querySelector('.graphic-annotation'), null, 'the size typed is drawn, not written');
+  });
+
   it('redraws when graphics change, and clears when no COA is selected', async () => {
     const { container, client, coa, selection } = await setup();
     assert.equal(paths(container).length, 0);
@@ -247,7 +273,7 @@ describe('Lines & areas panel section', () => {
     [...panel.querySelectorAll('[data-graphic-item] button')].find((b) => b.textContent.includes('PL GOLD')).click();
     assert.equal(graphicSelection.get(), line.id);
     await waitFor(() => field(panel, 'graphic-label'));
-    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line']);
+    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor']);
     choose(field(panel, 'graphic-kind'), 'boundary');
     field(panel, 'graphic-custom-color').click();
     field(panel, 'graphic-color').value = '#000000';
