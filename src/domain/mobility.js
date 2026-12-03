@@ -9,10 +9,11 @@
 import { EARTH_RADIUS, distance } from './geodesy.js';
 
 /**
- * The narrowest width (metres) that takes each size of unit, widest first. These are the widths
- * remembered from FM 34-130 (division 6 km, brigade or regiment 3 km, battalion 1.5 km,
- * company 500 m); they are a rule of thumb, not checked against the current ATP 2-01.3, and a
- * corridor's own `annotation` overrides them (see corridorSize).
+ * The narrowest width (metres) that takes each size of unit, widest first: the doctrinal table
+ * "Typical widths of mobility corridors" (division 6 km, brigade 3 km, battalion 1.5 km,
+ * company 500 m), checked against the table the user supplied. Below a company's width the app
+ * shows a platoon, which the table does not list. A corridor's own `annotation` overrides the
+ * size (see corridorSize).
  */
 export const CORRIDOR_SIZES = Object.freeze([
   Object.freeze({ size: 'division', marks: 'XX', min: 6000 }),
