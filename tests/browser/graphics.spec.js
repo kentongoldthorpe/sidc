@@ -176,6 +176,29 @@ describe('graphics layer: showing lines, areas and range rings', () => {
     await waitFor(async () => (await stored()).graphics[0].points.length === 3);
   });
 
+  it('moves a whole graphic by its move grip and turns it by its turn grip, keeping its shape (D90)', async () => {
+    const { container, graphicSelection, stored } = await setup({ graphics: [{ expectedRevision: 1, kind: 'objective', points: OBJ }] });
+    const [g] = (await stored()).graphics;
+    graphicSelection.set(g.id);
+    await waitFor(() => container.querySelector('.graphic-grip.is-move') && container.querySelector('.graphic-grip.is-turn'));
+    assert.match(container.querySelector('.graphic-grip.is-move').title, /move the whole/);
+    await frames();
+    await drag(container.querySelector('.graphic-grip.is-move'), 40, 0);
+    await waitFor(async () => (await stored()).revision === 3);
+    const moved = (await stored()).graphics[0].points;
+    const step = moved[0].lng - OBJ[0].lng;
+    assert.ok(step > 0.1, JSON.stringify(moved));
+    moved.forEach((p, i) => { assert.ok(Math.abs(p.lng - OBJ[i].lng - step) < 0.01 && Math.abs(p.lat - OBJ[i].lat) < 0.01, `point ${i} moved with the rest`); });
+    await waitFor(() => container.querySelector('.graphic-grip.is-turn'));
+    await frames();
+    const side = (pts) => map.distance(pts[0], pts[1]);
+    await drag(container.querySelector('.graphic-grip.is-turn'), 80, 0);
+    await waitFor(async () => (await stored()).revision === 4);
+    const turned = (await stored()).graphics[0].points;
+    assert.ok(Math.abs(turned[1].lat - turned[0].lat) > 0.1, 'the side that ran east-west no longer does');
+    assert.ok(Math.abs(side(turned) - side(moved)) / side(moved) < 0.01, 'and is as long as it was');
+  });
+
   it('right-clicking a point handle removes the point, but never below the minimum', async () => {
     const { container, graphicSelection, stored } = await setup({ graphics: [{ expectedRevision: 1, kind: 'route', points: [...PL, { lat: 3, lng: 4 }] }] });
     const [g] = (await stored()).graphics;

@@ -12,6 +12,7 @@ import { describeError } from './dom.js';
 import { graphicColor, shapeOf } from '../../../domain/graphic.js';
 import { sectorOutlineGeo, destination, initialBearing } from '../../../domain/geodesy.js';
 import { isGridGraphic } from '../../../domain/zone-grid.js';
+import { centroid, movePoints, rotatePoints } from '../../../domain/transform.js';
 import { MAP_SPACE, shapeLayer, symbolLayers, addLabel, addRangeLabel, weaponRanges } from './drawing.js';
 import { createActiveCoa } from '../active-coa.js';
 import { createMapMessage } from './map-message.js';
@@ -94,12 +95,15 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
   }
 
   /** A draggable handle. Its snapping listener comes first, so the others see the snapped place. */
-  function handle(latlng, className, { from = () => null, angle = true } = {}) {
+  function handle(latlng, className, { from = () => null, angle = true, snap = true, grip = null } = {}) {
     const marker = L.marker(latlng, {
-      draggable: true, keyboard: false, zIndexOffset: 1000,
-      icon: L.divIcon({ className: `graphic-handle ${className}`.trim(), iconSize: [14, 14], iconAnchor: [7, 7] }),
+      draggable: true, keyboard: false, zIndexOffset: grip ? 1100 : 1000,
+      icon: grip
+        ? L.divIcon({ className: `graphic-grip ${className}`, html: grip.html, iconSize: [20, 20], iconAnchor: grip.anchor ?? [10, 10] })
+        : L.divIcon({ className: `graphic-handle ${className}`.trim(), iconSize: [14, 14], iconAnchor: [7, 7] }),
     }).addTo(handles);
-    if (snapper) {
+    if (grip) marker.getElement()?.setAttribute('title', grip.title);
+    if (snapper && snap) {
       const start = L.latLng(latlng);
       marker.on('drag', (e) => {
         const snapped = snapper.snap(marker.getLatLng(), { from: from(), exclude: start, event: e.originalEvent, angle });
@@ -161,6 +165,22 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
         save(graphic, { points: toPlain(points.filter((_, j) => j !== i)) });
       });
     });
+    // The whole graphic (D90): one grip moves it, one turns it round its middle. The shape is kept.
+    const whole = toPlain(points);
+    const pivot = centroid(whole);
+    const plainOf = (ll) => ({ lat: ll.lat, lng: ll.lng });
+    const show = (next) => layer.setLatLngs(next.map((p) => [p.lat, p.lng]));
+    const move = handle([pivot.lat, pivot.lng], 'is-move', { snap: false, grip: { html: '✥', title: 'Drag to move the whole graphic', anchor: [10, -8] } }); // drawn just below the middle, clear of a midpoint handle
+    const movedTo = () => movePoints(whole, pivot, plainOf(move.getLatLng()));
+    move.on('drag', () => show(movedTo()));
+    move.on('dragend', () => save(graphic, { points: movedTo() }));
+    const centre = map.latLngToContainerPoint(pivot);
+    const reach = Math.max(44, ...points.map((p) => centre.distanceTo(map.latLngToContainerPoint(p)) + 26)); // just outside the graphic
+    const turn = handle(map.containerPointToLatLng([centre.x, centre.y - reach]), 'is-turn', { from: () => L.latLng(pivot.lat, pivot.lng), grip: { html: '↻', title: 'Drag round to turn the whole graphic' } });
+    const startBearing = initialBearing(pivot, plainOf(turn.getLatLng()));
+    const turned = () => rotatePoints(whole, pivot, initialBearing(pivot, plainOf(turn.getLatLng())) - startBearing);
+    turn.on('drag', () => show(turned()));
+    turn.on('dragend', () => save(graphic, { points: turned() }));
     const segments = closed ? points.length : points.length - 1;
     for (let i = 0; i < segments; i++) {
       const a = points[i];

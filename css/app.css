@@ -349,6 +349,9 @@ button.primary { background: var(--color-accent); border-color: var(--color-acce
 .graphic-arrow svg { overflow: visible; }
 .graphic-handle { background: #fff; border: 2px solid #1c1f1a; border-radius: 50%; box-sizing: border-box; cursor: move; }
 .graphic-handle.is-mid { transform-origin: center; opacity: 0.6; border-width: 1px; width: 10px !important; height: 10px !important; margin-left: -5px !important; margin-top: -5px !important; }
+/* Moving and turning a whole graphic (D90). */
+.graphic-grip { background: #fff; border: 2px solid #1f4fbf; border-radius: 4px; box-sizing: border-box; color: #1f4fbf; font-size: 13px; line-height: 16px; text-align: center; cursor: move; }
+.graphic-grip.is-turn { border-radius: 50%; cursor: grab; }
 .graphic-handle.is-radius { border-radius: 2px; cursor: ew-resize; }
 .map.is-drawing, .map.is-drawing .leaflet-interactive { cursor: crosshair; }
 
