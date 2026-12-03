@@ -168,3 +168,38 @@ describe('the tracker (D60)', () => {
     assert.deepEqual(s.units.map((u) => [u.label, u.state, u.amplifier]), [['2-21', 'reduced', '(-)'], ['1/2-21', 'whole', '']]);
   });
 });
+
+describe('the order of battle as a chart (D94)', () => {
+  it('exports a PNG slide of the chosen order of battle, whole or from one unit, at the levels chosen', async () => {
+    const { client } = createTestApp();
+    const coa = (await client.send('coa.create', { name: 'COA 1' })).value;
+    const APC = '10061000151211020000';
+    const under = (label, higher) => ({ sidc: APC, label, modifiers: { higherFormation: higher } });
+    await client.send('orbat.create', { name: '21 BDE', units: [
+      { sidc: APC, label: '21 BDE' }, under('1-21', '21 BDE'), under('2-21', '21 BDE'), under('A/1-21', '1-21'), under('B/1-21', '1-21'),
+    ] });
+    const activeCoa = createActiveCoa({ client, selection: createSelection(coa.id) });
+    const host = sandbox();
+    const saved = [];
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker(), now: () => '2026-12-03T12:00:00Z',
+      saveFile: async (blob, name) => { saved.push({ name, type: blob.type, size: blob.size }); } });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    await waitFor(() => host.querySelector('[data-orbat-unit="2-21"]'));
+    const start = host.querySelector('[name="chart-start"]');
+    assert.deepEqual([...start.options].map((o) => o.textContent), ['Whole order of battle', 'From 21 BDE', 'From 1-21']);
+    assert.equal(host.querySelector('[name="chart-levels"]').value, '3');
+    host.querySelector('[data-orbat-chart]').click();
+    await waitFor(() => saved.length === 1, { message: 'the chart is saved' });
+    assert.equal(saved[0].type, 'image/png');
+    assert.ok(saved[0].size > 2000, 'a painted slide');
+    assert.equal(saved[0].name, '21-bde-order-of-battle_031200ZDEC26.png');
+    await waitFor(() => /5 of 5 units\.$/.test(host.querySelector('[data-orbat-chart-status]').textContent));
+    start.value = '1-21'; start.dispatchEvent(new Event('change', { bubbles: true }));
+    host.querySelector('[name="chart-levels"]').value = '2';
+    host.querySelector('[data-orbat-chart]').click();
+    await waitFor(() => saved.length === 2);
+    assert.match(saved[1].name, /^1-21-21-bde-order-of-battle_/);
+    await waitFor(() => /3 of 3 units\.$/.test(host.querySelector('[data-orbat-chart-status]').textContent));
+  });
+});

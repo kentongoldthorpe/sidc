@@ -2,6 +2,9 @@
 // makes the SIDC), placed on the selected COA by a click on the map, and checked against it: each
 // unit is "placed" when the COA has a unit of that name. In the workbook each ORBAT is a sheet
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
+import { CHART_LEVELS, chartRoots } from '../../export/orbat-chart.js';
+import { exportOrbatChart } from './orbat-chart-export.js';
+import { downloadBlob } from '../../export/paint-slide.js';
 import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
 import { equipmentText, readEquipmentText, rollUp, orbatTree, matchOrbatUnits, atStrength, strengthReached } from '../../../domain/equipment.js';
@@ -17,7 +20,7 @@ const THUMB = 28;
 /**
  * @param {{ client: object, root: HTMLElement, activeCoa: object, picker: object, summary?: HTMLElement|null, prefs?: object }} options
  */
-export function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs = null, bookPages = null }) {
+export function mountOrbatView({ client, root, activeCoa, picker, summary = null, prefs = null, bookPages = null, saveFile = (blob, name) => downloadBlob(blob, name), now = () => new Date().toISOString() }) {
   let destroyed = false;
   let orbats = [];
   let templates = [];
@@ -34,6 +37,17 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
   const strengthInput = el('input', { attrs: { type: 'number', name: 'orbat-strength', min: 1, max: 100, step: 1, placeholder: '100', 'aria-label': 'Strength of the order of battle, percent' }, on: { change: onStrength } });
   const strengthLine = el('span', { class: 'hint', dataset: { orbatStrength: '' } });
   const strengthRow = el('label', { class: 'row', dataset: { orbatStrengthRow: '' } }, el('span', { text: 'Strength %' }), strengthInput, strengthLine);
+  // The chart (D94): the order of battle as a line-and-block chart on a slide.
+  const chartStart = el('select', { attrs: { name: 'chart-start', 'aria-label': 'Start the chart at' } });
+  const chartLevels = el('select', { attrs: { name: 'chart-levels', 'aria-label': 'Levels shown on the chart' } },
+    ...CHART_LEVELS.map((n) => el('option', { attrs: { value: String(n) }, text: n ? `${n} levels` : 'All levels' })));
+  chartLevels.value = String(prefs?.get('orbatChartLevels', 3) ?? 3);
+  chartLevels.addEventListener('change', () => prefs?.set('orbatChartLevels', Number(chartLevels.value)));
+  const chartButton = el('button', { attrs: { type: 'button' }, dataset: { orbatChart: '' }, text: 'Export chart (PNG)', on: { click: onChart } });
+  const chartStatus = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { orbatChartStatus: '' } });
+  const chartBox = el('fieldset', { class: 'group', dataset: { orbatChartBox: '' } }, el('legend', { text: 'Chart' }),
+    el('p', { class: 'hint', text: 'The order of battle as a line chart on a slide: each unit under the one named as its higher formation. Start at one unit to chart it alone; fewer levels keep a large force readable.' }),
+    el('div', { class: 'row' }, chartStart, chartLevels), el('div', { class: 'actions' }, chartButton), chartStatus);
   const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
   const editor = el('div', {});
   // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
@@ -55,7 +69,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     el('p', { class: 'hint', text: 'From a workbook (its ORBAT_ sheets: one saved by this app, the master ORBAT, or one made by hand) or a CSV in the ORBAT columns. Only orders of battle are taken; an order of battle with the same name is replaced.' }),
     importPanel,
     bookSlot,
-    strengthRow, placedLine, table,
+    strengthRow, chartBox, placedLine, table,
     el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { addOrbatUnit: '' }, text: 'Add unit', on: { click: () => openEditor(null) } })),
     editor, status));
 
@@ -73,6 +87,10 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     if (summary) summary.textContent = current()?.name ?? '';
     const o = current();
     strengthRow.hidden = !o;
+    chartBox.hidden = !o;
+    const startWas = chartStart.value;
+    chartStart.replaceChildren(el('option', { attrs: { value: '' }, text: 'Whole order of battle' }), ...chartRoots(o?.units ?? []).map((u) => el('option', { attrs: { value: u.label }, text: `From ${u.label}` })));
+    chartStart.value = [...chartStart.options].some((x) => x.value === startWas) ? startWas : '';
     if (!o) { table.replaceChildren(); placedLine.textContent = ''; editor.replaceChildren(); return; }
     const coa = activeCoa.get();
     // A COA unit is an ORBAT unit by its orbatRef (kept through renames), else by its label (D62).
@@ -125,6 +143,18 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
           el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))),
       equipmentLine(u) ? el('p', { class: 'hint orbat-equipment', dataset: { orbatEquipment: '' }, text: equipmentLine(u) }) : null)));
+  }
+
+  async function onChart() {
+    const o = current();
+    if (!o) return;
+    chartButton.disabled = true;
+    chartStatus.textContent = 'Making the chart…';
+    const result = await exportOrbatChart({ client, orbat: o, start: chartStart.value, levels: Number(chartLevels.value), saveFile, doc: root.ownerDocument, now });
+    chartButton.disabled = false;
+    if (destroyed) return;
+    chartStatus.textContent = !result.ok ? result.message
+      : `Exported ${result.fileName}: ${result.shown} of ${result.total} units${result.scale < 0.55 ? '. It is small at this size: show fewer levels, or start at one unit.' : '.'}`;
   }
 
   async function onImportFile() {
