@@ -110,6 +110,19 @@ describe('the Measure tool', () => {
     assert.equal(s.drawer.isActive(), false);
   });
 
+  it('lets a click through an area, a line and a label while measuring', async () => {
+    const s = await setup();
+    const area = L.polygon([[35.1, -116.6], [35.3, -116.6], [35.3, -116.4], [35.1, -116.4]], { interactive: true, bubblingMouseEvents: false }).addTo(s.map);
+    area.bindTooltip('Frontier Defense Zone', { permanent: true, interactive: true });
+    const line = L.polyline([[35.1, -116.6], [35.3, -116.4]], { interactive: true, bubblingMouseEvents: false }).addTo(s.map);
+    const parts = () => [area.getElement(), line.getElement(), area.getTooltip().getElement()].map((e) => getComputedStyle(e).pointerEvents);
+    assert.ok(parts().every((v) => v !== 'none'), 'they take clicks until measuring starts');
+    s.button.click();
+    assert.deepEqual(parts(), ['none', 'none', 'none']);
+    s.button.click();
+    assert.ok(parts().every((v) => v !== 'none'), 'and again once it stops');
+  });
+
   it('lets a click through a unit while measuring', async () => {
     const s = await setup();
     const icon = s.container.querySelector('.leaflet-marker-icon:not(.measure-label)');
