@@ -3,6 +3,10 @@
 // the map, slides and printed overlays, and follows every change made to them.
 import { coalesce } from './views/coalesce.js';
 
+/** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
+export const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
+const rangeGroup = (role) => (RANGE_GROUPS.includes(role) ? role : 'other');
+
 /**
  * @param {{ client: object, prefs?: { get(key, fallback): any, set(key, value): void } }} options
  *   prefs: which layers this browser hides on the map (a view preference, not part of the work)
@@ -16,6 +20,7 @@ export function createLayersStore({ client, prefs = null }) {
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
+  const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -52,6 +57,13 @@ export function createLayersStore({ client, prefs = null }) {
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
+    /** Weapon ranges of this role drawn (D84), on the map and the threat-model canvas. */
+    rangeShown: (role) => !hiddenRanges.has(rangeGroup(role)),
+    setRangeShown(group, shown) {
+      if (shown) hiddenRanges.delete(rangeGroup(group)); else hiddenRanges.add(rangeGroup(group));
+      prefs?.set('hiddenRanges', [...hiddenRanges]);
+      notify();
+    },
     /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
     labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,

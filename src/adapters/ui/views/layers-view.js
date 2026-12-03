@@ -4,6 +4,7 @@
 // The layers are drawn on the map by mountLayersOnMap, below the selected COA's own graphics.
 import { el, describeError } from './dom.js';
 import { MAP_SPACE, shapeLayer, addLabel } from './drawing.js';
+import { rangeToggles } from './range-toggles.js';
 
 /** Every point of a COA or layer (its units, the corners of its lines and areas, the centres of its rings): what a zoom must show. */
 export const pointsOf = (coa) => [...(coa.symbols ?? []).map((s) => s.position), ...(coa.graphics ?? []).flatMap((g) => g.points ?? (g.center ? [g.center] : []))].filter(Boolean);
@@ -33,7 +34,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
     el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
-    coaRow, aoRow, alert, list, form, dialog));
+    coaRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();

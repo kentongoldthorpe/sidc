@@ -19,6 +19,7 @@ import { gridSpacing, roundTo } from '../../../domain/snap.js';
 import { createSnapSettings, createSnapper, templateSnapTargets } from '../snapper.js';
 import { createMemoryPrefs } from '../prefs.js';
 import { mountSnapControl } from './snap-control.js';
+import { rangeToggles } from './range-toggles.js';
 import { createSelection } from '../selection.js';
 import { cells as gridCells, leaves, leafName, toTemplate, bandSize } from '../../../domain/zone-grid.js';
 
@@ -34,7 +35,7 @@ export const distanceText = (m) => (m < 1000 ? `${Math.round(m)} m` : `${Number(
  *   snapSettings: what snaps, and the grid spacing (shared with the map; snapper.js)
  * @returns {{ map: object, picker: object, drawer: object, ready: Promise<void>, invalidate(): void, destroy(): void }}
  */
-export function mountTemplateCanvas({ client, L, container, store, unitSelection, snapSettings = createSnapSettings(createMemoryPrefs()), cellSelection = createSelection(), orbatList = null }) {
+export function mountTemplateCanvas({ client, L, container, store, unitSelection, snapSettings = createSnapSettings(createMemoryPrefs()), cellSelection = createSelection(), orbatList = null, layers = null }) {
   let destroyed = false;
   const map = L.map(container, {
     crs: L.CRS.Simple, center: [0, 0], zoom: -3, minZoom: -7, maxZoom: 3, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false,
@@ -98,6 +99,13 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     return line;
   };
   extentControl.addTo(map);
+  // Which ranges are drawn, by type of fires (D84): the same choice as the map's.
+  const toggles = layers ? rangeToggles({ layers }) : null;
+  if (toggles) {
+    const control = L.control({ position: 'bottomleft' });
+    control.onAdd = () => { toggles.element.classList.add('on-canvas'); L.DomEvent.disableClickPropagation(toggles.element); return toggles.element; };
+    control.addTo(map);
+  }
 
   // ---- metric grid ----
   function drawGrid() {
@@ -175,6 +183,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
 
     // Weapon ranges, drawn like the map's (D30). In a play a unit fights where it ends up: show them there.
     for (const g of weaponRanges(shownUnits, (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y }))) { // rings from equipment too (D63)
+      if (layers && !layers.rangeShown(g.role)) continue; // switched off by type of fires (D84)
       const ring = g.kind === 'rangeRing';
       shapeLayer(L, g, TEMPLATE_SPACE, { weight: 1.5, fillOpacity: 0.07, dashArray: null, interactive: false, className: `coverage coverage-${ring ? 'ring' : 'sector'} role-${g.role}` }).addTo(coverage);
       addRangeLabel(L, coverage, g, TEMPLATE_SPACE, container.ownerDocument);
@@ -263,6 +272,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     unitSelection.subscribe(markSelected),
     cellSelection.subscribe(() => drawZones(store.get() ? store.template() : null)),
     ...(orbatList ? [orbatList.subscribe(() => render(store.get()))] : []),
+    ...(layers ? [layers.subscribe(() => render(store.get())), () => toggles.destroy()] : []),
     picker.subscribe((active) => container.classList.toggle('is-picking', active)),
     drawer.subscribe((request) => { if (request) picker.cancel(); }),
     snapSettings.subscribe(drawGrid),

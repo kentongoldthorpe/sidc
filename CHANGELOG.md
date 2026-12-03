@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Range rings on and off by type of fires** (D84): checkboxes for air defence, indirect fires, direct fires, and sensors and other, in the Layers section and at the bottom left of the threat-model canvas. One choice for both, remembered per browser; nothing is removed.
 - **Range rings by colour, with a caption** (D83): air defence is blue, indirect fires red, direct fires orange. Each ring says what it is from and how far it reaches (`1/7-21 · PLL-09 (122mm) · 18 km`) in small subdued text of its own colour; direct fires fainter still. On the map, the threat-model canvas and slides.
 - The 21 MECH APC BDE order of battle goes **down to platoon** (180 units): the combat, reconnaissance, fires and air defence companies have their platoons, so a battalion's threat model can place platoons and a brigade's can split a company (the UAS company's two platoons). The battle book gives equipment by company, so each split is an assumption, said in the platoon's notes; every company, battalion and brigade total is unchanged (`docs/orbats/README.md`).
 - **Hide the labels on the map, layer by layer** (D82): in the Layers section each layer has a *Labels* checkbox, one more covers the selected COA's own units and graphics, and one the name on the area of operations. Off, units are drawn as the symbol alone and graphics without their names; nothing is removed.

@@ -163,7 +163,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const orbatList = createOrbatList(client); // for drawing units as task-organised (D60)
   cleanups.push(() => orbatList.destroy());
   const threatStore = createThreatModelStore({ client, modelSelection, playSelection });
-  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings, cellSelection, orbatList });
+  const canvas = mountTemplateCanvas({ client, L, container: root.querySelector('#template-canvas'), store: threatStore, unitSelection, snapSettings, cellSelection, orbatList, layers });
   const modelsView = mountThreatModelsView({ client, root: root.querySelector('[data-region="threat-models"]'), modelSelection, store: threatStore, saveFile });
   // Place on map (T-5): the play is previewed on the main map; placing it creates and selects a SITTEMP COA.
   const placement = mountPlacementPreview({

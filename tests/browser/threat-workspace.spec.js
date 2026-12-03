@@ -4,6 +4,8 @@ import { describe, it, afterEach, assert, waitFor } from './runner.js';
 import { createTestApp, sandbox, type, texts } from './app-fixture.js';
 import { createSelection } from '../../src/adapters/ui/selection.js';
 import { createThreatModelStore } from '../../src/adapters/ui/threat-model-store.js';
+import { createLayersStore } from '../../src/adapters/ui/layers-store.js';
+import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
 import { mountTemplateCanvas } from '../../src/adapters/ui/views/template-canvas.js';
 import { mountThreatModelsView } from '../../src/adapters/ui/views/threat-models-view.js';
 import { mountTemplateEditorView } from '../../src/adapters/ui/views/template-editor-view.js';
@@ -29,18 +31,20 @@ async function setup({ withModel = true } = {}) {
   const canvasEl = document.createElement('div');
   canvasEl.style.cssText = 'width: 800px; height: 600px;';
   host.append(list, panel, canvasEl);
-  const canvas = mountTemplateCanvas({ client: fixture.client, L, container: canvasEl, store, unitSelection });
+  const prefs = createMemoryPrefs();
+  const layers = createLayersStore({ client: fixture.client, prefs });
+  const canvas = mountTemplateCanvas({ client: fixture.client, L, container: canvasEl, store, unitSelection, layers });
   const saved = [];
   const modelsView = mountThreatModelsView({ client: fixture.client, root: list, modelSelection, store, saveFile: async (blob, name) => { saved.push({ blob, name }); } });
   const editor = mountTemplateEditorView({ client: fixture.client, root: panel, store, unitSelection, canvas });
-  cleanups.push(() => { editor.destroy(); modelsView.destroy(); canvas.destroy(); store.destroy(); host.remove(); });
+  cleanups.push(() => { editor.destroy(); modelsView.destroy(); canvas.destroy(); store.destroy(); layers.destroy(); host.remove(); });
   await Promise.all([store.ready, canvas.ready, modelsView.ready, editor.ready]);
   const stored = async () => (await fixture.client.ask('threat-model.get', { modelId: modelSelection.get() })).value;
   const setFormation = async (template) => {
     const m = await stored();
     return fixture.client.send('threat-model.set-template', { modelId: m.id, expectedRevision: m.revision, target: 'formation', template });
   };
-  return { ...fixture, saved, sa15, gun, model, modelSelection, unitSelection, store, canvas, canvasEl, panel, list, stored, setFormation };
+  return { ...fixture, saved, sa15, gun, layers, prefs, model, modelSelection, unitSelection, store, canvas, canvasEl, panel, list, stored, setFormation };
 }
 const field = (root, name) => root.querySelector(`[name="${name}"]`);
 const button = (root, label) => [...root.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
@@ -136,6 +140,27 @@ describe('template canvas (metres, no terrain)', () => {
     const expected = 2 * 12000 * 2 ** canvas.map.getZoom();
     assert.ok(Math.abs(r.width - expected) < 3, `ring ${r.width} vs ${expected}`);
     assert.ok(canvasEl.querySelector('path.coverage-sector'));
+  });
+
+  it('switches ranges off and on by type of fires, with the canvas\'s own checkboxes; nothing removed; remembered (D84)', async () => {
+    const { canvasEl, canvas, setFormation, sa15, gun, prefs, layers, stored } = await setup();
+    await setFormation({ units: [{ id: 'ad', sidc: INF, label: 'AD', x: 0, y: 0, systems: [sa15.id] }, { id: 'tank', sidc: INF, x: 3000, y: 0, facing: 90, systems: [gun.id] }], graphics: [] });
+    canvas.map.setView([0, 0], -6, { animate: false });
+    await waitFor(() => canvasEl.querySelectorAll('path.coverage').length === 2);
+    assert.deepEqual([...canvasEl.querySelectorAll('.range-label')].map((l) => l.textContent).sort(), ['AD · SA-15 · 12 km', 'Gun · 2.5 km']);
+    const box = (group) => canvasEl.querySelector(`[data-range-toggles] [name="range-${group}"]`);
+    assert.deepEqual(['airDefence', 'indirect', 'direct', 'other'].map((g) => box(g).checked), [true, true, true, true]);
+    box('direct').checked = false;
+    box('direct').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => canvasEl.querySelectorAll('path.coverage').length === 1);
+    assert.ok(canvasEl.querySelector('path.coverage.role-airDefence'));
+    await waitFor(() => canvasEl.querySelectorAll('.range-label').length === 1); // Leaflet fades the old captions out
+    assert.deepEqual([...canvasEl.querySelectorAll('.range-label')].map((l) => l.textContent), ['AD · SA-15 · 12 km']);
+    assert.deepEqual(prefs.get('hiddenRanges', []), ['direct']);
+    assert.equal((await stored()).formation.units.length, 2);
+    layers.setRangeShown('direct', true); // the same choice from elsewhere (the Layers section)
+    await waitFor(() => canvasEl.querySelectorAll('path.coverage').length === 2);
+    assert.equal(box('direct').checked, true);
   });
 
   it('Fit zooms to the whole formation including its coverage', async () => {

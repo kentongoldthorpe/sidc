@@ -81,4 +81,19 @@ describe('labels by layer (D82)', () => {
     again.set(ao, false);
     assert.equal(again.prefs.get('aoLabel', true), false);
   });
+
+  it('switches range rings off by type of fires on the map, from the Layers section (D84)', async () => {
+    const s = await setup();
+    const got = (await s.client.ask('coa.get', { coaId: s.coa.id })).value;
+    await s.client.send('symbol.add', { coaId: s.coa.id, expectedRevision: got.revision, sidc: INFANTRY, label: 'BTY', position: { lat: 0.5, lng: 0.5 },
+      weapons: [{ name: 'SA-15', role: 'airDefence', maxRange: 12000 }, { name: 'D-30', role: 'indirect', maxRange: 15000 }] });
+    const roles = () => [...s.container.querySelectorAll('path.unit-coverage')].map((x) => [...x.classList].find((c) => c.startsWith('role-'))).sort();
+    await waitFor(() => roles().length === 2);
+    assert.deepEqual([...s.container.querySelectorAll('.range-label')].map((x) => x.textContent).sort(), ['BTY · D-30 · 15 km', 'BTY · SA-15 · 12 km']);
+    s.set(s.panel.querySelector('[name="range-indirect"]'), false);
+    await waitFor(() => roles().length === 1);
+    assert.deepEqual(roles(), ['role-airDefence']);
+    assert.deepEqual(s.prefs.get('hiddenRanges', []), ['indirect']);
+    assert.equal((await s.client.ask('coa.get', { coaId: s.coa.id })).value.symbols.find((u) => u.label === 'BTY').weapons.length, 2);
+  });
 });

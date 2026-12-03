@@ -177,7 +177,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     handles.clearLayers();
     // Range rings: units' own weapons and those their equipment brings (D63), as task-organised (D60).
     const shown = coa && orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
-    const ranges = weaponRanges(shown?.symbols ?? []);
+    const ranges = weaponRanges(shown?.symbols ?? []).filter((g) => layers?.rangeShown(g.role) ?? true); // D84
     const wanted = new Map([...ranges, ...(coa?.graphics ?? [])].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
