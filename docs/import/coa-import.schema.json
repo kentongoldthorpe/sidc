@@ -337,6 +337,7 @@
             "attackByFire",
             "supportByFire",
             "ambush",
+            "battlePosition",
             "objective",
             "assemblyArea",
             "engagementArea",
@@ -351,7 +352,7 @@
             "rangeRing",
             "sector"
           ],
-          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes), and the tactical tasks screen, guard, cover, block, fix, disrupt, delay, withdraw, counterattack, attackByFire, supportByFire, ambush (first point: the unit or one flank; last point: where the task takes effect or the other flank; a counterattack follows all its points). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
+          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes), and the tactical tasks screen, guard, cover, block, fix, disrupt, delay, withdraw, counterattack, attackByFire, supportByFire, ambush (first point: the unit or one flank; last point: where the task takes effect or the other flank; a counterattack follows all its points), and battlePosition (an oval from its left flank to its right flank as the defender faces his front; annotation I, II, X, XX or ... marks its unit's size on the front edge). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
         },
         "side": {
           "enum": [
@@ -440,7 +441,8 @@
                   "counterattack",
                   "attackByFire",
                   "supportByFire",
-                  "ambush"
+                  "ambush",
+                  "battlePosition"
                 ]
               }
             }

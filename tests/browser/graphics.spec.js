@@ -129,6 +129,17 @@ describe('graphics layer: showing lines, areas and range rings', () => {
     assert.equal(graphicSelection.get(), block.id, 'clicking the symbol selects it');
   });
 
+  it('draws a battle position as an oval with its unit\'s size on it, and a screen\'s letter on both arms (D91)', async () => {
+    const { container, stored } = await setup({ graphics: [
+      { expectedRevision: 1, kind: 'battlePosition', side: 'hostile', label: '1/3-21', annotation: 'I', points: PL },
+      { expectedRevision: 2, kind: 'screen', side: 'hostile', label: '9-21', points: [{ lat: 3, lng: 1 }, { lat: 3, lng: 3 }] },
+    ] });
+    const [bp] = (await stored()).graphics;
+    assert.equal(container.querySelectorAll(`path.graphic-symbol[data-symbol-of="${bp.id}"]`).length, 2, 'the oval and a company\'s stroke');
+    assert.equal(container.querySelector('.graphic-annotation'), null, 'the size typed is drawn, not written');
+    assert.deepEqual([...container.querySelectorAll('.graphic-label.is-symbol')].map((t) => t.textContent).sort(), ['BP 1/3-21', 'S', 'S 9-21']);
+  });
+
   it('redraws when graphics change, and clears when no COA is selected', async () => {
     const { container, client, coa, selection } = await setup();
     assert.equal(paths(container).length, 0);
@@ -313,8 +324,8 @@ describe('Lines & areas panel section', () => {
     [...panel.querySelectorAll('[data-graphic-item] button')].find((b) => b.textContent.includes('PL GOLD')).click();
     assert.equal(graphicSelection.get(), line.id);
     await waitFor(() => field(panel, 'graphic-label'));
-    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush']);
-    assert.equal(field(panel, 'graphic-kind').querySelector('optgroup[label="Tactical tasks"]').children.length, 12);
+    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
+    assert.equal(field(panel, 'graphic-kind').querySelector('optgroup[label="Tactical tasks and positions"]').children.length, 13);
     choose(field(panel, 'graphic-kind'), 'boundary');
     field(panel, 'graphic-custom-color').click();
     field(panel, 'graphic-color').value = '#000000';

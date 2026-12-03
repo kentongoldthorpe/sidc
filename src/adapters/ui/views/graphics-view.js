@@ -29,7 +29,7 @@ function parseKm(text) {
 }
 
 function kindSelect(name, kinds) {
-  const grouped = [...SHAPE_GROUPS.map(([shape, label]) => [label, kinds.filter((k) => GRAPHIC_KINDS[k] === shape && !isTask(k))]), ['Tactical tasks', kinds.filter(isTask)]].filter(([, ks]) => ks.length);
+  const grouped = [...SHAPE_GROUPS.map(([shape, label]) => [label, kinds.filter((k) => GRAPHIC_KINDS[k] === shape && !isTask(k))]), ['Tactical tasks and positions', kinds.filter(isTask)]].filter(([, ks]) => ks.length);
   const options = (ks) => ks.map((k) => el('option', { attrs: { value: k }, text: KIND_NAMES[k] }));
   return el('select', { attrs: { name } }, ...(grouped.length > 1 ? grouped.map(([label, ks]) => el('optgroup', { attrs: { label } }, ...options(ks))) : options(kinds)));
 }
@@ -73,7 +73,7 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
     radiusRow.hidden = shape !== 'circle' && shape !== 'sector';
     sectorRow.hidden = shape !== 'sector';
     drawHint.hidden = !isTask(drawKind.value);
-    drawHint.textContent = isTask(drawKind.value) ? `Click ${TASKS[drawKind.value].points}. The symbol is drawn between the first and last point.` : '';
+    drawHint.textContent = isTask(drawKind.value) ? `Click ${TASKS[drawKind.value].points}. The symbol is drawn between the first and last point.${drawKind.value === 'battlePosition' ? ' Afterwards, type its unit\'s size (I, II, X or ...) as its text above the line: it is drawn on the front edge.' : ''}` : '';
   };
   drawKind.addEventListener('change', showShapeFields);
   showShapeFields();

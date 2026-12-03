@@ -15,8 +15,8 @@ import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
-import { avenueOutline, corridorSymbol, readCorridorSize } from '../../domain/mobility.js';
-import { isTask, taskSymbol } from '../../domain/tactical-task.js';
+import { avenueOutline, corridorSymbol } from '../../domain/mobility.js';
+import { TASKS, isTask, taskSymbol, sizeTyped as sizeIsTyped } from '../../domain/tactical-task.js';
 
 const HVT_COLOR = '#c8102e';
 import { wrapLng } from '../../shared/values.js';
@@ -123,10 +123,15 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     }
   }
   // A tactical task is its symbol, not its points (D88).
-  const task = isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points) : null;
+  const task = isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points, graphic.annotation) : null;
   if (task) {
     shapes.splice(0, 1, ...task.lines.map((line, i) => ({ kind: 'path', role: 'graphic-task', id: graphic.id, points: flat(line), closed: false, color, width: 4 * k,
       dash: task.dashed ? [18 * k, 10 * k] : null, fill: task.hollow && i === 0 ? 'rgba(255, 255, 255, 0.4)' : null })));
+    for (const dot of task.dots) {
+      const c = toSlide(dot.lat, dot.lng);
+      shapes.push({ kind: 'path', role: 'graphic-task', id: graphic.id, closed: true, color, width: 1, dash: null, fill: color,
+        points: Array.from({ length: 12 }, (_, i) => ({ x: c.x + 4 * k * Math.cos((i / 12) * 2 * Math.PI), y: c.y + 4 * k * Math.sin((i / 12) * 2 * Math.PI) })) });
+    }
   }
   if (graphic.kind === 'axisOfAdvance') {
     const end = points.at(-1);
@@ -154,8 +159,12 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
     if (inMap(at)) labels.push({ kind: 'text', id: graphic.id, x: at.x, y: at.y, align: 'center', ...said });
+    if (task?.alsoAt) { // a screen's letter on its other arm
+      const other = toSlide(task.alsoAt.lat, task.alsoAt.lng);
+      if (inMap(other)) labels.push({ kind: 'text', id: graphic.id, x: other.x, y: other.y, align: 'center', ...said, text: TASKS[graphic.kind].letter });
+    }
   }
-  const sizeTyped = graphic.kind === 'mobilityCorridor' && readCorridorSize(graphic.annotation); // drawn in the symbol, not written
+  const sizeTyped = sizeIsTyped(graphic); // drawn in the symbol, not written
   if (shape === 'line' && graphic.annotation && !sizeTyped) { // above the name (or where the name would be)
     const mid = halfway(points);
     const at = { x: mid.x, y: mid.y - (graphic.label ? 44 : 20) * k };

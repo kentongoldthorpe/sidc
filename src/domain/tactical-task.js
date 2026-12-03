@@ -2,9 +2,11 @@
 //   Each is a line kind. Its first point is where the unit is (or one flank), its last point where
 //   the task takes effect (or the other flank); the symbol is worked out between those two and
 //   grows with the distance between them. A counterattack follows all its points.
-// The shapes are drawn from memory of the Army's tactical mission task symbols (FM 1-02.2), which
-// ATP 7-100.3 also uses in its figures. They are not checked against the manual line for line.
-import { plane, avenueOutline } from './mobility.js';
+// The shapes follow the Army's tactical mission task symbols (FM 1-02.2, MIL-STD-2525), which
+// ATP 7-100.3 also uses in its figures. They were checked (D91) against two open-source renderers of
+// the standard (milgraphics, mil-sym-ts): block, fix, disrupt, delay and withdraw, ambush, attack and
+// support by fire, the screen family and the counterattack. Not checked against the manual itself.
+import { plane, avenueOutline, readCorridorSize } from './mobility.js';
 
 /**
  * The tasks: the letter written on the symbol ('' for none), and where the first and last point go.
@@ -23,8 +25,12 @@ export const TASKS = Object.freeze({
   attackByFire: Object.freeze({ code: 'ABF', letter: '', name: 'Attack by fire', points: 'the firing position, then the target' }),
   supportByFire: Object.freeze({ code: 'SBF', letter: '', name: 'Support by fire', points: 'the firing position, then the target' }),
   ambush: Object.freeze({ code: 'AMB', letter: '', name: 'Ambush', points: 'the ambush position, then the kill zone' }),
+  // A position, not a task: an elongated oval, the unit's size marked on its front edge (D91).
+  battlePosition: Object.freeze({ code: 'BP', letter: 'BP', name: 'Battle position', points: 'its left flank, then its right flank, as the defender faces his front' }),
 });
 export const TASK_KINDS = Object.freeze(Object.keys(TASKS));
+/** The size typed on a battle position (its annotation), when it reads as one: drawn, not written. */
+export const sizeTyped = (graphic) => (graphic.kind === 'battlePosition' || graphic.kind === 'mobilityCorridor') && Boolean(readCorridorSize(graphic.annotation));
 export const isTask = (kind) => typeof kind === 'string' && Object.hasOwn(TASKS, kind);
 
 /** What is written on a task: its letter, then the name typed ("S 9-21", "CATK 4-21"). */
@@ -51,19 +57,24 @@ const SHAPES = Object.freeze({
     const bolt = [[0.5, 0], [0.8, -0.04], [0.7, 0.04], [1, 0]];
     const mirror = (line) => line.map(([u, v]) => [1 - u, -v]);
     const tip = [[0.93, 0.05], [1, 0], [0.94, -0.045]];
-    return { lines: [bolt, tip, mirror(bolt), mirror(tip)], text: [0.5, 0] };
+    // The unit sits in the middle; the letter is written on each arm.
+    return { lines: [bolt, tip, mirror(bolt), mirror(tip)], text: [0.36, 0], also: [0.64, 0] };
   },
   // A stem to a bar across the enemy's way: a T.
   block: () => ({ lines: [[[0, 0], [1, 0]], [[1, -0.35], [1, 0.35]]], text: [0.45, 0] }),
   // An arrow whose middle is a zigzag.
-  fix: () => ({ lines: [[[0, 0], [0.3, 0], [0.35, 0.06], [0.45, -0.06], [0.55, 0.06], [0.65, -0.06], [0.7, 0], [1, 0]], head(1, 0)], text: [0.15, 0] }),
-  // A stem to a bar; from the bar three arrows of different lengths.
-  disrupt: () => ({ lines: [[[0, 0], [0.3, 0]], [[0.3, -0.25], [0.3, 0.25]], ...arrow(0.3, 0.25, 0.6, 0.25), ...arrow(0.3, 0, 0.8, 0), ...arrow(0.3, -0.25, 1, -0.25)], text: [0.15, 0] }),
+  fix: () => ({ lines: [[[0, 0], [0.25, 0], ...Array.from({ length: 10 }, (_, i) => [0.275 + i * 0.05, i % 2 ? -0.06 : 0.06]), [0.75, 0], [1, 0]], head(1, 0)], text: [0.12, 0] }),
+  // A short stem to a bar; from the bar three arrows: the longest from one end, four fifths of it
+  // from the middle, three fifths from the other end (the proportions MIL-STD-2525 renderers use).
+  disrupt: () => {
+    const bar = 1 / 6; const reach = 5 / 6;
+    return { lines: [[[0, 0], [bar, 0]], [[bar, -0.25], [bar, 0.25]], ...arrow(bar, 0.25, bar + reach * 0.6, 0.25), ...arrow(bar, 0, bar + reach * 0.8, 0), ...arrow(bar, -0.25, 1, -0.25)], text: [0.08, 0] };
+  },
   // An arrow to the rear; at the forward end the line hooks round and back.
   rearward: () => {
     const r = 0.1;
     const hook = Array.from({ length: 9 }, (_, i) => { const t = (-90 - i * 22.5) * (Math.PI / 180); return [0.15 + r * Math.cos(t), r + r * Math.sin(t)]; });
-    return { lines: [[[1, 0], ...hook, [0.32, 2 * r]], head(1, 0)], text: [0.6, 0] };
+    return { lines: [[[1, 0], ...hook], head(1, 0)], text: [0.6, 0] }; // the hook is a half circle and ends there
   },
   attackByFire: () => ({ lines: [...arrow(0, 0, 1, 0), foot(0.15)], text: [0.5, 0] }),
   supportByFire: () => ({ lines: [foot(0.2), ...arrow(0, 0.2, 1, 0.2), ...arrow(0, -0.2, 1, -0.2)], text: [0.5, 0] }),
@@ -71,10 +82,28 @@ const SHAPES = Object.freeze({
   ambush: () => {
     const bow = (t) => [0.3 - 0.2 * t * t, 0.3 * t];
     const arc = Array.from({ length: 13 }, (_, i) => bow(-1 + i / 6));
-    const strokes = [-0.7, 0, 0.7].map((t) => { const [u, v] = bow(t); return [[u, v], [u - 0.12, v]]; });
+    const strokes = [-0.8, -0.5, -0.2, 0.2, 0.5, 0.8].map((t) => { const [u, v] = bow(t); return [[u, v], [u - 0.12, v]]; });
     return { lines: [arc, ...arrow(0.3, 0, 1, 0), ...strokes], text: [0.65, 0] };
   },
 });
+/** The strokes, crosses or dots of a unit's size, centred at (u, v) on a line running along u. */
+function sizeMarks(marks, u, v) {
+  const t = 0.07; // half the height of a stroke
+  if (marks === 'I') return { lines: [[[u, v - t], [u, v + t]]], dots: [] };
+  if (marks === 'II') return { lines: [-0.028, 0.028].map((d) => [[u + d, v - t], [u + d, v + t]]), dots: [] };
+  if (marks === 'X' || marks === 'XX') {
+    const s = 0.045;
+    return { lines: (marks === 'X' ? [0] : [-0.06, 0.06]).flatMap((d) => [[[u + d - s, v - t], [u + d + s, v + t]], [[u + d - s, v + t], [u + d + s, v - t]]]), dots: [] };
+  }
+  return { lines: [], dots: [-0.06, 0, 0.06].map((d) => [u + d, v]) };
+}
+/** A battle position: an oval between its flanks, a fifth as deep each way as it is wide, its front to the left of first-to-last. */
+function battlePosition(size) {
+  const depth = 0.2;
+  const oval = Array.from({ length: 49 }, (_, i) => { const t = (i / 48) * 2 * Math.PI; return [0.5 + 0.5 * Math.cos(t), depth * Math.sin(t)]; });
+  const marks = size ? sizeMarks(size.marks, 0.5, depth) : { lines: [], dots: [] };
+  return { lines: [oval, ...marks.lines], dots: marks.dots, text: [0.5, 0] };
+}
 const SHAPE_OF = Object.freeze({ screen: 'security', guard: 'security', cover: 'security', block: 'block', fix: 'fix', disrupt: 'disrupt', delay: 'rearward', withdraw: 'rearward', attackByFire: 'attackByFire', supportByFire: 'supportByFire', ambush: 'ambush' });
 
 /** The point a `share` of the way along a path (by its length on a flat plane through its first point). */
@@ -97,16 +126,18 @@ function partWay(points, share) {
  * A task's symbol from its points.
  * @param {string} kind
  * @param {{ lat: number, lng: number }[]} points
- * @returns {{ lines: { lat, lng }[][], dashed: boolean, hollow: boolean, textAt: { lat, lng } } | null}
- *   lines: what to draw; dashed: drawn dashed (a counterattack); hollow: the first line is an
- *   outline to fill lightly; textAt: where the letter and name go
+ * @param {string} [annotation]  a battle position: the size of its unit typed by hand (I, II, X…)
+ * @returns {{ lines: { lat, lng }[][], dots: { lat, lng }[], dashed: boolean, hollow: boolean, textAt: { lat, lng }, alsoAt: { lat, lng } | null } | null}
+ *   lines: what to draw; dots: filled dots (a platoon's size); dashed: drawn dashed (a counterattack);
+ *   hollow: the first line is an outline to fill lightly; textAt: where the letter and name go;
+ *   alsoAt: where the letter is written a second time (a screen's other arm)
  */
-export function taskSymbol(kind, points) {
+export function taskSymbol(kind, points, annotation = '') {
   if (!isTask(kind) || !Array.isArray(points) || points.length < 2) return null;
   if (kind === 'counterattack') {
     const outline = avenueOutline(points);
     if (!outline) return null;
-    return { lines: [outline.outline], dashed: true, hollow: true, textAt: partWay(points, 0.4) };
+    return { lines: [outline.outline], dots: [], dashed: true, hollow: true, textAt: partWay(points, 0.4), alsoAt: null };
   }
   const pl = plane(points[0]);
   const end = pl.to(points.at(-1));
@@ -115,6 +146,6 @@ export function taskSymbol(kind, points) {
   const along = { x: end.x / length, y: end.y / length };
   const side = { x: -along.y, y: along.x };
   const at = ([u, v]) => pl.from({ x: (along.x * u + side.x * v) * length, y: (along.y * u + side.y * v) * length });
-  const shape = SHAPES[SHAPE_OF[kind]]();
-  return { lines: shape.lines.map((line) => line.map(at)), dashed: false, hollow: false, textAt: at(shape.text) };
+  const shape = kind === 'battlePosition' ? battlePosition(readCorridorSize(annotation)) : SHAPES[SHAPE_OF[kind]]();
+  return { lines: shape.lines.map((line) => line.map(at)), dots: (shape.dots ?? []).map(at), dashed: false, hollow: false, textAt: at(shape.text), alsoAt: shape.also ? at(shape.also) : null };
 }

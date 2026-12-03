@@ -6,8 +6,8 @@ import { sectorOutlineGeo, destination } from '../../../domain/geodesy.js';
 import { sectorOutline, pointAt } from '../../../domain/template-geometry.js';
 import { graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
 import { coverageGraphics } from '../../../domain/weapon.js';
-import { avenueOutline, corridorSymbol, readCorridorSize } from '../../../domain/mobility.js';
-import { isTask, taskSymbol } from '../../../domain/tactical-task.js';
+import { avenueOutline, corridorSymbol } from '../../../domain/mobility.js';
+import { TASKS, isTask, taskSymbol, sizeTyped } from '../../../domain/tactical-task.js';
 
 /** Map space: { lat, lng } points, geodesic sectors. */
 export const MAP_SPACE = Object.freeze({
@@ -69,9 +69,12 @@ export function symbolLayers(L, graphic, space, style = {}) {
     ];
   }
   if (isTask(graphic.kind)) { // screen, block, counterattack… (D88)
-    const symbol = taskSymbol(graphic.kind, graphic.points);
+    const symbol = taskSymbol(graphic.kind, graphic.points, graphic.annotation);
     if (!symbol) return [];
-    return symbol.lines.map((line, i) => L.polyline(line.map(space.toLatLng), { ...look, dashArray: symbol.dashed ? HOSTILE_DASH : null, ...(symbol.hollow && i === 0 ? { fill: true, fillColor: '#ffffff', fillOpacity: 0.4 } : { fill: false }) }));
+    return [
+      ...symbol.lines.map((line, i) => L.polyline(line.map(space.toLatLng), { ...look, dashArray: symbol.dashed ? HOSTILE_DASH : null, ...(symbol.hollow && i === 0 ? { fill: true, fillColor: '#ffffff', fillOpacity: 0.4 } : { fill: false }) })),
+      ...symbol.dots.map((dot) => L.circleMarker(space.toLatLng(dot), { ...look, radius: Math.max(2, look.weight), fill: true, fillColor: color, fillOpacity: 1 })),
+    ];
   }
   return [];
 }
@@ -84,10 +87,10 @@ export function symbolLayers(L, graphic, space, style = {}) {
 export function addLabel(L, group, layer, graphic, space, doc) {
   const shape = shapeOf(graphic.kind);
   const onLine = shape === 'line';
-  const task = Boolean(space.symbols) && isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points) : null;
+  const task = Boolean(space.symbols) && isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points, graphic.annotation) : null;
   const symbol = Boolean(space.symbols) && (graphic.kind === 'avenueOfApproach' || graphic.kind === 'mobilityCorridor' || Boolean(task));
   // A mobility corridor's annotation is its size typed by hand, when it reads as one: drawn, not written.
-  const annotation = onLine && !(graphic.kind === 'mobilityCorridor' && readCorridorSize(graphic.annotation)) ? graphic.annotation ?? '' : '';
+  const annotation = onLine && !sizeTyped(graphic) ? graphic.annotation ?? '' : '';
   const name = graphicText(graphic); // a point: its code and name (CP 1)
   if (!name && !annotation) return [];
   const inside = symbol && (graphic.kind === 'avenueOfApproach' || Boolean(task)); // an avenue's name sits in its arrow, a task's letter on its symbol
@@ -99,7 +102,12 @@ export function addLabel(L, group, layer, graphic, space, doc) {
     const line = (cls, value) => { const s = doc.createElement('span'); s.className = cls; s.textContent = value; return s; };
     text.append(line('graphic-annotation', annotation), ...((task ? name : graphic.label) ? [line('graphic-name', task ? name : graphic.label)] : []));
   }
-  if (task) return [L.tooltip(options).setLatLng(space.toLatLng(task.textAt)).setContent(text).addTo(group)];
+  if (task) {
+    const tips = [L.tooltip(options).setLatLng(space.toLatLng(task.textAt)).setContent(text).addTo(group)];
+    // A screen's letter is written on its other arm too.
+    if (task.alsoAt) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
+    return tips;
+  }
   if (shape === 'circle') return [L.tooltip(options).setLatLng(space.toLatLng(space.above(graphic.center, graphic.radius))).setContent(text).addTo(group)];
   if (shape === 'sector') return [L.tooltip(options).setLatLng(space.toLatLng(space.along(graphic.center, graphic.bearing, graphic.radius * 0.66))).setContent(text).addTo(group)];
   layer.bindTooltip(text, options).openTooltip();

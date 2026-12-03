@@ -252,6 +252,10 @@ describe('lines, areas and range rings on the slide (COA-8.3)', () => {
     assert.equal(catk.dash.length, 2, 'a counterattack is dashed');
     assert.match(catk.fill, /^rgba\(255, 255, 255/);
     assert.deepEqual(byRole(s, 'graphic-label').map((l) => l.text).sort(), ['B 3-21', 'CATK']);
+    const more = withGraphics([{ id: 'bp', kind: 'battlePosition', side: 'hostile', label: 'BP 1', annotation: 'II', points }, { id: 's', kind: 'screen', side: 'hostile', label: '9-21', points }]);
+    assert.equal(byRole(more, 'graphic-task').filter((x) => x.id === 'bp').length, 3, 'the oval and a battalion\'s two strokes');
+    assert.equal(byRole(more, 'graphic-annotation').length, 0, 'the size typed is drawn, not written');
+    assert.deepEqual(byRole(more, 'graphic-label').map((l) => l.text).sort(), ['BP 1', 'S', 'S 9-21']);
   });
 
   it('draws a line through its points, placed like the units (Web Mercator)', () => {

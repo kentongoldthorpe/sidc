@@ -12,7 +12,7 @@ const north = (p) => distance({ lat: A.lat, lng: p.lng }, p) * Math.sign(p.lat -
 
 describe('tactical tasks (D88)', () => {
   it('are line kinds, each with a workbook code of its own', () => {
-    assert.deepEqual(TASK_KINDS, ['screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush']);
+    assert.deepEqual(TASK_KINDS, ['screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
     for (const kind of TASK_KINDS) assert.equal(GRAPHIC_KINDS[kind], 'line');
     assert.equal(new Set(TASK_KINDS.map((k) => TASKS[k].code)).size, TASK_KINDS.length);
     assert.equal(isTask('block'), true);
@@ -55,7 +55,8 @@ describe('tactical tasks (D88)', () => {
     const s = taskSymbol('screen', [A, B]);
     const ends = s.lines.map((l) => l.map(north));
     assert.ok(ends.some((l) => l.some((n) => near(n, 0, 2))) && ends.some((l) => l.some((n) => near(n, 2000, 2))));
-    assert.ok(near(north(s.textAt), 1000, 2));
+    assert.ok(near(north(s.textAt), 720, 2) && near(north(s.alsoAt), 1280, 2), 'the letter on each arm, the middle left for the unit');
+    assert.equal(taskSymbol('block', [A, B]).alsoAt, null);
     assert.deepEqual(taskSymbol('guard', [A, B]).lines, s.lines, 'guard and cover differ by the letter only');
   });
 
@@ -66,6 +67,31 @@ describe('tactical tasks (D88)', () => {
     assert.equal(s.lines.length, 1);
     assert.ok(s.lines[0].some((p) => east(p) > 1900), 'it follows the bend to the tip');
     assert.equal(taskSymbol('block', [A, B]).dashed, false);
+  });
+
+  it('a battle position is an oval between its flanks, its size marked on the front edge (D91)', () => {
+    // Flanks west to east... first is the left flank: a defender facing south has his left to the east.
+    const left = destination(A, 90, 1000); const right = destination(A, 270, 1000);
+    const plain = taskSymbol('battlePosition', [left, right]);
+    assert.equal(plain.lines.length, 1, 'no size typed: the oval alone');
+    const oval = plain.lines[0];
+    assert.ok(near(Math.max(...oval.map(east)), 1000, 3) && near(Math.min(...oval.map(east)), -1000, 3), 'flank to flank');
+    assert.ok(near(Math.min(...oval.map(north)), -400, 3) && near(Math.max(...oval.map(north)), 400, 3), 'a fifth of its width deep each way');
+    const coy = taskSymbol('battlePosition', [left, right], 'I');
+    assert.equal(coy.lines.length, 2);
+    assert.ok(coy.lines[1].every((p) => north(p) < -200 && Math.abs(east(p)) < 5), 'the stroke crosses the front edge: south, the way he faces');
+    assert.equal(taskSymbol('battlePosition', [left, right], 'II').lines.length, 3);
+    assert.equal(taskSymbol('battlePosition', [left, right], 'X').lines.length, 3);
+    assert.equal(taskSymbol('battlePosition', [left, right], 'plt').dots.length, 3);
+    assert.equal(taskSymbol('battlePosition', [left, right], 'On order').lines.length, 1, 'other text is not a size');
+    assert.equal(taskText({ kind: 'battlePosition', label: 'BP 1/3-21' }), 'BP 1/3-21');
+    assert.equal(taskText({ kind: 'battlePosition', label: '1/3-21' }), 'BP 1/3-21');
+  });
+
+  it('a disrupt has three arrows: the longest from one end of the bar, shorter from the middle, shortest from the other end', () => {
+    const s = taskSymbol('disrupt', [A, B]);
+    const tips = s.lines.filter((l) => l.length === 3).map((l) => north(l[1])).sort((a, b) => b - a);
+    assert.ok(near(tips[0], 2000, 3) && near(tips[1], 2000 / 6 + (2000 * 5 / 6) * 0.8, 3) && near(tips[2], 2000 / 6 + (2000 * 5 / 6) * 0.6, 3), JSON.stringify(tips));
   });
 
   it('uses the first and last point of a longer line, and needs two different points', () => {
