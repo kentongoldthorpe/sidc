@@ -39,6 +39,20 @@ describe('keyboard: Delete, arrows, Esc', () => {
     await waitFor(async () => !(await stored()).graphics.some((g) => g.id === coa.graphics[1].id));
   });
 
+  it('the Delete button on the map removes the selected line or area, and Ctrl+Z brings it back (D96)', async () => {
+    const { ui, coa, root } = await start();
+    const del = root.querySelector('[data-deselect-control] [data-delete-selected]');
+    assert.equal(del.disabled, true);
+    ui.graphicSelection.set(coa.graphics[0].id);
+    await settle();
+    assert.equal(del.disabled, false);
+    del.click();
+    await waitFor(async () => !(await stored()).graphics.some((g) => g.id === coa.graphics[0].id));
+    await waitFor(() => del.disabled && /Ctrl\+Z/.test(root.querySelector('.history-status').textContent));
+    press('z', { ctrl: true });
+    await waitFor(async () => (await stored()).graphics.some((g) => g.id === coa.graphics[0].id));
+  });
+
   it('Delete while typing in a field only edits the field', async () => {
     const { ui, coa } = await start();
     ui.symbolSelection.set(coa.symbols[0].id);

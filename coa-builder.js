@@ -11867,7 +11867,7 @@ const clampLat = (lat) => Math.max(-90, Math.min(90, lat));
 /**
  * @param {{ client: object, map: object, activeCoa: object, symbolSelection: object, graphicSelection: object,
  *           picker: object, drawer: object, note?: (text: string) => void, doc?: Document }} options
- * @returns {{ destroy(): void }}
+ * @returns {{ destroy(): void, removeSelected(): Promise<void> }} removeSelected: what the Delete key does (the map's Delete button, D96)
  */
 function mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note = () => {}, doc = map.getContainer().ownerDocument }) {
   const pending = new Map(); // id → the last nudged geometry sent, until the store catches up
@@ -11948,6 +11948,8 @@ function mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graph
   ];
 
   return {
+    /** Delete the selected unit or graphic, as the Delete key does; nothing when nothing is selected. */
+    async removeSelected() { const current = target(); if (current) await remove(current); },
     destroy() {
       doc.removeEventListener('keydown', onKey);
       offs.forEach((off) => off());
@@ -21849,21 +21851,27 @@ Object.defineProperties(__exports, {
 });
 // A Deselect button on the map (D92): lets go of whatever is selected there, a unit or a line,
 // area or point, so its handles and editor go away. The COA or layer being worked on stays chosen.
+// With `onDelete`, a Delete button beside it (D96) removes what is selected: the same as the Delete key.
 const { el } = __require("src/adapters/ui/views/dom.js");
 
 /**
- * @param {{ L: object, map: object, selections: { get(): any, set(v: null): void, subscribe(fn): () => void }[], position?: string }} options
+ * @param {{ L: object, map: object, selections: { get(): any, set(v: null): void, subscribe(fn): () => void }[], position?: string, onDelete?: () => void }} options
  * @returns {{ destroy(): void }}
  */
-function mountDeselectControl({ L, map, selections, position = 'topleft' }) {
+function mountDeselectControl({ L, map, selections, position = 'topleft', onDelete = null }) {
   let button = null;
+  let del = null;
   const any = () => selections.some((s) => s.get() !== null);
-  const sync = () => { if (button) button.disabled = !any(); };
+  const sync = () => { if (button) button.disabled = !any(); if (del) del.disabled = !any(); };
   const control = L.control({ position });
   control.onAdd = () => {
     button = el('button', { class: 'snap-toggle deselect-toggle', attrs: { type: 'button', title: 'Let go of the selected unit or graphic (Esc)' }, text: 'Deselect' });
     button.addEventListener('click', () => { selections.forEach((s) => s.set(null)); });
-    const box = el('div', { class: 'leaflet-bar snap-control deselect-control', dataset: { deselectControl: '' } }, button);
+    if (onDelete) {
+      del = el('button', { class: 'snap-toggle deselect-toggle delete-toggle', attrs: { type: 'button', title: 'Delete the selected unit or graphic (Delete key). Ctrl+Z brings it back.' }, dataset: { deleteSelected: '' }, text: 'Delete' });
+      del.addEventListener('click', () => onDelete());
+    }
+    const box = el('div', { class: 'leaflet-bar snap-control deselect-control', dataset: { deselectControl: '' } }, button, del);
     L.DomEvent.disableClickPropagation(box);
     sync();
     return box;
@@ -26301,7 +26309,8 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   const snapper = createSnapper({ L, map, settings: snapSettings, targets: () => coaSnapTargets(activeCoa.get()), gridAt: (ll) => mgrsGrid.snap(ll) ?? latLngGridAt(ll) });
   const snapControl = mountSnapControl({ L, map, settings: snapSettings });
   const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer, client, selection }); // D86
-  const deselectControl = mountDeselectControl({ L, map, selections: [symbolSelection, graphicSelection] }); // D92
+  let shortcuts = null; // mounted below: the Delete button does what its Delete key does (D96)
+  const deselectControl = mountDeselectControl({ L, map, selections: [symbolSelection, graphicSelection], onDelete: () => shortcuts?.removeSelected() }); // D92
   cleanups.push(() => { deselectControl.destroy(); measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
   const backup = () => backupAllCoas({ client, activeCoa, saveFile });
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)
@@ -26391,7 +26400,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     templateEditor,
     mountStorageBanner({ root: root.querySelector('.app-main'), health, backup }),
     undoControls,
-    mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note: (text) => undoControls.note(text) }),
+    (shortcuts = mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note: (text) => undoControls.note(text) })),
   ];
   // Other windows of this app (same person, D20): show their changes here as they happen.
   const sync = createCrossWindowSync({

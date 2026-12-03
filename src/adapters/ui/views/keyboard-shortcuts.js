@@ -15,7 +15,7 @@ const clampLat = (lat) => Math.max(-90, Math.min(90, lat));
 /**
  * @param {{ client: object, map: object, activeCoa: object, symbolSelection: object, graphicSelection: object,
  *           picker: object, drawer: object, note?: (text: string) => void, doc?: Document }} options
- * @returns {{ destroy(): void }}
+ * @returns {{ destroy(): void, removeSelected(): Promise<void> }} removeSelected: what the Delete key does (the map's Delete button, D96)
  */
 export function mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note = () => {}, doc = map.getContainer().ownerDocument }) {
   const pending = new Map(); // id → the last nudged geometry sent, until the store catches up
@@ -96,6 +96,8 @@ export function mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection
   ];
 
   return {
+    /** Delete the selected unit or graphic, as the Delete key does; nothing when nothing is selected. */
+    async removeSelected() { const current = target(); if (current) await remove(current); },
     destroy() {
       doc.removeEventListener('keydown', onKey);
       offs.forEach((off) => off());

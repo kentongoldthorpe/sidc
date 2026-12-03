@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Delete on the map** (D96): a *Delete* button beside *Deselect* removes the selected unit, line, area or point. It does what the Delete key does: Ctrl+Z (or Undo) brings it back. Greyed out when nothing is selected.
 - **Map layers** (D95): one section now lists everything drawn on the map: the selected COA, the project layers, the area of operations, the base map and grid, and the photo underlay. The separate *Map* section is gone; its controls are at the bottom of *Map layers*.
 - **Parts of a layer** (D95): each layer, and the selected COA, is split by what is in it, with a tick box and a count for each part. The MCOO layer shows *Restricted terrain*, *Severely restricted terrain*, *Water body*, *Local road* and so on; a layer you drew shows *Avenue of approach*, *Mobility corridor*, *NAI*. Untick a part to hide just that; *All* and *None* switch the lot. Nothing is removed, and the workbook is unchanged.
 - **Units on the selected COA** (D95): a new tick box hides the units and their range rings, leaving the ground and graphics.

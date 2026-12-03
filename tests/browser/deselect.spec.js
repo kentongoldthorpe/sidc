@@ -31,4 +31,24 @@ describe('deselect on the map (D92)', () => {
     control.destroy();
     assert.equal(container.querySelector('[data-deselect-control]'), null);
   });
+
+  it('has a Delete button beside it when given one: greyed out with nothing selected, it deletes what is selected (D96)', () => {
+    const host = sandbox();
+    const container = document.createElement('div');
+    container.style.cssText = 'width: 400px; height: 300px;';
+    host.append(container);
+    const map = window.L.map(container, { center: [0, 0], zoom: 5 });
+    const graphicSelection = createSelection();
+    let deleted = 0;
+    const control = mountDeselectControl({ L: window.L, map, selections: [graphicSelection], onDelete: () => { deleted += 1; graphicSelection.set(null); } });
+    cleanups.push(() => host.remove(), () => map.remove(), () => control.destroy());
+    const del = container.querySelector('[data-deselect-control] [data-delete-selected]');
+    assert.equal(del.textContent, 'Delete');
+    assert.equal(del.disabled, true);
+    graphicSelection.set('gfx-1');
+    assert.equal(del.disabled, false);
+    del.click();
+    assert.equal(deleted, 1);
+    assert.equal(del.disabled, true);
+  });
 });

@@ -655,3 +655,4 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .layer-parts { margin: 2px 0 var(--space-2) var(--space-3); padding-left: var(--space-2); border-left: 2px solid var(--border, #d0d0d0); }
 [data-layers-block], [data-coa-block] { min-width: 0; }
 [data-layers-block] .coa-actions { flex-wrap: wrap; row-gap: 2px; }
+.delete-toggle { color: var(--danger, #b3261e); border-top: 1px solid var(--border, #d0d0d0); }

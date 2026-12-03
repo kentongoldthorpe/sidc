@@ -138,7 +138,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const snapper = createSnapper({ L, map, settings: snapSettings, targets: () => coaSnapTargets(activeCoa.get()), gridAt: (ll) => mgrsGrid.snap(ll) ?? latLngGridAt(ll) });
   const snapControl = mountSnapControl({ L, map, settings: snapSettings });
   const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer, client, selection }); // D86
-  const deselectControl = mountDeselectControl({ L, map, selections: [symbolSelection, graphicSelection] }); // D92
+  let shortcuts = null; // mounted below: the Delete button does what its Delete key does (D96)
+  const deselectControl = mountDeselectControl({ L, map, selections: [symbolSelection, graphicSelection], onDelete: () => shortcuts?.removeSelected() }); // D92
   cleanups.push(() => { deselectControl.destroy(); measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
   const backup = () => backupAllCoas({ client, activeCoa, saveFile });
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)
@@ -228,7 +229,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     templateEditor,
     mountStorageBanner({ root: root.querySelector('.app-main'), health, backup }),
     undoControls,
-    mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note: (text) => undoControls.note(text) }),
+    (shortcuts = mountKeyboardShortcuts({ client, map, activeCoa, symbolSelection, graphicSelection, picker, drawer, note: (text) => undoControls.note(text) })),
   ];
   // Other windows of this app (same person, D20): show their changes here as they happen.
   const sync = createCrossWindowSync({
