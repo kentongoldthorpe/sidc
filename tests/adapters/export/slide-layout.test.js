@@ -225,7 +225,7 @@ describe('lines, areas and range rings on the slide (COA-8.3)', () => {
     const arrow = one(s, 'graphic-avenue');
     assert.equal(arrow.closed, false);
     assert.ok(arrow.points.length >= 7);
-    assert.match(arrow.fill, /^rgba\(255, 255, 255/);
+    assert.equal(arrow.fill, null, 'an outline, no infill');
     assert.equal(byRole(s, 'graphic-label')[0].text, 'AA 1');
   });
 

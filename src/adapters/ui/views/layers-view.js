@@ -22,6 +22,8 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
+  const coaGrid = el('input', { attrs: { type: 'checkbox', name: 'coa-grid', 'aria-label': 'Show the selected COA\'s zone grid on the map' }, on: { change: () => layers.setZoneGrid(coaGrid.checked) } });
+  const gridRow = el('label', { class: 'check', dataset: { coaGrid: '' } }, coaGrid, el('span', { text: 'Zone grid on the selected COA (its zones and lane lines)' }));
   const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
@@ -34,11 +36,12 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
     el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
-    coaRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
+    coaRow, gridRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
+    coaGrid.checked = layers.zoneGrid();
     aoLabel.checked = layers.aoLabel();
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }

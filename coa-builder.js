@@ -4286,6 +4286,7 @@ Object.defineProperties(__exports, {
   "cells": { get: () => cells, enumerable: true },
   "arrangementOf": { get: () => arrangementOf, enumerable: true },
   "layout": { get: () => layout, enumerable: true },
+  "isGridGraphic": { get: () => isGridGraphic, enumerable: true },
   "gridGraphics": { get: () => gridGraphics, enumerable: true },
 });
 // The zone grid of a threat template (D59): zones front to back (ATP 7-100.3's defensive zones by
@@ -4570,6 +4571,9 @@ function layout(template) {
   }
   return { ...template, units: template.units.map((u) => (at.has(u.id) ? { ...u, x: at.get(u.id).x, y: at.get(u.id).y, facing: grid.facing, cell: { ...u.cell, slot: at.get(u.id).slot } } : u)) };
 }
+
+/** A placed graphic that is part of a zone grid: a zone's area or a line between lanes (D89). */
+const isGridGraphic = (graphic) => typeof graphic?.link?.key === 'string' && graphic.link.key.startsWith('grid:');
 
 /**
  * The grid as template graphics, for the map (linked by key so a placed SITTEMP follows the model):
@@ -11294,7 +11298,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
   const flat = (list) => list.map((p) => toSlide(p.lat, p.lng));
   if (graphic.kind === 'avenueOfApproach') {
     const arrow = avenueOutline(graphic.points);
-    if (arrow) shapes.splice(0, 1, { kind: 'path', role: 'graphic-avenue', id: graphic.id, points: flat(arrow.outline), closed: false, color, width: 4 * k, dash: null, fill: 'rgba(255, 255, 255, 0.6)' });
+    if (arrow) shapes.splice(0, 1, { kind: 'path', role: 'graphic-avenue', id: graphic.id, points: flat(arrow.outline), closed: false, color, width: 4 * k, dash: null, fill: null });
   }
   if (graphic.kind === 'mobilityCorridor') {
     const symbol = corridorSymbol(graphic.points, graphic.annotation);
@@ -14196,7 +14200,7 @@ function symbolLayers(L, graphic, space, style = {}) {
   const look = { color, weight: 3, dashArray: null, lineJoin: 'round', ...style };
   if (graphic.kind === 'avenueOfApproach') {
     const arrow = avenueOutline(graphic.points);
-    return arrow ? [L.polyline(arrow.outline.map(space.toLatLng), { ...look, fill: true, fillColor: '#ffffff', fillOpacity: 0.6 })] : [];
+    return arrow ? [L.polyline(arrow.outline.map(space.toLatLng), { ...look, fill: false })] : []; // an outline only: the ground shows through
   }
   if (graphic.kind === 'mobilityCorridor') {
     const symbol = corridorSymbol(graphic.points, graphic.annotation);
@@ -14632,6 +14636,7 @@ function createLayersStore({ client, prefs = null }) {
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
+  let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const notify = () => listeners.forEach((fn) => fn(layers));
 
@@ -14669,6 +14674,9 @@ function createLayersStore({ client, prefs = null }) {
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
+    /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
+    zoneGrid: () => zoneGrid,
+    setZoneGrid(shown) { zoneGrid = shown; prefs?.set('zoneGrid', shown); notify(); },
     /** Weapon ranges of this role drawn (D84), on the map and the threat-model canvas. */
     rangeShown: (role) => !hiddenRanges.has(rangeGroup(role)),
     setRangeShown(group, shown) {
@@ -21218,6 +21226,7 @@ const { coaAsShown } = __require("src/domain/task-org.js");
 const { describeError } = __require("src/adapters/ui/views/dom.js");
 const { graphicColor, shapeOf } = __require("src/domain/graphic.js");
 const { sectorOutlineGeo, destination, initialBearing } = __require("src/domain/geodesy.js");
+const { isGridGraphic } = __require("src/domain/zone-grid.js");
 const { MAP_SPACE, shapeLayer, symbolLayers, addLabel, addRangeLabel, weaponRanges } = __require("src/adapters/ui/views/drawing.js");
 const { createActiveCoa } = __require("src/adapters/ui/active-coa.js");
 const { createMapMessage } = __require("src/adapters/ui/views/map-message.js");
@@ -21392,7 +21401,8 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     // Range rings: units' own weapons and those their equipment brings (D63), as task-organised (D60).
     const shown = coa && orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     const ranges = weaponRanges(shown?.symbols ?? []).filter((g) => layers?.rangeShown(g.role) ?? true); // D84
-    const wanted = new Map([...ranges, ...(coa?.graphics ?? [])].map((g) => [g.id, g]));
+    const gridOn = layers?.zoneGrid() ?? true; // D89: a placed model's zones and lane lines, on or off
+    const wanted = new Map([...ranges, ...(coa?.graphics ?? []).filter((g) => gridOn || !isGridGraphic(g))].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
       const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn()]);
@@ -22454,6 +22464,8 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
+  const coaGrid = el('input', { attrs: { type: 'checkbox', name: 'coa-grid', 'aria-label': 'Show the selected COA\'s zone grid on the map' }, on: { change: () => layers.setZoneGrid(coaGrid.checked) } });
+  const gridRow = el('label', { class: 'check', dataset: { coaGrid: '' } }, coaGrid, el('span', { text: 'Zone grid on the selected COA (its zones and lane lines)' }));
   const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
@@ -22466,11 +22478,12 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
     el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
-    coaRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
+    coaRow, gridRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
+    coaGrid.checked = layers.zoneGrid();
     aoLabel.checked = layers.aoLabel();
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }

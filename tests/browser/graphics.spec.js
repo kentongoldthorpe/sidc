@@ -91,7 +91,7 @@ describe('graphics layer: showing lines, areas and range rings', () => {
     const id = (await stored()).graphics[0].id;
     const arrow = container.querySelector(`path.graphic-symbol[data-symbol-of="${id}"]`);
     assert.ok(arrow, 'the arrow');
-    assert.equal(arrow.getAttribute('fill'), '#ffffff');
+    assert.equal(arrow.getAttribute('fill'), 'none', 'an outline, no infill');
     assert.equal(pathFor(container, id).getAttribute('stroke-opacity'), '0', 'its path is there to be edited, not seen');
     assert.equal(container.querySelector('.graphic-label.is-symbol').textContent, 'AA 1');
     arrow.dispatchEvent(new MouseEvent('click', { bubbles: true }));

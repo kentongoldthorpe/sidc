@@ -20,6 +20,7 @@ export function createLayersStore({ client, prefs = null }) {
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
+  let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const notify = () => listeners.forEach((fn) => fn(layers));
 
@@ -57,6 +58,9 @@ export function createLayersStore({ client, prefs = null }) {
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
+    /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
+    zoneGrid: () => zoneGrid,
+    setZoneGrid(shown) { zoneGrid = shown; prefs?.set('zoneGrid', shown); notify(); },
     /** Weapon ranges of this role drawn (D84), on the map and the threat-model canvas. */
     rangeShown: (role) => !hiddenRanges.has(rangeGroup(role)),
     setRangeShown(group, shown) {

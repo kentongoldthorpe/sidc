@@ -108,7 +108,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
   const flat = (list) => list.map((p) => toSlide(p.lat, p.lng));
   if (graphic.kind === 'avenueOfApproach') {
     const arrow = avenueOutline(graphic.points);
-    if (arrow) shapes.splice(0, 1, { kind: 'path', role: 'graphic-avenue', id: graphic.id, points: flat(arrow.outline), closed: false, color, width: 4 * k, dash: null, fill: 'rgba(255, 255, 255, 0.6)' });
+    if (arrow) shapes.splice(0, 1, { kind: 'path', role: 'graphic-avenue', id: graphic.id, points: flat(arrow.outline), closed: false, color, width: 4 * k, dash: null, fill: null });
   }
   if (graphic.kind === 'mobilityCorridor') {
     const symbol = corridorSymbol(graphic.points, graphic.annotation);

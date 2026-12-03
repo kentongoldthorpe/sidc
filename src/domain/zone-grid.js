@@ -281,6 +281,9 @@ export function layout(template) {
   return { ...template, units: template.units.map((u) => (at.has(u.id) ? { ...u, x: at.get(u.id).x, y: at.get(u.id).y, facing: grid.facing, cell: { ...u.cell, slot: at.get(u.id).slot } } : u)) };
 }
 
+/** A placed graphic that is part of a zone grid: a zone's area or a line between lanes (D89). */
+export const isGridGraphic = (graphic) => typeof graphic?.link?.key === 'string' && graphic.link.key.startsWith('grid:');
+
 /**
  * The grid as template graphics, for the map (linked by key so a placed SITTEMP follows the model):
  * each leaf zone an area with its name; each line between lanes a boundary named by the lanes beside it.

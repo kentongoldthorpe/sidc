@@ -8,6 +8,7 @@ import { createLayersStore } from '../../src/adapters/ui/layers-store.js';
 import { createActiveCoa } from '../../src/adapters/ui/active-coa.js';
 import { createSelection } from '../../src/adapters/ui/selection.js';
 import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
+import { createGrid, assign } from '../../src/domain/zone-grid.js';
 
 const INFANTRY = '10031000001211000000';
 let cleanups = [];
@@ -46,7 +47,7 @@ async function setup(prefs = createMemoryPrefs()) {
   const unitText = () => container.querySelector(`[data-symbol-id="${unit.id}"] svg`)?.textContent ?? '';
   const box = (layerName, input) => [...panel.querySelectorAll('[data-layer-id]')].find((li) => li.querySelector('[data-layer-name]').textContent === layerName).querySelector(`[name="${input}"]`);
   const set = (input, on) => { input.checked = on; input.dispatchEvent(new Event('change', { bubbles: true })); };
-  return { client, coa, made, panel, container, names, unitText, box, set, prefs };
+  return { client, coa, made, panel, container, names, unitText, box, set, prefs, selection };
 }
 
 describe('labels by layer (D82)', () => {
@@ -58,6 +59,28 @@ describe('labels by layer (D82)', () => {
     await waitFor(() => s.container.querySelectorAll('path.layer-symbol.graphic-avenueOfApproach').length === 1);
     await waitFor(() => s.container.querySelectorAll('path.layer-symbol.graphic-mobilityCorridor').length === 6);
     await waitFor(() => s.names().includes('MC 1 · 2.70 km'));
+  });
+
+  it('turns a placed model\'s zone grid off and on: zones and lane lines, the units stay, nothing removed; remembered (D89)', async () => {
+    const s = await setup();
+    let n = 0;
+    const model = (await s.client.send('threat-model.create', { name: 'Defense' })).value;
+    let t = { units: [{ id: 'u1', sidc: INFANTRY, label: '1/2-21', x: 0, y: 0 }], graphics: [], grid: createGrid({ zoneSize: 2000, laneSize: 3000 }, (p) => `${p}${++n}`) };
+    t = assign(t, ['u1'], { zone: t.grid.zones[2].id, lane: t.grid.lanes[1].id });
+    await s.client.send('threat-model.set-template', { modelId: model.id, expectedRevision: 1, target: 'formation', template: t });
+    const placed = (await s.client.send('threat-coa.place', { modelId: model.id, play: 'formation', anchor: { lat: 0.5, lng: 0.5 }, bearing: 0, positions: 'start' })).value;
+    s.selection.set(placed.id);
+    const grid = () => s.container.querySelectorAll('path.graphic-area, path.graphic-boundary').length;
+    await waitFor(() => grid() === 7, { message: 'five zones and two lane lines' });
+    const box = s.panel.querySelector('[name="coa-grid"]');
+    assert.equal(box.checked, true);
+    s.set(box, false);
+    await waitFor(() => grid() === 0);
+    assert.equal(s.container.querySelectorAll('.unit-marker svg').length, 1, 'the unit is still drawn');
+    assert.equal((await s.client.ask('coa.get', { coaId: placed.id })).value.graphics.length, 7, 'nothing removed');
+    assert.equal(s.prefs.get('zoneGrid', true), false);
+    s.set(box, true);
+    await waitFor(() => grid() === 7);
   });
 
   it('turns the names off for one layer and leaves the others, and the graphics stay', async () => {

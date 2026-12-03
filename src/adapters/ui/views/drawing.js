@@ -58,7 +58,7 @@ export function symbolLayers(L, graphic, space, style = {}) {
   const look = { color, weight: 3, dashArray: null, lineJoin: 'round', ...style };
   if (graphic.kind === 'avenueOfApproach') {
     const arrow = avenueOutline(graphic.points);
-    return arrow ? [L.polyline(arrow.outline.map(space.toLatLng), { ...look, fill: true, fillColor: '#ffffff', fillOpacity: 0.6 })] : [];
+    return arrow ? [L.polyline(arrow.outline.map(space.toLatLng), { ...look, fill: false })] : []; // an outline only: the ground shows through
   }
   if (graphic.kind === 'mobilityCorridor') {
     const symbol = corridorSymbol(graphic.points, graphic.annotation);
