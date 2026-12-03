@@ -20007,6 +20007,7 @@ function createLayersStore({ client, prefs = null }) {
   // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
+  let aoLabel = prefs?.get('aoLabel', true) !== false;
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -20040,6 +20041,9 @@ function createLayersStore({ client, prefs = null }) {
     /** Names drawn for the selected COA's own units and graphics. */
     coaLabels: () => coaLabels,
     setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** The area of operations' name drawn on its outline. */
+    aoLabel: () => aoLabel,
+    setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
     /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
     labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,
@@ -21747,6 +21751,8 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   const list = el('ul', { class: 'graphic-items', dataset: { layers: '' }, attrs: { 'aria-label': 'Layers' } });
   // Labels (D82): the selected COA's own units and graphics; each layer has its own below.
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
+  const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
+  const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
   const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
@@ -21759,11 +21765,12 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
     el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
-    coaRow, alert, list, form, dialog));
+    coaRow, aoRow, alert, list, form, dialog));
 
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
+    aoLabel.checked = layers.aoLabel();
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }
     list.replaceChildren(...all.map((l) => {
@@ -24448,7 +24455,7 @@ const { readTypedPoints } = __require("src/domain/typed-points.js");
  */
 const AOI_LAYER = 'AOI';
 
-function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypto.randomUUID()}` }) {
+function mountAoView({ client, root, L, map, aoStore, layers = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   const outline = L.layerGroup().addTo(map);
   const summary = el('p', { dataset: { aoSummary: '' } });
@@ -24522,13 +24529,14 @@ function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypt
     el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })), aoiBox);
 
   function render(ao) {
+    outline.eachLayer((layer) => layer.unbindTooltip?.()); // Leaflet can leave permanent tooltips behind
     outline.clearLayers();
     zoomButton.hidden = !ao;
     aoiButton.disabled = !ao;
     if (!ao) { summary.textContent = 'Not set.'; return; }
     summary.textContent = `${ao.name || 'Set'}: ${ao.points.length} corners, the first at ${toMgrs(ao.points[0], 2) ?? 'outside MGRS'}.`;
     const poly = L.polygon(ao.points.map((p) => [p.lat, p.lng]), { className: 'ao-outline', interactive: false, fill: false, weight: 2.5, dashArray: '10 6' }).addTo(outline);
-    if (ao.name) poly.bindTooltip(ao.name, { permanent: true, direction: 'center', className: 'ao-label', interactive: false });
+    if (ao.name && (layers?.aoLabel() ?? true)) poly.bindTooltip(ao.name, { permanent: true, direction: 'center', className: 'ao-label', interactive: false });
   }
 
   async function save(ao) {
@@ -24559,6 +24567,8 @@ function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypt
   const off = aoStore.subscribe((ao) => { render(ao); if (ao) name.value = ao.name; });
   render(aoStore.get());
   const offs = ['orbat.*', 'system.*', 'unit-template.*', 'project.*'].map((t) => client.subscribe(t, () => suggestAoi()));
+  let labelled = layers?.aoLabel() ?? true; // D82: the name on the outline, chosen in the Layers section
+  if (layers) offs.push(layers.subscribe(() => { if (layers.aoLabel() !== labelled) { labelled = layers.aoLabel(); render(aoStore.get()); } }));
   return { ready: suggestAoi(), destroy() { destroyed = true; off(); offs.forEach((x) => x()); outline.remove(); } };
 }
 });
@@ -25156,7 +25166,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     coaList,
     mountCoaVersionView({ client, root: root.querySelector('[data-region="coa-version"]'), activeCoa, aoStore }), // E6-3
     mountCoaSyncView({ client, root: root.querySelector('[data-region="coa-sync"]'), activeCoa, saveFile }), // Epic 7
-    mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore }), // E6-6
+    mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore, layers }), // E6-6
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4

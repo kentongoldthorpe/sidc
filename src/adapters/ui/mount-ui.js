@@ -197,7 +197,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     coaList,
     mountCoaVersionView({ client, root: root.querySelector('[data-region="coa-version"]'), activeCoa, aoStore }), // E6-3
     mountCoaSyncView({ client, root: root.querySelector('[data-region="coa-sync"]'), activeCoa, saveFile }), // Epic 7
-    mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore }), // E6-6
+    mountAoView({ client, root: root.querySelector('[data-region="ao"]'), L, map, aoStore, layers }), // E6-6
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4

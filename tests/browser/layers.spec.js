@@ -75,5 +75,10 @@ describe('labels by layer (D82)', () => {
     cleanups.reverse().forEach((f) => f()); cleanups = [];
     const again = await setup(s.prefs);
     assert.equal(again.panel.querySelector('[name="coa-labels"]').checked, false);
+    // The area of operations' label has its own checkbox here.
+    const ao = again.panel.querySelector('[name="ao-label"]');
+    assert.equal(ao.checked, true);
+    again.set(ao, false);
+    assert.equal(again.prefs.get('aoLabel', true), false);
   });
 });

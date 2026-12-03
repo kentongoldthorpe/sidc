@@ -11,7 +11,7 @@ import { readTypedPoints } from '../../../domain/typed-points.js';
  */
 export const AOI_LAYER = 'AOI';
 
-export function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-${crypto.randomUUID()}` }) {
+export function mountAoView({ client, root, L, map, aoStore, layers = null, newId = () => `gfx-${crypto.randomUUID()}` }) {
   let destroyed = false;
   const outline = L.layerGroup().addTo(map);
   const summary = el('p', { dataset: { aoSummary: '' } });
@@ -85,13 +85,14 @@ export function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-
     el('p', { class: 'hint', text: 'Units, lines and areas outside it are flagged ⚠, never refused: a point far outside is usually a mistyped grid.' })), aoiBox);
 
   function render(ao) {
+    outline.eachLayer((layer) => layer.unbindTooltip?.()); // Leaflet can leave permanent tooltips behind
     outline.clearLayers();
     zoomButton.hidden = !ao;
     aoiButton.disabled = !ao;
     if (!ao) { summary.textContent = 'Not set.'; return; }
     summary.textContent = `${ao.name || 'Set'}: ${ao.points.length} corners, the first at ${toMgrs(ao.points[0], 2) ?? 'outside MGRS'}.`;
     const poly = L.polygon(ao.points.map((p) => [p.lat, p.lng]), { className: 'ao-outline', interactive: false, fill: false, weight: 2.5, dashArray: '10 6' }).addTo(outline);
-    if (ao.name) poly.bindTooltip(ao.name, { permanent: true, direction: 'center', className: 'ao-label', interactive: false });
+    if (ao.name && (layers?.aoLabel() ?? true)) poly.bindTooltip(ao.name, { permanent: true, direction: 'center', className: 'ao-label', interactive: false });
   }
 
   async function save(ao) {
@@ -122,5 +123,7 @@ export function mountAoView({ client, root, L, map, aoStore, newId = () => `gfx-
   const off = aoStore.subscribe((ao) => { render(ao); if (ao) name.value = ao.name; });
   render(aoStore.get());
   const offs = ['orbat.*', 'system.*', 'unit-template.*', 'project.*'].map((t) => client.subscribe(t, () => suggestAoi()));
+  let labelled = layers?.aoLabel() ?? true; // D82: the name on the outline, chosen in the Layers section
+  if (layers) offs.push(layers.subscribe(() => { if (layers.aoLabel() !== labelled) { labelled = layers.aoLabel(); render(aoStore.get()); } }));
   return { ready: suggestAoi(), destroy() { destroyed = true; off(); offs.forEach((x) => x()); outline.remove(); } };
 }

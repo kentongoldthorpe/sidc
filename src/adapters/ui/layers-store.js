@@ -15,6 +15,7 @@ export function createLayersStore({ client, prefs = null }) {
   // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
+  let aoLabel = prefs?.get('aoLabel', true) !== false;
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -48,6 +49,9 @@ export function createLayersStore({ client, prefs = null }) {
     /** Names drawn for the selected COA's own units and graphics. */
     coaLabels: () => coaLabels,
     setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** The area of operations' name drawn on its outline. */
+    aoLabel: () => aoLabel,
+    setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
     /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
     labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,

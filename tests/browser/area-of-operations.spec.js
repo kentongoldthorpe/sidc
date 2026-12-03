@@ -1,6 +1,7 @@
 // E6-6: setting the area of operations, its outline, and the flags on items outside it.
 import { describe, it, afterEach, assert, waitFor } from './runner.js';
 import { createTestApp, sandbox, type } from './app-fixture.js';
+import { createLayersStore } from '../../src/adapters/ui/layers-store.js';
 import { mountAoView } from '../../src/adapters/ui/views/ao-view.js';
 import { mountSymbolEditorView } from '../../src/adapters/ui/views/symbol-editor-view.js';
 import { mountCoaVersionView } from '../../src/adapters/ui/views/coa-version-view.js';
@@ -23,6 +24,7 @@ async function setup() {
   const selection = createSelection(coa.id);
   const activeCoa = createActiveCoa({ client: fixture.client, selection });
   const aoStore = createAoStore({ client: fixture.client });
+  const layers = createLayersStore({ client: fixture.client });
   const host = sandbox();
   const panel = document.createElement('div');
   const editorEl = document.createElement('div');
@@ -32,13 +34,13 @@ async function setup() {
   host.append(panel, editorEl, versionEl, container);
   const map = L.map(container, { center: [38.86, -77.05], zoom: 11, animate: false });
   const views = [
-    mountAoView({ client: fixture.client, root: panel, L, map, aoStore }),
+    mountAoView({ client: fixture.client, root: panel, L, map, aoStore, layers }),
     mountSymbolEditorView({ client: fixture.client, root: editorEl, selection, symbolSelection: createSelection(), picker: createPicker(), activeCoa, aoStore }),
     mountCoaVersionView({ client: fixture.client, root: versionEl, activeCoa, aoStore }),
   ];
-  cleanups.push(() => { views.forEach((v) => v.destroy()); aoStore.destroy(); activeCoa.destroy(); map.remove(); host.remove(); });
+  cleanups.push(() => { views.forEach((v) => v.destroy()); aoStore.destroy(); layers.destroy(); activeCoa.destroy(); map.remove(); host.remove(); });
   await Promise.all([activeCoa.ready, aoStore.ready, views[1].ready]);
-  return { ...fixture, panel, editorEl, versionEl, container, map, aoStore };
+  return { ...fixture, panel, editorEl, versionEl, container, map, aoStore, layers };
 }
 
 describe('area of operations', () => {
@@ -73,6 +75,13 @@ describe('area of operations', () => {
     button(s.panel, 'Set').click();
     await waitFor(() => /^AO IRON: 4 corners, the first at 18S UJ 20 00\.$/.test(s.panel.querySelector('[data-ao-summary]').textContent));
     assert.ok(s.container.querySelector('path.ao-outline'));
+    // Its name on the outline can be turned off (D82); the outline stays.
+    assert.equal(s.container.querySelector('.ao-label').textContent, 'AO IRON');
+    s.layers.setAoLabel(false);
+    await waitFor(() => s.container.querySelector('.ao-label') === null); // Leaflet fades it out
+    assert.ok(s.container.querySelector('path.ao-outline'));
+    s.layers.setAoLabel(true);
+    assert.equal(s.container.querySelector('.ao-label').textContent, 'AO IRON');
     assert.equal(mgrsOf(s.aoStore.get().points[2]), '18S UJ 3000 1000');
     // Zoom to it: the whole AO in view, filling most of the map.
     s.map.setView([10, 10], 5, { animate: false });
