@@ -38,12 +38,12 @@ const isShown = (el) => getComputedStyle(el).display !== 'none';
 afterEach(() => { ui?.destroy(); host?.remove(); ui = null; host = null; });
 
 describe('app shell (layout v2)', () => {
-  it('has one tools panel on the left with COAs, Units, Map and Export sections, and the map beside it', async () => {
+  it('has one tools panel on the left with COAs, Map layers, Units and Export sections, and the map beside it', async () => {
     const root = await mount();
     assert.equal(root.querySelector('h1').textContent, 'COA Builder');
     assert.equal(panel(root).getAttribute('aria-label'), 'Tools');
-    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
-    for (const name of ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
+    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
+    for (const name of ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'threat-models', 'threat-coas', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
     const panelBox = panel(root).getBoundingClientRect();
     const mapBox = root.querySelector('#map').getBoundingClientRect();
     assert.ok(panelBox.right <= mapBox.left + 1, 'panel is left of the map');
@@ -82,11 +82,11 @@ describe('app shell (layout v2)', () => {
   it('remembers which sections are collapsed (in this browser)', async () => {
     const prefs = createMemoryPrefs();
     let root = await mount({ prefs });
-    sectionToggle(root, 'map').click();
+    sectionToggle(root, 'graphics').click();
     ui.destroy(); host.remove();
     root = await mount({ prefs });
-    assert.ok(!isShown(sectionBody(root, 'map')));
-    assert.equal(sectionToggle(root, 'map').getAttribute('aria-expanded'), 'false');
+    assert.ok(!isShown(sectionBody(root, 'graphics')));
+    assert.equal(sectionToggle(root, 'graphics').getAttribute('aria-expanded'), 'false');
   });
 
   it('on a narrow screen hides the panel while picking a position on the map, then brings it back', async () => {
@@ -208,7 +208,7 @@ describe('app shell (layout v2)', () => {
     const prefs = createMemoryPrefs();
     const root = await mount({ prefs });
     const shownSections = () => [...root.querySelectorAll('[data-section]')].filter(isShown).map((s) => s.dataset.section);
-    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'map', 'export', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'systems', 'unit-templates']);
     assert.ok(isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     const threat = root.querySelector('[data-workspace-switch] input[value="threat"]');
     threat.checked = true;

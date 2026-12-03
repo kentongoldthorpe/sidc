@@ -36,7 +36,7 @@ async function setup(prefs = createMemoryPrefs()) {
   const activeCoa = createActiveCoa({ client, selection });
   const layers = createLayersStore({ client, prefs });
   const views = [
-    mountLayersView({ client, root: panel, layers, selection }),
+    mountLayersView({ client, root: panel, layers, selection, activeCoa }),
     mountLayersOnMap({ L: window.L, map, layers, selection }),
     mountMapView({ client, L: window.L, map, selection, activeCoa, layers }),
     mountGraphicsLayer({ client, L: window.L, map, selection, graphicSelection: createSelection(), activeCoa, layers }),
@@ -128,5 +128,35 @@ describe('labels by layer (D82)', () => {
     assert.deepEqual(roles(), ['role-airDefence']);
     assert.deepEqual(s.prefs.get('hiddenRanges', []), ['indirect']);
     assert.equal((await s.client.ask('coa.get', { coaId: s.coa.id })).value.symbols.find((u) => u.label === 'BTY').weapons.length, 2);
+  });
+});
+
+describe('parts of a layer (D95)', () => {
+  it('splits a layer by what is in it; a part unticked is hidden on the map, in a layer and in the selected COA; remembered', async () => {
+    const prefs = createMemoryPrefs();
+    const s = await setup(prefs);
+    const layer = s.made[0]; // EVENT TEMP: one phase line so far
+    const part = (docId, id) => s.panel.querySelector(`[data-parts="${docId}"] [data-part="${id}"]`);
+    assert.equal(s.panel.querySelector(`[data-parts="${layer.id}"]`), null, 'one part: the layer\'s own Map box is enough');
+    await s.client.send('graphic.add', { coaId: layer.id, kind: 'nai', label: 'NAI 1', points: [{ lat: 0.1, lng: 0.1 }, { lat: 0.1, lng: 0.3 }, { lat: 0.3, lng: 0.2 }] });
+    await s.client.send('graphic.add', { coaId: layer.id, kind: 'nai', label: 'NAI 2', points: [{ lat: 0.4, lng: 0.1 }, { lat: 0.4, lng: 0.3 }, { lat: 0.6, lng: 0.2 }] });
+    await waitFor(() => part(layer.id, 'kind:nai'), { message: 'the parts are listed' });
+    assert.deepEqual([...s.panel.querySelectorAll(`[data-parts="${layer.id}"] label`)].map((l) => l.textContent), ['Phase line (1)', 'NAI (2)']);
+    await waitFor(() => s.names().includes('NAI 1') && s.names().includes('NAI 2'));
+    s.set(part(layer.id, 'kind:nai'), false);
+    await waitFor(() => !s.names().includes('NAI 1') && !s.names().includes('NAI 2') && s.names().includes('PL EVENT TEMP'), { message: 'the NAIs are hidden, the phase line stays' });
+    assert.deepEqual(prefs.get('hiddenParts', []), [`${layer.id}|kind:nai`]);
+    [...s.panel.querySelectorAll(`[data-parts="${layer.id}"] button`)].find((b) => b.textContent === 'All').click();
+    await waitFor(() => s.names().includes('NAI 1'));
+    // The selected COA has the same, under its own name.
+    assert.match(s.panel.querySelector('[data-coa-block] legend').textContent, /^Selected COA: COA 1$/);
+    await s.client.send('graphic.add', { coaId: s.coa.id, kind: 'objective', label: 'OBJ IRON', points: [{ lat: -0.1, lng: 0.1 }, { lat: -0.1, lng: 0.3 }, { lat: -0.3, lng: 0.2 }] });
+    await waitFor(() => part(s.coa.id, 'kind:objective') && s.names().includes('OBJ IRON'));
+    assert.ok(s.unitText().includes('ALPHA-ONE'));
+    s.set(s.panel.querySelector('[name="coa-units"]'), false);
+    await waitFor(() => s.container.querySelectorAll('[data-symbol-id]').length === 0, { message: 'the units are hidden' });
+    assert.ok(s.names().includes('PL COA'), 'its graphics stay');
+    s.set(part(s.coa.id, 'kind:objective'), false);
+    await waitFor(() => !s.names().includes('OBJ IRON') && s.names().includes('PL COA'));
   });
 });

@@ -10,7 +10,7 @@ const LAYERS = [
 ];
 const COA = { id: 'C', name: 'SITTEMP', symbols: [], graphics: [g('own'), g('zone', { link: { key: 'grid:zone:z1' } }), g('lane', { link: { key: 'grid:lane:l2' } })] };
 const store = (over = {}) => ({
-  get: () => LAYERS, isShown: () => true, labelsShown: () => true, labelsFor: () => true, zoneGrid: () => true, rangeShown: () => true, ...over,
+  get: () => LAYERS, isShown: () => true, labelsShown: () => true, labelsFor: () => true, zoneGrid: () => true, rangeShown: () => true, partShown: () => true, ...over,
 });
 
 describe('a COA as the map shows it (D93)', () => {
@@ -38,5 +38,13 @@ describe('a COA as the map shows it (D93)', () => {
   it('a layer being exported gets the others, not itself', () => {
     const { coa } = asShownOnMap(LAYERS[0], store());
     assert.deepEqual(coa.graphics.map((x) => x.id), ['L2:b', 'a']);
+  });
+
+  it('leaves out the parts switched off, in a layer and in the COA (D95)', () => {
+    const { coa } = asShownOnMap(COA, store({ partShown: (doc, part) => !(doc === 'L1' && part === 'kind:phaseLine') }));
+    assert.deepEqual(coa.graphics.map((x) => x.id), ['L2:b', 'own', 'zone', 'lane']);
+    assert.deepEqual(asShownOnMap({ ...COA, symbols: [{ id: 's' }] }, store({ coaUnits: () => false })).coa.symbols, [], 'units off');
+    const none = asShownOnMap(COA, store({ partShown: (doc) => doc !== 'C' }));
+    assert.deepEqual(none.coa.graphics.map((x) => x.id), ['L1:a', 'L2:b', 'zone', 'lane'], 'the zone grid has its own switch');
   });
 });

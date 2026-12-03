@@ -3,6 +3,7 @@
 // the map, slides and printed overlays, and follows every change made to them.
 import { coalesce } from './views/coalesce.js';
 import { isGridGraphic } from '../../domain/zone-grid.js';
+import { partOf } from '../../domain/layer-parts.js';
 
 /** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
 export const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
@@ -20,9 +21,11 @@ export function createLayersStore({ client, prefs = null }) {
   // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
+  let coaUnits = prefs?.get('coaUnits', true) !== false; // D95: the selected COA's units drawn
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
+  const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -56,6 +59,9 @@ export function createLayersStore({ client, prefs = null }) {
     /** Names drawn for the selected COA's own units and graphics. */
     coaLabels: () => coaLabels,
     setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** The selected COA's units drawn, with their range rings (D95). Off: a picture of the ground and graphics alone. */
+    coaUnits: () => coaUnits,
+    setCoaUnits(shown) { coaUnits = shown; prefs?.set('coaUnits', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
@@ -69,12 +75,26 @@ export function createLayersStore({ client, prefs = null }) {
       prefs?.set('hiddenRanges', [...hiddenRanges]);
       notify();
     },
+    /** A part of a layer or COA drawn (D95): its graphics of one class or kind. */
+    partShown: (docId, partId) => !hiddenParts.has(`${docId}|${partId}`),
+    setPartShown(docId, partId, shown) {
+      if (shown) hiddenParts.delete(`${docId}|${partId}`); else hiddenParts.add(`${docId}|${partId}`);
+      prefs?.set('hiddenParts', [...hiddenParts]);
+      notify();
+    },
+    /** The graphics of a layer or COA that are drawn: its parts that are on, its zone grid if that is on. */
+    visibleGraphics(doc) { return visibleGraphics(doc, this); },
     /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
     labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
     refresh,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     destroy() { destroyed = true; offs.forEach((off) => off()); listeners.clear(); },
   };
+}
+
+/** The graphics of a layer or COA that are drawn: its parts that are on (D95), its zone grid if that is on (D89). */
+export function visibleGraphics(doc, store) {
+  return (doc?.graphics ?? []).filter((g) => (isGridGraphic(g) ? store.zoneGrid() : store.partShown(doc.id, partOf(g))));
 }
 
 /**
@@ -90,7 +110,7 @@ export function withLayers(coa, layers) {
 
 /**
  * A COA as the map shows it now (D93), for a slide: under it the layers that go on slides and are
- * shown on the map; its zone grid only if that is on; graphics whose names are off marked `noLabel`.
+ * shown on the map, each with only its parts that are on (D95); its zone grid only if that is on; graphics whose names are off marked `noLabel`.
  * @param {object} coa
  * @param {object} store the layers store
  * @returns {{ coa: object, view: { unitLabels: boolean, rangeShown: (role: string) => boolean } }}
@@ -100,8 +120,9 @@ export function asShownOnMap(coa, store) {
   if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
   const quiet = (g) => ({ ...g, noLabel: true });
   const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
-    .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
+    .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
   const labels = store.labelsFor(coa);
-  const own = coa.graphics.filter((g) => store.zoneGrid() || !isGridGraphic(g)).map(labels ? (g) => g : quiet);
-  return { coa: { ...coa, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
+  const own = visibleGraphics(coa, store).map(labels ? (g) => g : quiet);
+  const units = store.coaUnits?.() === false ? { symbols: [] } : {}; // D95: units off, and so their range rings
+  return { coa: { ...coa, ...units, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
 }

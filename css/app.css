@@ -652,3 +652,6 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 /* Avenues of approach and mobility corridors (D87): the name sits on the symbol, without a box. */
 .leaflet-tooltip.graphic-label.is-symbol { background: rgb(255 255 255 / 0.75); border: 0; box-shadow: none; padding: 0 3px; font-weight: 700; }
 .leaflet-tooltip.graphic-label.is-symbol::before { display: none; }
+.layer-parts { margin: 2px 0 var(--space-2) var(--space-3); padding-left: var(--space-2); border-left: 2px solid var(--border, #d0d0d0); }
+[data-layers-block], [data-coa-block] { min-width: 0; }
+[data-layers-block] .coa-actions { flex-wrap: wrap; row-gap: 2px; }

@@ -1,10 +1,16 @@
-// The Layers section (Epic 8, D52): the project's own graphics (an event template, obstacles,
+// The Map layers section (Epic 8, D52, D95): the selected COA and the project's own graphics (an event template, obstacles,
 // boundaries), drawn under every COA. A layer is edited like a COA: select it, then draw in
 // Lines & areas. Each can be hidden on this map, and kept off slides and printed overlays.
 // The layers are drawn on the map by mountLayersOnMap, below the selected COA's own graphics.
 import { el, describeError } from './dom.js';
 import { MAP_SPACE, shapeLayer, symbolLayers, addLabel } from './drawing.js';
 import { rangeToggles } from './range-toggles.js';
+import { KIND_NAMES } from './graphics-view.js';
+import { layerParts, GRID_PART } from '../../../domain/layer-parts.js';
+import { DRAFT_CLASSES } from '../../../domain/terrain.js';
+
+/** A part's name as the panel writes it (D95). */
+export const partName = (part) => (part.draft ? DRAFT_CLASSES.find((c) => c.id === part.draft)?.text : (KIND_NAMES[part.kind] ?? part.kind).replace(/ \(.*\)$/, ''));
 
 /** Every point of a COA or layer (its units, the corners of its lines and areas, the centres of its rings): what a zoom must show. */
 export const pointsOf = (coa) => [...(coa.symbols ?? []).map((s) => s.position), ...(coa.graphics ?? []).flatMap((g) => g.points ?? (g.center ? [g.center] : []))].filter(Boolean);
@@ -13,7 +19,7 @@ export const pointsOf = (coa) => [...(coa.symbols ?? []).map((s) => s.position),
  * @param {{ client: object, root: HTMLElement, layers: ReturnType<import('../layers-store.js').createLayersStore>,
  *           selection: object, summary?: HTMLElement|null }} options
  */
-export function mountLayersView({ client, root, layers, selection, summary = null, onZoom = null }) {
+export function mountLayersView({ client, root, layers, selection, summary = null, onZoom = null, activeCoa = null }) {
   let destroyed = false;
   let renaming = null;
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
@@ -22,9 +28,28 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
+  const coaUnits = el('input', { attrs: { type: 'checkbox', name: 'coa-units', 'aria-label': 'Show the selected COA\'s units on the map' }, on: { change: () => layers.setCoaUnits(coaUnits.checked) } });
+  const unitsRow = el('label', { class: 'check', dataset: { coaUnits: '' } }, coaUnits, el('span', { text: 'Units on the selected COA (and their range rings)' }));
   const coaGrid = el('input', { attrs: { type: 'checkbox', name: 'coa-grid', 'aria-label': 'Show the selected COA\'s zone grid on the map' }, on: { change: () => layers.setZoneGrid(coaGrid.checked) } });
   const gridRow = el('label', { class: 'check', dataset: { coaGrid: '' } }, coaGrid, el('span', { text: 'Zone grid on the selected COA (its zones and lane lines)' }));
   const coaRow = el('label', { class: 'check', dataset: { coaLabels: '' } }, coaLabels, el('span', { text: 'Labels on the selected COA (its units and graphics)' }));
+  const coaLegend = el('legend', { text: 'Selected COA' });
+  const coaParts = el('div', { dataset: { coaParts: '' } });
+  /** The parts of a layer or COA as tick boxes (D95); nothing for fewer than two, where the whole is the part. */
+  function partBoxes(doc) {
+    const parts = layerParts(doc.graphics).filter((p) => p.id !== GRID_PART);
+    if (parts.length < 2) return null;
+    const all = (shown) => parts.forEach((p) => layers.setPartShown(doc.id, p.id, shown));
+    return el('div', { class: 'range-toggles layer-parts', dataset: { parts: doc.id }, attrs: { role: 'group', 'aria-label': `Parts of ${doc.name}` } },
+      ...parts.map((p) => {
+        const box = el('input', { attrs: { type: 'checkbox', name: 'part-shown', 'aria-label': `Show ${partName(p)} of ${doc.name} on the map` }, dataset: { part: p.id } });
+        box.checked = layers.partShown(doc.id, p.id);
+        box.addEventListener('change', () => layers.setPartShown(doc.id, p.id, box.checked));
+        return el('label', { class: 'check' }, box, el('span', { text: `${partName(p)} (${p.count})` }));
+      }),
+      el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Show every part of ${doc.name}` }, text: 'All', on: { click: () => all(true) } }),
+      el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Hide every part of ${doc.name}` }, text: 'None', on: { click: () => all(false) } }));
+  }
   const name = el('input', { attrs: { name: 'layer-name', autocomplete: 'off', maxlength: 120, placeholder: 'e.g. EVENT TEMP', 'aria-label': 'New layer name' } });
   const form = el('form', { class: 'row new-coa-row', attrs: { novalidate: true }, on: { submit: onCreate } }, name, el('button', { class: 'primary', attrs: { type: 'submit' }, text: 'Add layer' }));
   const confirmText = el('p', {});
@@ -34,15 +59,24 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
       el('button', { attrs: { type: 'button' }, text: 'Cancel', on: { click: () => dialog.close() } }),
       el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onConfirmDelete } })));
   root.replaceChildren(el('div', { class: 'stack' },
-    el('p', { class: 'hint', text: 'The project\'s own lines, areas and points (an event template, obstacles, boundaries), drawn under every COA. Select a layer to draw in it.' }),
-    el('p', { class: 'hint', text: 'Labels off draws the symbols and graphics without their names. Nothing is removed.' }),
-    coaRow, gridRow, aoRow, el('p', { class: 'hint', text: 'Range rings shown, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, alert, list, form, dialog));
+    el('p', { class: 'hint', text: 'Everything drawn on the map, and what of it is shown. Switching something off removes nothing; PNG slides follow these choices.' }),
+    el('fieldset', { class: 'group', dataset: { coaBlock: '' } }, coaLegend,
+      unitsRow, coaRow, gridRow, el('p', { class: 'hint', text: 'Range rings, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, coaParts),
+    el('fieldset', { class: 'group', dataset: { layersBlock: '' } }, el('legend', { text: 'Project layers (under every COA)' }),
+      el('p', { class: 'hint', text: 'Select a layer to draw in it. Each layer is split into parts by what is in it; untick a part to hide just that.' }),
+      alert, list, form),
+    aoRow, dialog));
 
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
     coaGrid.checked = layers.zoneGrid();
+    coaUnits.checked = layers.coaUnits();
     aoLabel.checked = layers.aoLabel();
+    const coa = activeCoa?.get() ?? null;
+    const own = coa && !coa.layer ? coa : null;
+    coaLegend.textContent = own ? `Selected COA: ${own.name}` : 'Selected COA';
+    coaParts.replaceChildren(...[own ? partBoxes(own) : null].filter(Boolean));
     if (summary) summary.textContent = all.length ? `${all.length} layer${all.length === 1 ? '' : 's'}` : '';
     if (!all.length) { list.replaceChildren(el('li', { class: 'hint', text: 'No layers yet.' })); return; }
     list.replaceChildren(...all.map((l) => {
@@ -69,7 +103,8 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
           el('label', { class: 'check' }, slides, el('span', { text: 'Slides' })),
           onZoom && pointsOf(l).length ? el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom to ${l.name}` }, dataset: { zoomLayer: '' }, text: 'Zoom', on: { click: () => onZoom(pointsOf(l)) } }) : null,
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Rename ${l.name}` }, text: 'Rename', on: { click: () => { renaming = l.id; render(); } } }),
-          el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Delete ${l.name}` }, text: 'Delete', on: { click: () => askDelete(l) } })));
+          el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Delete ${l.name}` }, text: 'Delete', on: { click: () => askDelete(l) } })),
+        partBoxes(l));
     }));
   }
 
@@ -120,8 +155,9 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
 
   const offLayers = layers.subscribe(render);
   const offSelection = selection.subscribe(render);
+  const offCoa = activeCoa ? activeCoa.subscribe(() => render()) : () => {};
   render();
-  return { ready: layers.ready, destroy() { destroyed = true; offLayers(); offSelection(); } };
+  return { ready: layers.ready, destroy() { destroyed = true; offLayers(); offSelection(); offCoa(); } };
 }
 
 /**
@@ -137,7 +173,7 @@ export function mountLayersOnMap({ L, map, layers, selection }) {
     group.clearLayers();
     for (const l of layers.get()) {
       if (l.id === selection.get() || !layers.isShown(l.id)) continue;
-      for (const g of l.graphics) {
+      for (const g of layers.visibleGraphics(l)) {
         const layer = shapeLayer(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85 });
         group.addLayer(layer);
         // An avenue of approach's arrow, a mobility corridor's symbol (D87).

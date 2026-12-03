@@ -11,7 +11,6 @@ import { coaAsShown } from '../../../domain/task-org.js';
 import { describeError } from './dom.js';
 import { graphicColor, shapeOf } from '../../../domain/graphic.js';
 import { sectorOutlineGeo, destination, initialBearing } from '../../../domain/geodesy.js';
-import { isGridGraphic } from '../../../domain/zone-grid.js';
 import { centroid, movePoints, rotatePoints } from '../../../domain/transform.js';
 import { MAP_SPACE, shapeLayer, symbolLayers, addLabel, addRangeLabel, weaponRanges } from './drawing.js';
 import { createActiveCoa } from '../active-coa.js';
@@ -205,9 +204,8 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     handles.clearLayers();
     // Range rings: units' own weapons and those their equipment brings (D63), as task-organised (D60).
     const shown = coa && orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
-    const ranges = weaponRanges(shown?.symbols ?? []).filter((g) => layers?.rangeShown(g.role) ?? true); // D84
-    const gridOn = layers?.zoneGrid() ?? true; // D89: a placed model's zones and lane lines, on or off
-    const wanted = new Map([...ranges, ...(coa?.graphics ?? []).filter((g) => gridOn || !isGridGraphic(g))].map((g) => [g.id, g]));
+    const ranges = weaponRanges((layers?.coaUnits() ?? true) ? (shown?.symbols ?? []) : []).filter((g) => layers?.rangeShown(g.role) ?? true); // D84
+    const wanted = new Map([...ranges, ...(layers ? layers.visibleGraphics(coa) : (coa?.graphics ?? []))].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
       const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn()]);

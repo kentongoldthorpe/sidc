@@ -205,7 +205,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountUnderlayView({ root: root.querySelector('[data-region="underlay"]'), L, map }), // E6-5
     mountWorksheetsView({ client, root: root.querySelector('[data-region="worksheets"]'), activeCoa, prefs: uiPrefs, saveFile }), // E6-2
     mountOverlayView({ client, root: root.querySelector('[data-region="overlay"]'), activeCoa, layers, prefs: uiPrefs, saveFile }), // E6-4
-    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
+    mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, activeCoa, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
     mountProcessView({ client, root: root.querySelector('[data-region="process"]'), summary: summary('process'), onGo: (name) => openSection(name) }), // D75

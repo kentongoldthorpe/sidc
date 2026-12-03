@@ -63,6 +63,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   };
   // Labels (D82, chosen in the Layers section): off, units are drawn without their name and text modifiers. Nothing is removed from the COA.
   let labelsOn = true;
+  let unitsOn = true; // D95: the COA's units drawn, chosen in the Map layers section
   const mgrsOn = prefs.get('mgrsGrid', false) === true;
   setMgrs(mgrsOn);
   layersRoot?.replaceChildren(
@@ -170,6 +171,8 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     labelsOn = layers ? layers.labelsFor(coa) : true;
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
     coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
+    unitsOn = layers ? layers.coaUnits() : true;
+    if (!unitsOn) coa = { ...coa, symbols: [] };
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
     if (destroyed || seq !== showSeq) return;
     syncMarkers(coa, icons);
@@ -223,7 +226,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
-    ...(layers ? [layers.subscribe(() => { if (store.get() && layers.labelsFor(store.get()) !== labelsOn) apply(store.get()); })] : []),
+    ...(layers ? [layers.subscribe(() => { if (store.get() && (layers.labelsFor(store.get()) !== labelsOn || layers.coaUnits() !== unitsOn)) apply(store.get()); })] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];

@@ -160,7 +160,7 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     const layer = listed.ok && Array.isArray(listed.value) ? listed.value.find((c) => c.layer && c.name.toLowerCase() === MCOO_LAYER.toLowerCase()) : null;
     const got = layer ? await client.ask('coa.get', { coaId: layer.id }) : null;
     if (destroyed) return;
-    drafted = got?.ok ? terrainLegend(got.value.graphics) : [];
+    drafted = got?.ok ? terrainLegend(layers && layers.isShown(got.value.id) ? layers.visibleGraphics(got.value) : layers ? [] : got.value.graphics) : []; // the legend names only what is drawn (D95)
     // What the layer holds now, class by class: the elevation and the map sheets are not kept, the layer is.
     const graphics = got?.ok ? got.value.graphics : [];
     const count = (id) => graphics.filter((g) => draftedClass(g)?.id === id).length;
@@ -330,5 +330,6 @@ export function mountTerrainView({ client, root, L, map, aoStore, layers = null,
     el('div', { class: 'actions' }, featureButton)), status);
 
   const offs = ['coa.*', 'graphic.*', 'project.*'].map((t) => client.subscribe(t, () => findDraft()));
+  if (layers) offs.push(layers.subscribe(() => findDraft()));
   return { ready: findDraft(), state: () => ({ grid, draft }), destroy() { destroyed = true; offs.forEach((off) => off()); if (overlay) overlay.remove(); if (relief) relief.remove(); if (legendShown) legend.remove(); } };
 }

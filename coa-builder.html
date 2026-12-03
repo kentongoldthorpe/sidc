@@ -56,10 +56,13 @@
         <section class="panel-section" data-section="layers" data-workspace="map" data-open="true">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-layers">
-              <span class="section-name">Layers</span><span class="section-summary" data-summary></span>
+              <span class="section-name">Map layers</span><span class="section-summary" data-summary></span>
             </button>
           </h2>
           <div id="section-layers" class="section-body" data-region="layers"></div>
+          <div class="section-body" data-region="ao"></div>
+          <div id="section-map" class="section-body" data-region="map-layers"></div>
+          <div class="section-body" data-region="underlay"></div>
         </section>
         <section class="panel-section" data-section="terrain" data-workspace="map" data-open="false">
           <h2 class="section-heading">
@@ -100,16 +103,6 @@
             </button>
           </h2>
           <div id="section-graphics" class="section-body" data-region="graphics"></div>
-        </section>
-        <section class="panel-section" data-section="map" data-workspace="map" data-open="true">
-          <h2 class="section-heading">
-            <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-map">
-              <span class="section-name">Map</span><span class="section-summary" data-summary></span>
-            </button>
-          </h2>
-          <div id="section-map" class="section-body" data-region="map-layers"></div>
-          <div class="section-body" data-region="ao"></div>
-          <div class="section-body" data-region="underlay"></div>
         </section>
         <section class="panel-section" data-section="export" data-workspace="map" data-open="true">
           <h2 class="section-heading">
