@@ -46,6 +46,7 @@ import { mountDrawTool } from './views/draw-tool.js';
 import { mountGraphicsView } from './views/graphics-view.js';
 import { createSnapSettings, createSnapper, coaSnapTargets, latLngGrid } from './snapper.js';
 import { mountSnapControl } from './views/snap-control.js';
+import { mountMeasureTool } from './views/measure-tool.js';
 import { mountCoaVersionView } from './views/coa-version-view.js';
 import { mountCoaSyncView } from './views/coa-sync-view.js';
 import { createLayersStore } from './layers-store.js';
@@ -135,7 +136,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const latLngGridAt = latLngGrid(map, stepFor);
   const snapper = createSnapper({ L, map, settings: snapSettings, targets: () => coaSnapTargets(activeCoa.get()), gridAt: (ll) => mgrsGrid.snap(ll) ?? latLngGridAt(ll) });
   const snapControl = mountSnapControl({ L, map, settings: snapSettings });
-  cleanups.push(() => { snapControl.destroy(); snapper.destroy(); });
+  const measureTool = mountMeasureTool({ L, map, snapper, picker, drawer }); // D86
+  cleanups.push(() => { measureTool.destroy(); snapControl.destroy(); snapper.destroy(); });
   const backup = () => backupAllCoas({ client, activeCoa, saveFile });
   const history = createUndoHistory({ client, activeCoa }); // undo/redo per selected COA (D19)
   const summary = (name) => root.querySelector(`[data-section="${name}"] [data-summary]`);
@@ -262,7 +264,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     root.dataset.workspace = name;
     switchInputs.forEach((input) => { input.checked = input.value === name; });
     uiPrefs.set('workspace', name);
-    if (name !== 'map') { picker.cancel(); drawer.cancel(); placement.cancel(); }
+    if (name !== 'map') { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
     if (name !== 'threat') { canvas.picker.cancel(); canvas.drawer.cancel(); }
     resizer?.restore();
     if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize();

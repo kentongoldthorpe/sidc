@@ -633,3 +633,11 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 [data-gap-row].is-closed .process-text { color: var(--color-text-muted); text-decoration: line-through; }
 [data-temperature-unit] { display: inline-flex; min-width: 7rem; }
 [data-gaps] textarea { width: 100%; font: inherit; resize: vertical; }
+
+/* Measure tool (D86) */
+.measure-readout { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.is-measuring, .is-measuring .leaflet-interactive { cursor: crosshair; }
+.is-measuring .leaflet-marker-icon, .is-measuring path.leaflet-interactive { pointer-events: none; }
+.measure-label { width: 0; height: 0; pointer-events: none; }
+.measure-label span { position: absolute; transform: translate(-50%, -50%); padding: 1px 5px; border: 1px solid #1b1b1b; border-radius: 3px; background: #fffbe6; color: #1b1b1b; font: 600 11px/1.3 var(--font-sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.measure-label.is-total span { transform: translate(10px, -50%); background: #1b1b1b; color: #ffffff; }

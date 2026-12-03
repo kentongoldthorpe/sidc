@@ -42,6 +42,7 @@ import './worksheets.spec.js';
 import './overlay.spec.js';
 import './area-of-operations.spec.js';
 import './underlay.spec.js';
+import './measure.spec.js';
 import './csp.spec.js'; // last: no violations while everything above ran
 
 run(document.getElementById('results'));

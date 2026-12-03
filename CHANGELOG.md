@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Measure on the map** (D86): a **Measure** button under Snap. Click along a path and each leg shows its distance and direction (degrees from true north, and mils), with the total at the end. Double-click or Enter ends the line, Backspace takes back the last point, Esc clears. It snaps like drawing, and can start on a unit. Nothing is saved.
 - **Attach a unit in a threat model's table** (D85): the `TM_<NAME>_units` sheet has a `higherFormation` column. Type another unit's name there and the unit is attached to it for the model: that unit shows (+), its own parent (-).
 - **Range rings on and off by type of fires** (D84): checkboxes for air defence, indirect fires, direct fires, and sensors and other, in the Layers section and at the bottom left of the threat-model canvas. One choice for both, remembered per browser; nothing is removed.
 - **Range rings by colour, with a caption** (D83): air defence is blue, indirect fires red, direct fires orange. Each ring says what it is from and how far it reaches (`1/7-21 · PLL-09 (122mm) · 18 km`) in small subdued text of its own colour; direct fires fainter still. On the map, the threat-model canvas and slides.
