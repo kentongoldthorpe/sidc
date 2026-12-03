@@ -61,6 +61,15 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (on) map.addLayer(mgrsGrid.layer); else map.removeLayer(mgrsGrid.layer);
     prefs.set('mgrsGrid', on);
   };
+  // Labels (D82): off, units are drawn without their name and text modifiers and graphics without their names. Nothing is removed from the COA.
+  let labelsOn = prefs.get('mapLabels', true) !== false;
+  const setLabels = (on) => {
+    labelsOn = on;
+    map.getContainer().classList.toggle('labels-hidden', !on);
+    prefs.set('mapLabels', on);
+    if (store.get()) apply(store.get());
+  };
+  map.getContainer().classList.toggle('labels-hidden', !labelsOn);
   const mgrsOn = prefs.get('mgrsGrid', false) === true;
   setMgrs(mgrsOn);
   layersRoot?.replaceChildren(
@@ -75,6 +84,9 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
         el('input', { attrs: { type: 'checkbox', name: 'mgrs-grid', checked: mgrsOn }, on: { change: (e) => setMgrs(e.target.checked) } }),
         el('span', { text: 'MGRS grid (over either base map)' })),
       el('label', { class: 'check' },
+        el('input', { attrs: { type: 'checkbox', name: 'map-labels', checked: labelsOn }, on: { change: (e) => setLabels(e.target.checked) } }),
+        el('span', { text: 'Labels (unit and graphic names)' })),
+      el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'translucent-units', checked: translucent }, on: { change: (e) => setTranslucent(e.target.checked) } }),
         el('span', { text: 'Semi-transparent units (50%)' }))));
   const units = L.layerGroup().addTo(map);
@@ -84,12 +96,12 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
 
   // ---- markers ----
   const iconFor = createIconCache(client, SYMBOL_SIZE); // renderer SVG (milsymbol escapes label and modifier text)
-  const iconOptionsFor = async (symbol) => { const icon = await iconFor(symbol); return icon ? { ...icon, className: 'unit-marker' } : null; };
+  const iconOptionsFor = async (symbol) => { const icon = await iconFor(labelsOn ? symbol : { sidc: symbol.sidc }); return icon ? { ...icon, className: 'unit-marker' } : null; };
 
   // Markers are kept between renders (H-5): a change rebuilds only the markers whose symbol looks
   // different, and moves the ones whose position changed. id → { marker, look, symbol, coaId }
   const markers = new Map();
-  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true]);
+  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true, labelsOn]);
 
   function addMarker(coaId, symbol, iconOptions) {
     const entry = { coaId, symbol, look: lookOf(symbol) };
@@ -234,7 +246,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
       pickHint?.remove();
       map.off('click', onMapClick);
       document.removeEventListener('keydown', onKeydown);
-      map.getContainer().classList.remove('is-picking', 'units-translucent');
+      map.getContainer().classList.remove('is-picking', 'units-translucent', 'labels-hidden');
       [units, grid, osm, mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
       layersRoot?.replaceChildren();
     },
