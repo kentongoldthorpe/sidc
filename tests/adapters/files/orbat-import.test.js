@@ -77,7 +77,7 @@ describe('the orders of battle in docs/orbats (D56)', async () => {
   const { MilsymbolRenderer } = await import('../../../src/adapters/rendering/milsymbol-renderer.js');
   const ms = createRequire(import.meta.url)('../../../vendor/milsymbol/milsymbol.js');
   for (const file of ['21_MECH_APC_BDE_master.xlsx', 'ORBAT_21_MECH_APC_BDE.csv']) {
-    it(`${file} imports as 21 MECH APC BDE, 180 units, every symbol one the app draws`, async () => {
+    it(`${file} imports as 21 MECH APC BDE, 185 units, every symbol one the app draws`, async () => {
       const bytes = readFileSync(new URL(`../../../docs/orbats/${file}`, import.meta.url));
       const read = await readOrbatFile(bytes, { fileName: file, newId });
       assert.deepEqual(read.problems, []);
@@ -85,7 +85,9 @@ describe('the orders of battle in docs/orbats (D56)', async () => {
       const r = await importOrbats(client(h), importPlan(read.orbats, []));
       assert.deepEqual(r, { ok: true, imported: ['21 MECH APC BDE'], problems: [] });
       const [o] = okValue(await h.query('orbat.list'));
-      assert.equal(o.units.length, 180);
+      assert.equal(o.units.length, 185);
+      // The firepower company as the battle book charts it (p.64, p.86): two mortar platoons, weapons, MANPAD, fire support.
+      assert.deepEqual(o.units.filter((u) => u.modifiers?.higherFormation === '5/2-21').map((u) => [u.label, u.modifiers.additionalInformation]), [['1/5/2-21', 'MORTAR PLT'], ['2/5/2-21', 'MORTAR PLT'], ['3/5/2-21', 'WEAPONS PLT'], ['4/5/2-21', 'MANPAD PLT'], ['FSP/5/2-21', 'FIRE SPT PLT']]);
       assert.equal(o.units.find((u) => u.label === '1/1/2-21').details.equipment[0].count, 3);
     });
   }

@@ -61,14 +61,17 @@ const rifleCoy = (coy, bn, ref) => {
   plts(coy, [['WPN', SYM.mechInf('plt'), 'WEAPONS PLT', 'IFV, ZBL-08 x4', 'Mortar (60mm x3), anti-tank (Red Arrow 73 x3), grenade launcher (35mm AGL) and sniper sections, an IFV each (p.74). ' + SPLIT]], ref);
 };
 const firepowerCoy = (coy, bn, own, ref, agl, notes) => {
+  // The book's charts (p.64, p.65, p.86): two mortar platoons, a weapons platoon (anti-tank, and in the
+  // medium battalion grenade launchers), a MANPAD platoon and a fire support platoon (observers, fire direction).
   const apc = agl ? 2 : 1;
   add(coy, SYM.fireSpt('coy'), bn, 'FIREPOWER COY', own, agl ? '118 pers' : '', BB(ref), notes);
-  const by = 'One weapon to a platoon, as the PLA firepower company is organised; the book gives the company total only, so the APC split is an assumption.';
+  const by = 'Platoons as the chart draws them (p.64, p.65, p.86); the book gives equipment for the company only, so the split between platoons, and of the APCs, is an assumption.';
   plts(coy, [
-    [1, SYM.mtr('plt'), 'MORTAR PLT', `MTR, PLL-05 (120mm) x6; APC, ZSL-08 x${apc}`, by],
-    ...(agl ? [[2, SYM.mechInf('plt'), 'AGL PLT', `AGL, QLZ-04 x6; APC, ZSL-08 x${apc}`, by]] : []),
-    [agl ? 3 : 2, SYM.atArmd('plt'), 'ATGM PLT', `ATGM, PF-98 x6; APC, ZSL-08 x${apc}`, by],
-    [agl ? 4 : 3, SYM.adMslWh('plt'), 'MANPAD PLT', `MANPAD, QW-18 x6; APC, ZSL-08 x${apc}`, by],
+    [1, SYM.mtr('plt'), 'MORTAR PLT', `MTR, PLL-05 (120mm) x3; APC, ZSL-08 x${apc}`, by],
+    [2, SYM.mtr('plt'), 'MORTAR PLT', `MTR, PLL-05 (120mm) x3; APC, ZSL-08 x${apc}`, by],
+    [3, SYM.mechInf('plt'), 'WEAPONS PLT', `ATGM, PF-98 x6; ${agl ? 'AGL, QLZ-04 x6; ' : ''}APC, ZSL-08 x${apc}`, by],
+    [4, SYM.adMslWh('plt'), 'MANPAD PLT', `MANPAD, QW-18 x6; APC, ZSL-08 x${apc}`, by],
+    ['FSP', SYM.fireSpt('plt'), 'FIRE SPT PLT', agl ? 'APC, ZSL-08 x1' : '', 'Observer and fire direction sections (p.86). ' + by],
   ], ref);
 };
 
@@ -91,7 +94,7 @@ for (const b of [2, 3, 5]) {
   for (const c of [1, 2, 3]) rifleCoy(`${c}/${b}-21`, bn, '74');
   add(`4/${b}-21`, SYM.atArmd('coy'), bn, 'ASSAULT GUN COY', 'AG, ZTL-11 (105mm) x2', '53 pers', BB('80'), 'Own: the company HQ’s 2 guns. 14 in all: three platoons of 4 and 2 HQ (the chart on p.80 draws three to a platoon, which does not reach 14).');
   three(`4/${b}-21`, SYM.atArmd, 'ASSAULT GUN PLT', 'AG, ZTL-11 (105mm) x4', '80');
-  firepowerCoy(`5/${b}-21`, bn, 'APC, ZSL-08 x2', '86', true, 'Own: 2 APC (HQ and fire support platoon). In all APC 10, MTR 6, AGL 6, ATGM 6, MANPAD 6 (p.86), in its four platoons.');
+  firepowerCoy(`5/${b}-21`, bn, 'APC, ZSL-08 x1', '86', true, 'Own: 1 APC (HQ). In all APC 10, MTR 6, AGL 6, ATGM 6, MANPAD 6 (p.86), in its five platoons.');
   add(`REC/${b}-21`, SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('64, 114'), 'p.64 lists these 3 as ARV; p.114 as REC, ZBL-08R.');
   add(`SSC/${b}-21`, SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('64'));
 }
@@ -107,7 +110,7 @@ for (const b of [2, 3, 5]) {
     three(`${c}/4-21`, SYM.armor, 'TANK PLT', 'MBT, Type-96B x4', '76');
   }
   rifleCoy('4/4-21', bn, '65, 74');
-  firepowerCoy('5/4-21', bn, 'APC, ZSL-08 x1', '65', false, 'Counts from the heavy tank CA-Bn totals (p.65: APC 4, MTR 6, ATGM 6, MANPAD 6); the systems are the brigade’s. Own: 1 APC; the rest in three platoons.');
+  firepowerCoy('5/4-21', bn, '', '65', false, 'Counts from the heavy tank CA-Bn totals (p.65: APC 4, MTR 6, ATGM 6, MANPAD 6); the systems are the brigade’s. The 4 APC are one to each mortar, weapons and MANPAD platoon.');
   add('REC/4-21', SYM.recon('plt'), bn, 'RECON PLT', 'REC, ZBL-08R x3', '', BB('65'), 'p.65 lists these 3 as ARV.');
   add('SSC/4-21', SYM.ss('coy'), bn, 'SERVICE SPT COY', '', '', BB('65'));
 }

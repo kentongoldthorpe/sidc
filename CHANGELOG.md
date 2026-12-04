@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **21 MECH APC BDE order of battle corrected**: each battalion's firepower company is now as the battle book charts it (p.64, p.65, p.86): two mortar platoons (3 tubes each), a weapons platoon (anti-tank, and grenade launchers in the medium battalions), a MANPAD platoon and a fire support platoon. It was one platoon per weapon. Company and battalion totals are unchanged; the order of battle is 185 units. In the tank battalion the MANPAD platoon is now `4/5/4-21` (was `3/5/4-21`).
 - **White behind labels no longer hides units** (D100): on the threat model canvas and slide, the white is now an edge round each letter instead of a box. A box could cover the symbol of the unit next door, which made units look missing where they sit close together.
 - **Map tools as an icon bar** (D99): Snap, Measure, Deselect and Delete (and Fit on the threat model canvas) are now icon buttons of one size, joined in a strip under the zoom buttons. Hover over one, or tab to it, and its name appears beside it. The Snap and Measure panels open beside the bar instead of pushing the other tools down.
 - **Labels and their white box can be switched off** (D98): two tick boxes at the bottom of the threat model canvas, *Labels* and *White behind labels*, beside the range choices. *Slide (PNG)* follows them. The choice is kept in this browser.

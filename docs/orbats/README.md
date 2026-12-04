@@ -5,7 +5,7 @@ Each unit holds only its own equipment; the app adds up the units under it (D55,
 
 | File | What |
 |---|---|
-| `21_MECH_APC_BDE_master.xlsx` | 21 MECH APC BDE as an app workbook: 180 units, brigade down to platoon, with their own equipment, strength, battle book page and notes |
+| `21_MECH_APC_BDE_master.xlsx` | 21 MECH APC BDE as an app workbook: 185 units, brigade down to platoon, with their own equipment, strength, battle book page and notes |
 | `ORBAT_21_MECH_APC_BDE.csv` | The same order of battle as CSV (the ORBAT columns, no strength, page or notes). Use it when a download unpacks the `.xlsx` into a folder of XML files. Import it as it is: opening it in Excel and saving turns the 20-digit symbol codes into numbers |
 | `olvana-equipment-table-checked.csv` | The equipment table, each row checked against the battle book (`Battle book pages`, `Check`) |
 | `olvana-systems.csv` | The equipment catalogue for **Systems › Import CSV…** (D63): each system's role and range, so units get their range rings from their equipment. Only systems the battle book gives a range for (two from the equipment table, marked unverified); EW, radars without a range, UAVs and command vehicles are left out |
@@ -63,8 +63,8 @@ battalion and brigade total is what it was before the platoons were added.
 |---|---|---|
 | Mech rifle (IFV 14) | 3 rifle × 3, weapons × 4 (mortar, anti-tank, AGL, sniper sections) | 1 |
 | Tank (MBT 14), assault gun (AG 14) | 3 × 4. The charts draw 3 to a platoon, which does not reach 14 | 2 |
-| Firepower (medium) | mortar, AGL, ATGM, MANPAD: 6 weapons and 2 APC each | 2 APC |
-| Firepower (tank battalion) | mortar, ATGM, MANPAD: 6 weapons and 1 APC each | 1 APC |
+| Firepower (medium), as charted on p.64 and p.86 | 2 mortar (3 tubes each), weapons (ATGM 6, AGL 6), MANPAD (6): 2 APC each. Fire support platoon (observers, fire direction): 1 APC | 1 APC |
+| Firepower (tank battalion), as charted on p.65 | 2 mortar (3 tubes each), weapons (ATGM 6), MANPAD (6): 1 APC each. Fire support platoon: none | none |
 | Recon troop (REC 10) | 3 × 3 | 1 |
 | Battlefield surveillance | 3, one radar type (× 4) each | none |
 | UAS (recon battalion) | 2 × (CH-91 2, DJI Matrice 3) | none |
