@@ -5,6 +5,7 @@
 // Clicks snap like drawing does (B-2). Units and graphics do not take clicks while measuring, so a
 // path can start on one. Picking and drawing turn it off, and it turns them off.
 import { el } from './dom.js';
+import { toolFace } from './tool-button.js';
 import { measure, distanceText, legText } from '../../../domain/measure.js';
 import { corridorSize } from '../../../domain/mobility.js';
 
@@ -66,7 +67,7 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
 
   function sync() {
     if (button) {
-      button.textContent = on ? 'Measure on' : 'Measure';
+      toolFace(button, 'measure', on ? 'Measure on' : 'Measure');
       button.classList.toggle('is-on', on);
       button.setAttribute('aria-pressed', String(on));
     }
@@ -137,7 +138,7 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
 
   const control = L.control({ position });
   control.onAdd = () => {
-    button = el('button', { class: 'snap-toggle measure-toggle', attrs: { type: 'button', 'aria-pressed': 'false', title: 'Measure distance and direction' } });
+    button = el('button', { class: 'snap-toggle measure-toggle', attrs: { type: 'button', 'aria-pressed': 'false' } });
     readout = el('p', { class: 'measure-readout', attrs: { role: 'status' }, dataset: { measureReadout: '' } });
     if (client && selection) {
       keep = el('button', { class: 'measure-keep', attrs: { type: 'button', disabled: true }, dataset: { measureKeep: '' }, text: 'Add as mobility corridor' });
@@ -147,7 +148,7 @@ export function mountMeasureTool({ L, map, snapper = null, picker = null, drawer
     panel = el('div', { class: 'snap-panel measure-panel', attrs: { hidden: true } }, readout, keep, note,
       keep ? el('p', { class: 'hint', text: 'The last leg is kept as the corridor\'s width, in the selected COA or layer; its symbol lies across it.' }) : null,
       el('p', { class: 'hint', text: 'Click to add points. Double-click or Enter ends the line. Backspace removes the last point. Esc clears. Directions are from true north.' }));
-    const box = el('div', { class: 'leaflet-bar snap-control measure-control', dataset: { measureControl: '' } }, button, panel);
+    const box = el('div', { class: 'leaflet-bar snap-control tool-control measure-control', dataset: { measureControl: '' } }, button, panel);
     button.addEventListener('click', () => (on ? stop() : start()));
     L.DomEvent.disableClickPropagation(box);
     L.DomEvent.disableScrollPropagation(box);

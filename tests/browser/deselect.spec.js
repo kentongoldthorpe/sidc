@@ -20,6 +20,10 @@ describe('deselect on the map (D92)', () => {
     cleanups.push(() => host.remove(), () => map.remove(), () => control.destroy());
     const button = container.querySelector('[data-deselect-control] button');
     assert.equal(button.textContent, 'Deselect');
+    // D99: an icon button, 30 by 30, its name beside it on hover.
+    assert.ok(button.querySelector('.tool-icon svg') && button.getAttribute('aria-label') === 'Deselect' && !button.hasAttribute('title'));
+    assert.deepEqual([button.offsetWidth, button.offsetHeight], [30, 30]);
+    assert.equal(getComputedStyle(button.querySelector('.tool-name')).visibility, 'hidden');
     assert.equal(button.disabled, true);
     graphicSelection.set('gfx-1');
     assert.equal(button.disabled, false);

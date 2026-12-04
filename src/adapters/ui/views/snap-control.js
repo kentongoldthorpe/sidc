@@ -2,6 +2,7 @@
 // small panel: snap to points, to the grid, to angles, and (on the canvas) the template grid spacing.
 // The settings are shared and remembered (snapper.js). Holding Alt places freely.
 import { el } from './dom.js';
+import { toolFace } from './tool-button.js';
 import { TEMPLATE_GRID_STEPS } from '../snapper.js';
 
 const spacingText = (m) => (m < 1000 ? `${m} m` : `${m / 1000} km`);
@@ -15,7 +16,7 @@ export function mountSnapControl({ L, map, settings, templateGrid = false, posit
   const control = L.control({ position });
   let off = () => {};
   control.onAdd = () => {
-    const button = el('button', { class: 'snap-toggle', attrs: { type: 'button', 'aria-expanded': 'false', title: 'Snapping' } });
+    const button = el('button', { class: 'snap-toggle', attrs: { type: 'button', 'aria-expanded': 'false' } });
     const points = el('input', { attrs: { type: 'checkbox', name: 'snap-points' } });
     const grid = el('input', { attrs: { type: 'checkbox', name: 'snap-grid' } });
     const angle = el('select', { attrs: { name: 'snap-angle', 'aria-label': 'Snap to angles' } },
@@ -30,7 +31,7 @@ export function mountSnapControl({ L, map, settings, templateGrid = false, posit
       el('label', { class: 'field' }, el('span', { text: 'Angles from the last point' }), angle),
       spacing ? el('label', { class: 'field' }, el('span', { text: 'Grid spacing' }), spacing) : null,
       el('p', { class: 'hint', text: 'Hold Alt to place freely.' }));
-    const box = el('div', { class: 'leaflet-bar snap-control', dataset: { snapControl: '' } }, button, panel);
+    const box = el('div', { class: 'leaflet-bar snap-control tool-control', dataset: { snapControl: '' } }, button, panel);
 
     const sync = (s) => {
       points.checked = s.points;
@@ -38,7 +39,7 @@ export function mountSnapControl({ L, map, settings, templateGrid = false, posit
       angle.value = String(s.angle);
       if (spacing) spacing.value = String(s.templateGrid);
       const on = settings.any();
-      button.textContent = on ? 'Snap on' : 'Snap';
+      toolFace(button, 'snap', on ? 'Snap on' : 'Snap');
       button.classList.toggle('is-on', on);
       button.setAttribute('aria-pressed', String(on));
     };

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Map tools as an icon bar** (D99): Snap, Measure, Deselect and Delete (and Fit on the threat model canvas) are now icon buttons of one size, joined in a strip under the zoom buttons. Hover over one, or tab to it, and its name appears beside it. The Snap and Measure panels open beside the bar instead of pushing the other tools down.
 - **Labels and their white box can be switched off** (D98): two tick boxes at the bottom of the threat model canvas, *Labels* and *White behind labels*, beside the range choices. *Slide (PNG)* follows them. The choice is kept in this browser.
 - **Threat model labels on white** (D97): on the threat model canvas and its slide, each unit's label now sits on a white box, so it reads over zone lines, range rings and neighbouring units.
 - **Threat model slide shows the zones** (D97): *Slide (PNG)* in the Threat COAs panel now draws the zone grid (zones named down the left, lanes along the front) and leaves out the weapon ranges you have switched off on the canvas. With ranges off, the units are drawn larger because the slide no longer has to fit the rings.

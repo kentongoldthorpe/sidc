@@ -2,6 +2,7 @@
 // area or point, so its handles and editor go away. The COA or layer being worked on stays chosen.
 // With `onDelete`, a Delete button beside it (D96) removes what is selected: the same as the Delete key.
 import { el } from './dom.js';
+import { toolFace } from './tool-button.js';
 
 /**
  * @param {{ L: object, map: object, selections: { get(): any, set(v: null): void, subscribe(fn): () => void }[], position?: string, onDelete?: () => void }} options
@@ -14,13 +15,15 @@ export function mountDeselectControl({ L, map, selections, position = 'topleft',
   const sync = () => { if (button) button.disabled = !any(); if (del) del.disabled = !any(); };
   const control = L.control({ position });
   control.onAdd = () => {
-    button = el('button', { class: 'snap-toggle deselect-toggle', attrs: { type: 'button', title: 'Let go of the selected unit or graphic (Esc)' }, text: 'Deselect' });
+    button = el('button', { class: 'snap-toggle deselect-toggle', attrs: { type: 'button' } });
+    toolFace(button, 'deselect', 'Deselect');
     button.addEventListener('click', () => { selections.forEach((s) => s.set(null)); });
     if (onDelete) {
-      del = el('button', { class: 'snap-toggle deselect-toggle delete-toggle', attrs: { type: 'button', title: 'Delete the selected unit or graphic (Delete key). Ctrl+Z brings it back.' }, dataset: { deleteSelected: '' }, text: 'Delete' });
+      del = el('button', { class: 'snap-toggle deselect-toggle delete-toggle', attrs: { type: 'button' }, dataset: { deleteSelected: '' } });
+      toolFace(del, 'delete', 'Delete');
       del.addEventListener('click', () => onDelete());
     }
-    const box = el('div', { class: 'leaflet-bar snap-control deselect-control', dataset: { deselectControl: '' } }, button, del);
+    const box = el('div', { class: 'leaflet-bar snap-control tool-control deselect-control', dataset: { deselectControl: '' } }, button, del);
     L.DomEvent.disableClickPropagation(box);
     sync();
     return box;

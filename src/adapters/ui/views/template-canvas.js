@@ -19,6 +19,7 @@ import { gridSpacing, roundTo } from '../../../domain/snap.js';
 import { createSnapSettings, createSnapper, templateSnapTargets } from '../snapper.js';
 import { createMemoryPrefs } from '../prefs.js';
 import { mountSnapControl } from './snap-control.js';
+import { toolFace } from './tool-button.js';
 import { rangeToggles } from './range-toggles.js';
 import { createSelection } from '../selection.js';
 import { cells as gridCells, leaves, leafName, toTemplate, bandSize } from '../../../domain/zone-grid.js';
@@ -70,12 +71,10 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
   // a quiet line beside the scale bar, so nothing covers the drawing.
   const fitControl = L.control({ position: 'topleft' });
   fitControl.onAdd = () => {
-    const bar = L.DomUtil.create('div', 'leaflet-bar template-fit');
+    const bar = L.DomUtil.create('div', 'leaflet-bar tool-control template-fit');
     const fit = L.DomUtil.create('button', '', bar);
     fit.type = 'button';
-    fit.textContent = 'Fit';
-    fit.title = 'Zoom to the formation and its coverage';
-    fit.setAttribute('aria-label', 'Fit: zoom to the formation and its coverage');
+    toolFace(fit, 'fit', 'Fit');
     L.DomEvent.disableClickPropagation(bar);
     L.DomEvent.on(fit, 'click', () => fitToFormation(store.get()));
     return bar;
