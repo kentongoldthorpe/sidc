@@ -36,23 +36,38 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
       el('button', { class: 'danger', attrs: { type: 'button' }, text: 'Delete', on: { click: onConfirmDelete } })));
   const placeHint = el('p', { class: 'hint' });
   const slideStatus = el('p', { class: 'status', attrs: { role: 'status' } });
-  const slideButton = saveFile ? el('button', { dataset: { templateSlide: '' }, attrs: { type: 'button' }, text: 'Slide (PNG)', on: { click: onSlide } }) : null;
+  // The slide as a PNG, as one SVG, or as SVG pieces in a ZIP (D100): each unit, the zones and the key on their own.
+  const slideButtons = saveFile ? [['png', 'Slide (PNG)', { templateSlide: '' }], ['svg', 'Slide (SVG)', { templateSlideSvg: '' }], ['pieces', 'Pieces (ZIP)', { templateSlidePieces: '' }]]
+    .map(([format, text, dataset]) => el('button', { dataset, attrs: { type: 'button' }, text, on: { click: () => onSlide(format) } })) : [];
+  // How a template with a zone grid is drawn on the slide (D100); kept per browser with the other view choices.
+  const check = (name, text, get, set) => {
+    const box = el('input', { attrs: { type: 'checkbox', name }, on: { change: () => set(box.checked) } });
+    return { box, label: el('label', { class: 'check' }, box, el('span', { text })), sync: () => { box.checked = get(); } };
+  };
+  const look = { fit: true, stack: true }; // without a layers store, the choice lasts as long as the panel
+  const fitBox = check('template-fit', 'Size zones to fit their units (not to scale)', () => layers?.templateFit() ?? look.fit, (v) => { look.fit = v; layers?.setTemplateFit(v); syncLook(); });
+  const stackBox = check('template-stack', 'Stack like units of a cell, with their number', () => layers?.templateStack() ?? look.stack, (v) => { look.stack = v; layers?.setTemplateStack(v); syncLook(); });
+  const lookRow = el('fieldset', { class: 'group', dataset: { slideLook: '' } }, el('legend', { text: 'On the slide' }), fitBox.label, stackBox.label);
+  function syncLook() { fitBox.sync(); stackBox.sync(); stackBox.box.disabled = !fitBox.box.checked; }
+  syncLook();
   const placeRow = onPlace || saveFile ? el('div', { class: 'stack' },
     el('div', { class: 'actions' },
       onPlace ? el('button', { class: 'primary', dataset: { placeOnMap: '' }, attrs: { type: 'button' }, text: 'Place on map…', on: { click: () => onPlace(playSelection.get()) } }) : null,
-      slideButton),
+      ...slideButtons),
+    saveFile ? lookRow : null,
     placeHint, slideStatus) : null;
 
-  // T-7: the play shown as a slide: drawn to scale on a metric grid, with its COA statement.
-  async function onSlide() {
+  // T-7: the play shown as a slide: to scale on a metric grid or with its zones fitted to their units, with its COA statement.
+  async function onSlide(format) {
     const model = store.get();
     if (!model) return;
-    slideButton.disabled = true;
-    slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks() } : {}) });
+    slideButtons.forEach((b) => { b.disabled = true; });
+    slideStatus.textContent = format === 'pieces' ? 'Making the pieces…' : 'Making the slide…';
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), format, fit: fitBox.box.checked, stack: stackBox.box.checked,
+      ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks() } : {}) });
     if (destroyed) return;
-    slideButton.disabled = false;
-    slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;
+    slideButtons.forEach((b) => { b.disabled = false; });
+    slideStatus.textContent = result.ok ? `Exported ${result.fileName}.${result.note}` : result.message;
   }
   // A COA by phase (D70): its phases, to show one on the canvas (and place or draw that one).
   const phaseRow = el('div', { class: 'stack', dataset: { phases: '' } });
@@ -72,7 +87,9 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
       row('formation', 'Formation', 'The doctrinal template', ''),
       ...model.coas.map((c) => row(c.id, c.name, RANK_NAMES[c.rank], RANK_BADGES[c.rank])));
     const shown = playSelection.get() === 'formation' ? 'the formation' : model.coas.find((c) => c.id === playSelection.get())?.name ?? 'the formation';
-    placeHint.textContent = `Place on map lays ${shown} on the map as a situation template (SITTEMP) COA linked to this play, keeping every distance. Slide (PNG) draws it to scale with its statement.`;
+    const play = playSelection.get() === 'formation' ? model.formation : model.coas.find((c) => c.id === playSelection.get())?.template;
+    lookRow.hidden = !play?.grid; // only a template with a zone grid can be fitted
+    placeHint.textContent = `Place on map lays ${shown} on the map as a situation template (SITTEMP) COA linked to this play, keeping every distance. Slide draws it with its statement and a key${play?.grid ? '' : ', to scale'}: as a PNG, as an SVG, or as SVG pieces for PowerPoint (each unit, the zones and the key on their own).`;
     const coa = model.coas.find((c) => c.id === playSelection.get());
     const phased = store.phased?.() ?? null;
     phaseRow.replaceChildren(...(!phased ? [] : [
@@ -167,7 +184,7 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
     else editor.append(el('p', { class: 'field-error', text: describeError(result.error) }));
   }
 
-  const offs = [store.subscribe((model) => render(model)), playSelection.subscribe(() => render(store.get()))];
+  const offs = [store.subscribe((model) => render(model)), playSelection.subscribe(() => render(store.get())), ...(layers ? [layers.subscribe(syncLook)] : [])];
   return {
     ready: store.ready.then(() => render(store.get())),
     destroy() { destroyed = true; offs.forEach((off) => off()); if (dialog.open) dialog.close(); },

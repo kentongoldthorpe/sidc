@@ -1,7 +1,7 @@
 // T-7 Template slide: the formation or a threat COA's play as a slide. Pure layout → display list.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createGrid } from '../../../src/domain/zone-grid.js';
+import { createGrid, assign } from '../../../src/domain/zone-grid.js';
 import { layoutTemplateSlide, wrapText } from '../../../src/adapters/export/template-slide.js';
 
 const MARKING = { text: 'SECRET', color: '#c8102e' };
@@ -163,5 +163,138 @@ describe('layoutTemplateSlide: nothing written over anything else', () => {
     assert.ok(lane1.y < top, 'lane names sit in front of the grid');
     assert.ok(cells.every((c) => c.points.every((p) => p.x >= s.area.x && p.x <= s.area.x + s.area.w && p.y >= s.area.y && p.y <= s.area.y + s.area.h)), 'the grid is inside the drawing');
     assert.equal(byRole(slide(), 'zone-cell').length, 0, 'no grid, no cells');
+  });
+});
+
+describe('layoutTemplateSlide, fitted (D100): zones sized to their units, like units stacked, a key', () => {
+  const TANK = '10061000151205000000';
+  let n = 0;
+  const grid = createGrid({ zones: ['Frontier', 'Depth'], lanes: 2, zoneSize: 2000, laneSize: 1000 }, (p) => `${p}${++n}`);
+  const u = (id, sidc, more = {}) => ({ id, sidc, label: id.toUpperCase(), x: 0, y: 0, facing: 0, weapons: [{ name: 'Gun', role: 'direct', maxRange: 2500, arc: 60 }], hvt: false, ...more });
+  let formation = { grid, units: [u('a1', INF), u('a2', INF), u('a3', INF), u('t1', TANK), u('h1', TANK, { hvt: true }), u('r1', INF)], graphics: [{ id: 'g1', kind: 'phaseLine', side: 'hostile', label: 'PL RED', points: [{ x: -1000, y: 0 }, { x: 1000, y: 0 }] }] };
+  formation = assign(formation, ['a1', 'a2', 'a3', 't1', 'h1'], { zone: grid.zones[0].id, lane: grid.lanes[0].id });
+  formation = assign(formation, ['r1'], { zone: grid.zones[1].id, lane: grid.lanes[1].id });
+  const model = { ...MODEL, formation };
+  const symbols = formation.units.map(() => SYMBOL);
+  const fitted = (over = {}) => layoutTemplateSlide({ model, play: 'formation', marking: MARKING, dtg: 'x', symbols, keySymbols: symbols, symbolName: (sidc) => (sidc === INF ? 'Infantry' : 'Armor'), fit: true, ...over });
+  const boxOf = (s, id) => {
+    const items = s.items.filter((i) => i.group === `unit:${id}`);
+    const boxes = items.map((i) => (i.kind === 'text' ? { x: i.x - (i.text.length * i.size * 0.56) / 2, y: i.y - i.size / 2, w: i.text.length * i.size * 0.56, h: i.size } : i.kind === 'path' ? { x: Math.min(...i.points.map((p) => p.x)), y: Math.min(...i.points.map((p) => p.y)), w: 0, h: 0 } : i));
+    const x = Math.min(...boxes.map((b) => b.x)); const y = Math.min(...boxes.map((b) => b.y));
+    return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
+  };
+
+  it('is not to scale and says so: no metric grid, no ranges, no scale bar', () => {
+    const s = fitted();
+    assert.equal(s.fitted, true);
+    assert.equal(s.metresPerPixel, null);
+    for (const role of ['grid', 'grid-label', 'unit-coverage', 'range-label', 'scale-bar', 'extent']) assert.equal(byRole(s, role).length, 0, role);
+    assert.deepEqual(texts(s, 'not-to-scale'), ['Not to scale: zones sized to fit their units']);
+    const toScale = fitted({ fit: false });
+    assert.ok(toScale.fitted === false && toScale.metresPerPixel > 0 && byRole(toScale, 'unit-coverage').length > 0, 'unticked, the slide is to scale as before');
+    assert.equal(slide('tc-1', { fit: true }).fitted, false, 'a template without a zone grid is always to scale');
+  });
+
+  it('keeps every zone and lane, with its name and its real size', () => {
+    const s = fitted();
+    assert.deepEqual(texts(s, 'zone-label'), ['Frontier', 'Depth', 'Lane 1', 'Lane 2']);
+    assert.deepEqual(texts(s, 'zone-label-size'), ['2 km', '2 km', '1 km', '1 km']);
+    assert.equal(byRole(s, 'zone-area').length, 1);
+    assert.equal(byRole(s, 'zone-line').length, 2, 'one line between the zones, one between the lanes');
+    const [frontier, depth] = byRole(s, 'zone-label');
+    assert.ok(frontier.y < depth.y && frontier.align === 'right');
+  });
+
+  it('draws the like units of a cell as one stack with their number, and names every unit', () => {
+    const s = fitted();
+    assert.deepEqual(byRole(s, 'unit').map((i) => i.id).sort(), ['a1', 'h1', 'r1', 't1']);
+    assert.equal(byRole(s, 'unit-stack').length, 2, 'two more show behind the first of three');
+    assert.deepEqual(texts(s, 'stack-count-text'), ['3']);
+    assert.deepEqual(byRole(s, 'stack-count-text').map((i) => i.id), ['a1']);
+    assert.deepEqual(texts(s, 'unit-label').sort(), ['A1, A2, A3', 'H1', 'R1', 'T1']);
+    assert.deepEqual(byRole(s, 'hvt-badge').map((i) => i.id), ['h1']);
+    const [count] = byRole(s, 'stack-count');
+    const [front] = byRole(s, 'unit');
+    assert.ok(Math.max(...count.points.map((p) => p.x)) > front.x + front.w / 2 && Math.max(...count.points.map((p) => p.y)) > front.y + front.h / 2, 'the number is at the lower right');
+  });
+
+  it('draws every unit when stacking is off, and no names when labels are off', () => {
+    const apart = fitted({ stack: false });
+    assert.equal(byRole(apart, 'unit').length, 6);
+    assert.equal(byRole(apart, 'stack-count').length, 0);
+    assert.equal(byRole(fitted({ labels: false }), 'unit-label').length, 0);
+  });
+
+  it('puts each unit inside its zone, none over another, all inside the drawing', () => {
+    for (const s of [fitted(), fitted({ stack: false }), fitted({ aspect: '4:3' })]) {
+      const outline = byRole(s, 'zone-area')[0].points;
+      const mid = byRole(s, 'zone-line')[0].points[0].y; // the line between Frontier and Depth
+      const ids = byRole(s, 'unit').map((i) => i.id);
+      const boxes = ids.map((id) => boxOf(s, id));
+      boxes.forEach((b, i) => {
+        assert.ok(b.x >= outline[0].x && b.x + b.w <= outline[1].x && b.y >= outline[0].y && b.y + b.h <= outline[2].y, `${ids[i]} is inside the grid`);
+        assert.ok(ids[i] === 'r1' ? b.y >= mid : b.y + b.h <= mid, `${ids[i]} is in its zone`);
+        for (let j = i + 1; j < boxes.length; j++) assert.ok(b.x + b.w <= boxes[j].x || boxes[j].x + boxes[j].w <= b.x || b.y + b.h <= boxes[j].y || boxes[j].y + boxes[j].h <= b.y, `${ids[i]} and ${ids[j]}`);
+      });
+      for (const p of outline) assert.ok(p.x >= s.area.x && p.x <= s.area.x + s.area.w && p.y >= s.area.y && p.y <= s.area.y + s.area.h);
+    }
+  });
+
+  it('draws few units larger and many smaller, and says how much', () => {
+    assert.equal(fitted().unitScale, 1.5);
+    const many = { ...formation, units: Array.from({ length: 400 }, (_, i) => ({ ...formation.units[0], id: `m${i}`, label: `M${i}`, sidc: i % 2 ? INF : TANK, cell: { ...formation.units[0].cell, slot: i } })) };
+    const crowded = layoutTemplateSlide({ model: { ...MODEL, formation: many }, play: 'formation', marking: MARKING, dtg: 'x', symbols: many.units.map(() => SYMBOL), fit: true, stack: false });
+    assert.ok(crowded.unitScale < 1, `${crowded.unitScale}`);
+    assert.equal(slide().unitScale, 1);
+  });
+
+  it('draws the template\'s lines where they are among the zones', () => {
+    const s = fitted();
+    const [line] = byRole(s, 'graphic');
+    const mid = byRole(s, 'zone-line')[0].points[0].y;
+    assert.ok(line.points.every((p) => Math.abs(p.y - mid) < 0.01), 'a phase line on the edge between the zones is drawn on that edge');
+    assert.deepEqual(texts(s, 'graphic-label'), ['PL RED']);
+  });
+
+  it('has a key: each kind of symbol once with what it is and how many, then the marks used', () => {
+    const s = fitted();
+    assert.ok(texts(s, 'statement-heading').includes('KEY'));
+    assert.deepEqual(byRole(s, 'key-symbol').map((i) => i.id), [INF, TANK]);
+    assert.deepEqual(texts(s, 'key-label'), ['Infantry · 4', 'Armor · 2']);
+    assert.deepEqual(texts(s, 'key-mark'), ['Like units of a cell drawn as one, with their number', 'High-value target', 'Edge of a zone or a lane']);
+    for (const i of s.items.filter((x) => x.group === 'key')) assert.ok((i.x ?? i.points[0].x) >= s.area.w, 'in the panel');
+    assert.deepEqual(texts(fitted({ fit: false }), 'key-mark'), ['High-value target', 'Edge of a zone or a lane'], 'to scale, nothing is stacked');
+    assert.equal(byRole(fitted({ keySymbols: null }), 'key-symbol').length, 0, 'no key without its symbols');
+  });
+
+  it('lists more kinds than fit in two columns, and counts the rest', () => {
+    const kinds = Array.from({ length: 70 }, (_, i) => ({ ...formation.units[0], id: `k${i}`, sidc: `1006100015${String(110000 + i).padStart(6, '0')}0000`, cell: { ...formation.units[0].cell, slot: i } }));
+    const s = layoutTemplateSlide({ model: { ...MODEL, formation: { ...formation, units: kinds } }, play: 'formation', marking: MARKING, dtg: 'x', symbols: kinds.map(() => SYMBOL), keySymbols: kinds.map(() => SYMBOL), fit: true });
+    const shown = byRole(s, 'key-symbol');
+    assert.ok(new Set(shown.map((i) => i.x)).size === 2, 'two columns');
+    assert.deepEqual(texts(s, 'key-more'), [`+${70 - shown.length} more kinds of unit`]);
+    const bottom = s.height - 36;
+    for (const i of s.items.filter((x) => x.group === 'key' && x.kind === 'text')) assert.ok(i.y < bottom, 'inside the slide');
+  });
+
+  it('a unit that moves starts faded in its cell and ends where it goes', () => {
+    const play = { ...MODEL.coas[0], template: { ...formation, units: formation.units.map((x) => (x.id === 'r1' ? { ...x, end: { x: -500, y: 1000 } } : x)) } };
+    const s = layoutTemplateSlide({ model: { ...MODEL, coas: [play] }, play: 'tc-1', marking: MARKING, dtg: 'x', symbols, fit: true });
+    const [start] = byRole(s, 'unit-start');
+    const end = byRole(s, 'unit').find((i) => i.id === 'r1');
+    assert.equal(start.alpha, 0.35);
+    assert.ok(end.y < start.y && end.x < start.x, 'forward and to the left');
+    assert.equal(byRole(s, 'move').length, 1);
+  });
+
+  it('gives every item a group, a unit\'s parts its own', () => {
+    for (const s of [fitted(), slide()]) {
+      assert.ok(s.items.every((i) => typeof i.group === 'string'), 'every item');
+      for (const g of ['frame', 'statement']) assert.ok(s.items.some((i) => i.group === g), g);
+    }
+    const s = fitted();
+    assert.deepEqual([...new Set(s.items.filter((i) => i.group === 'unit:a1').map((i) => i.role))], ['unit-stack', 'unit', 'stack-count', 'stack-count-text', 'unit-label']);
+    assert.ok(byRole(s, 'zone-area')[0].group === 'zones' && byRole(s, 'key-symbol')[0].group === 'key');
+    assert.equal(byRole(slide(), 'unit').map((i) => i.group).join(), 'unit:a,unit:b');
   });
 });

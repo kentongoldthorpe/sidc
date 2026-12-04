@@ -197,3 +197,14 @@ export function mountSymbolPicker({ input, name = 'symbol' }) {
     destroy() { input.removeEventListener('input', fromInput); input.removeEventListener('change', fromInput); },
   };
 }
+
+/** What a symbol is called in a key (D100): "Field Artillery, battalion"; the code itself when it is not in the tables. */
+export function symbolName(sidc) {
+  const d = describeSidc(sidc);
+  if (!d?.entity) return String(sidc);
+  const p = splitSidc(sidc);
+  const size = p.amplifier === '00' ? null : AMPLIFIERS[p.set]?.find((a) => a[0] === p.amplifier)?.[1].split(' / ')[0].toLowerCase() ?? null;
+  const kind = [d.entity === 'Unspecified' && (d.text || d.modifier1 || d.combine.length) ? null : d.entity, d.modifier1, d.modifier2, ...d.combine, d.text].filter(Boolean);
+  const hq = HQ_TF_DUMMY.find((h) => h[0] === p.hq && h[0] !== '0')?.[1].toLowerCase() ?? null;
+  return [[...new Set(kind)].join(' · ') || d.entity, size, hq].filter(Boolean).join(', ');
+}

@@ -25,6 +25,9 @@ export function createLayersStore({ client, prefs = null }) {
   // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
   let templateLabels = prefs?.get('templateLabels', true) !== false;
   let templateMasks = prefs?.get('templateMasks', true) !== false;
+  // D100: on the threat model's slide, zones sized to fit their units, and like units of a cell drawn as one.
+  let templateFit = prefs?.get('templateFit', true) !== false;
+  let templateStack = prefs?.get('templateStack', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
@@ -70,6 +73,11 @@ export function createLayersStore({ client, prefs = null }) {
     setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
     templateMasks: () => templateMasks,
     setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
+    /** Threat model slide (D100): zones sized to fit their units (not to scale), and like units of a cell drawn as one. */
+    templateFit: () => templateFit,
+    setTemplateFit(on) { templateFit = on; prefs?.set('templateFit', on); notify(); },
+    templateStack: () => templateStack,
+    setTemplateStack(on) { templateStack = on; prefs?.set('templateStack', on); notify(); },
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
