@@ -148,6 +148,18 @@ describe('template canvas (metres, no terrain)', () => {
     canvas.map.setView([0, 0], -6, { animate: false });
     await waitFor(() => canvasEl.querySelectorAll('path.coverage').length === 2);
     assert.deepEqual([...canvasEl.querySelectorAll('.range-label')].map((l) => l.textContent).sort(), ['AD · SA-15 · 12 km', 'Gun · 2.5 km']);
+    // D98: labels and the white box behind them, each with its own tick box on the canvas.
+    const look = (name) => canvasEl.querySelector(`[data-range-toggles] [name="template-${name}"]`);
+    const unitSvg = () => [...canvasEl.querySelectorAll('.leaflet-marker-icon svg')].map((x) => x.outerHTML).join('');
+    assert.ok(look('labels').checked && look('masks').checked && !look('masks').disabled);
+    await waitFor(() => unitSvg().includes('fill="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
+    look('masks').checked = false; look('masks').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => !unitSvg().includes('fill="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
+    look('labels').checked = false; look('labels').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => !unitSvg().includes('milsymbol-textfields') && look('masks').disabled);
+    look('labels').checked = true; look('labels').dispatchEvent(new Event('change', { bubbles: true }));
+    look('masks').checked = true; look('masks').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => unitSvg().includes('fill="#ffffff"'));
     const box = (group) => canvasEl.querySelector(`[data-range-toggles] [name="range-${group}"]`);
     assert.deepEqual(['airDefence', 'indirect', 'direct', 'other'].map((g) => box(g).checked), [true, true, true, true]);
     box('direct').checked = false;

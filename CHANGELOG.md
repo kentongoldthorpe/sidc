@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Labels and their white box can be switched off** (D98): two tick boxes at the bottom of the threat model canvas, *Labels* and *White behind labels*, beside the range choices. *Slide (PNG)* follows them. The choice is kept in this browser.
 - **Threat model labels on white** (D97): on the threat model canvas and its slide, each unit's label now sits on a white box, so it reads over zone lines, range rings and neighbouring units.
 - **Threat model slide shows the zones** (D97): *Slide (PNG)* in the Threat COAs panel now draws the zone grid (zones named down the left, lanes along the front) and leaves out the weapon ranges you have switched off on the canvas. With ranges off, the units are drawn larger because the slide no longer has to fit the rings.
 - **Delete on the map** (D96): a *Delete* button beside *Deselect* removes the selected unit, line, area or point. It does what the Delete key does: Ctrl+Z (or Undo) brings it back. Greyed out when nothing is selected.

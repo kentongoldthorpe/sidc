@@ -9,7 +9,7 @@ import { describeError } from './dom.js';
 const SYMBOL_SIZE = 40; // on a 1080-pixel-high slide
 
 /** @returns {Promise<{ ok: true, fileName: string } | { ok: false, message: string }>} */
-export async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true }) {
+export async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true }) {
   const shown = playOf(model, play);
   if (!shown) return { ok: false, message: 'That play no longer exists.' };
   const settings = await client.ask('settings.get');
@@ -21,7 +21,7 @@ export async function exportTemplateSlide({ client, model, play, saveFile, doc, 
   const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;
   const units = template.units;
   const shownModel = play === 'formation' ? { ...model, formation: template } : { ...model, coas: model.coas.map((c) => (c.id === play ? { ...c, template } : c)) };
-  const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: u.label, modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size, labelMask: true })));
+  const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: labels ? u.label : '', modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size, ...(labels && labelMask ? { labelMask: true } : {}) })));
   const failed = previews.find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());

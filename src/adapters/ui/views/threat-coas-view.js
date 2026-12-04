@@ -49,7 +49,7 @@ export function mountThreatCoasView({ client, root, store, onPlace = null, saveF
     if (!model) return;
     slideButton.disabled = true;
     slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role) } : {}) });
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks() } : {}) });
     if (destroyed) return;
     slideButton.disabled = false;
     slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;

@@ -12,7 +12,7 @@ import { createPicker } from '../map-picker.js';
 import { createDrawer } from '../map-drawer.js';
 import { mountDrawTool } from './draw-tool.js';
 import { createMapMessage } from './map-message.js';
-import { describeError } from './dom.js';
+import { el, describeError } from './dom.js';
 import { formationExtent } from '../../../domain/template-geometry.js';
 import { TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } from './drawing.js';
 import { gridSpacing, roundTo } from '../../../domain/snap.js';
@@ -101,7 +101,19 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
   extentControl.addTo(map);
   // Which ranges are drawn, by type of fires (D84): the same choice as the map's.
   const toggles = layers ? rangeToggles({ layers }) : null;
+  let offLook = () => {};
   if (toggles) {
+    // Unit labels, and the white box behind them (D98): kept per browser, followed by the slide.
+    const check = (name, text, get, set) => {
+      const box = el('input', { attrs: { type: 'checkbox', name }, on: { change: () => set(box.checked) } });
+      return { box, label: el('label', { class: 'check' }, box, el('span', { text })), sync: () => { box.checked = get(); } };
+    };
+    const labelsBox = check('template-labels', 'Labels', () => layers.templateLabels(), (v) => layers.setTemplateLabels(v));
+    const masksBox = check('template-masks', 'White behind labels', () => layers.templateMasks(), (v) => layers.setTemplateMasks(v));
+    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); };
+    syncLook();
+    offLook = layers.subscribe(syncLook);
+    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label);
     const control = L.control({ position: 'bottomleft' });
     control.onAdd = () => { toggles.element.classList.add('on-canvas'); L.DomEvent.disableClickPropagation(toggles.element); return toggles.element; };
     control.addTo(map);
@@ -128,7 +140,8 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
   map.on('moveend zoomend resize', drawGrid);
 
   // ---- units ----
-  const iconFor = createIconCache(client, SYMBOL_SIZE, { labelMask: true }); // labels read over zone lines and neighbours
+  const iconFor = createIconCache(client, SYMBOL_SIZE);
+  const bare = (u) => ({ ...u, label: '', modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {} });
 
   async function moveUnit(id, to) {
     const result = await store.saveTemplate((t) => ({ ...t, units: t.units.map((u) => (u.id === id ? { ...u, ...to } : u)) }));
@@ -173,7 +186,10 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     const formation = (model ? store.template() : null) ?? { units: [], graphics: [] }; // the formation or a COA's play
     // Units as task-organised within the template (D60): (-), (+), or the headquarters.
     const shownUnits = orbatList ? templateAsShown(formation, orbatList.get(), { systems: orbatList.systems() }).units : formation.units;
-    const icons = await Promise.all(shownUnits.map(iconFor));
+    // Labels and the white box behind them can be switched off (D98); the symbol and its (+)/(-) stay.
+    const labelsOn = layers?.templateLabels() ?? true;
+    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true) };
+    const icons = await Promise.all(shownUnits.map((u) => iconFor(labelsOn ? u : bare(u), look)));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();
     coverage.clearLayers();
@@ -272,7 +288,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     unitSelection.subscribe(markSelected),
     cellSelection.subscribe(() => drawZones(store.get() ? store.template() : null)),
     ...(orbatList ? [orbatList.subscribe(() => render(store.get()))] : []),
-    ...(layers ? [layers.subscribe(() => render(store.get())), () => toggles.destroy()] : []),
+    ...(layers ? [layers.subscribe(() => render(store.get())), () => toggles.destroy(), () => offLook()] : []),
     picker.subscribe((active) => container.classList.toggle('is-picking', active)),
     drawer.subscribe((request) => { if (request) picker.cancel(); }),
     snapSettings.subscribe(drawGrid),

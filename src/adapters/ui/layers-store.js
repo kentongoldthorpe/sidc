@@ -22,6 +22,9 @@ export function createLayersStore({ client, prefs = null }) {
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
   let coaUnits = prefs?.get('coaUnits', true) !== false; // D95: the selected COA's units drawn
+  // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
+  let templateLabels = prefs?.get('templateLabels', true) !== false;
+  let templateMasks = prefs?.get('templateMasks', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
@@ -62,6 +65,11 @@ export function createLayersStore({ client, prefs = null }) {
     /** The selected COA's units drawn, with their range rings (D95). Off: a picture of the ground and graphics alone. */
     coaUnits: () => coaUnits,
     setCoaUnits(shown) { coaUnits = shown; prefs?.set('coaUnits', shown); notify(); },
+    /** Threat model canvas and slide (D98): unit labels drawn, and the white box behind each label. */
+    templateLabels: () => templateLabels,
+    setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
+    templateMasks: () => templateMasks,
+    setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },

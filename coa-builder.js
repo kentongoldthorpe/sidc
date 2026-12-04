@@ -14330,14 +14330,16 @@ function weaponRanges(units, positionOf = (u) => u.position) {
 
 /**
  * Symbol icons from the app's renderer, fetched once per look and shared by everything drawn with
- * this cache. @returns {(symbol: { sidc, label?, modifiers? }) => Promise<{ html, iconSize, iconAnchor } | null>}
+ * this cache. `labelMask` (here, or for one symbol) puts a white box behind the label (D97).
+ * @returns {(symbol: { sidc, label?, modifiers? }, look?: { labelMask?: boolean }) => Promise<{ html, iconSize, iconAnchor } | null>}
  */
 function createIconCache(client, size, { labelMask = false } = {}) {
   const cache = new Map();
-  return (symbol) => {
-    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}]);
+  return (symbol, look = {}) => {
+    const masked = look.labelMask ?? labelMask;
+    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}, masked]);
     if (!cache.has(key)) {
-      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size, ...(labelMask ? { labelMask: true } : {}) })
+      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size, ...(masked ? { labelMask: true } : {}) })
         .then((r) => (r.ok ? { html: r.value.svg, iconSize: [Math.round(r.value.width), Math.round(r.value.height)], iconAnchor: [Math.round(r.value.anchor.x), Math.round(r.value.anchor.y)] } : null)));
     }
     return cache.get(key);
@@ -14743,6 +14745,9 @@ function createLayersStore({ client, prefs = null }) {
   const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
   let coaLabels = prefs?.get('mapLabels', true) !== false;
   let coaUnits = prefs?.get('coaUnits', true) !== false; // D95: the selected COA's units drawn
+  // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
+  let templateLabels = prefs?.get('templateLabels', true) !== false;
+  let templateMasks = prefs?.get('templateMasks', true) !== false;
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
@@ -14783,6 +14788,11 @@ function createLayersStore({ client, prefs = null }) {
     /** The selected COA's units drawn, with their range rings (D95). Off: a picture of the ground and graphics alone. */
     coaUnits: () => coaUnits,
     setCoaUnits(shown) { coaUnits = shown; prefs?.set('coaUnits', shown); notify(); },
+    /** Threat model canvas and slide (D98): unit labels drawn, and the white box behind each label. */
+    templateLabels: () => templateLabels,
+    setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
+    templateMasks: () => templateMasks,
+    setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
@@ -14899,7 +14909,7 @@ const { createPicker } = __require("src/adapters/ui/map-picker.js");
 const { createDrawer } = __require("src/adapters/ui/map-drawer.js");
 const { mountDrawTool } = __require("src/adapters/ui/views/draw-tool.js");
 const { createMapMessage } = __require("src/adapters/ui/views/map-message.js");
-const { describeError } = __require("src/adapters/ui/views/dom.js");
+const { el, describeError } = __require("src/adapters/ui/views/dom.js");
 const { formationExtent } = __require("src/domain/template-geometry.js");
 const { TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } = __require("src/adapters/ui/views/drawing.js");
 const { gridSpacing, roundTo } = __require("src/domain/snap.js");
@@ -14988,7 +14998,19 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
   extentControl.addTo(map);
   // Which ranges are drawn, by type of fires (D84): the same choice as the map's.
   const toggles = layers ? rangeToggles({ layers }) : null;
+  let offLook = () => {};
   if (toggles) {
+    // Unit labels, and the white box behind them (D98): kept per browser, followed by the slide.
+    const check = (name, text, get, set) => {
+      const box = el('input', { attrs: { type: 'checkbox', name }, on: { change: () => set(box.checked) } });
+      return { box, label: el('label', { class: 'check' }, box, el('span', { text })), sync: () => { box.checked = get(); } };
+    };
+    const labelsBox = check('template-labels', 'Labels', () => layers.templateLabels(), (v) => layers.setTemplateLabels(v));
+    const masksBox = check('template-masks', 'White behind labels', () => layers.templateMasks(), (v) => layers.setTemplateMasks(v));
+    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); };
+    syncLook();
+    offLook = layers.subscribe(syncLook);
+    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label);
     const control = L.control({ position: 'bottomleft' });
     control.onAdd = () => { toggles.element.classList.add('on-canvas'); L.DomEvent.disableClickPropagation(toggles.element); return toggles.element; };
     control.addTo(map);
@@ -15015,7 +15037,8 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
   map.on('moveend zoomend resize', drawGrid);
 
   // ---- units ----
-  const iconFor = createIconCache(client, SYMBOL_SIZE, { labelMask: true }); // labels read over zone lines and neighbours
+  const iconFor = createIconCache(client, SYMBOL_SIZE);
+  const bare = (u) => ({ ...u, label: '', modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {} });
 
   async function moveUnit(id, to) {
     const result = await store.saveTemplate((t) => ({ ...t, units: t.units.map((u) => (u.id === id ? { ...u, ...to } : u)) }));
@@ -15060,7 +15083,10 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
     const formation = (model ? store.template() : null) ?? { units: [], graphics: [] }; // the formation or a COA's play
     // Units as task-organised within the template (D60): (-), (+), or the headquarters.
     const shownUnits = orbatList ? templateAsShown(formation, orbatList.get(), { systems: orbatList.systems() }).units : formation.units;
-    const icons = await Promise.all(shownUnits.map(iconFor));
+    // Labels and the white box behind them can be switched off (D98); the symbol and its (+)/(-) stay.
+    const labelsOn = layers?.templateLabels() ?? true;
+    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true) };
+    const icons = await Promise.all(shownUnits.map((u) => iconFor(labelsOn ? u : bare(u), look)));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();
     coverage.clearLayers();
@@ -15159,7 +15185,7 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
     unitSelection.subscribe(markSelected),
     cellSelection.subscribe(() => drawZones(store.get() ? store.template() : null)),
     ...(orbatList ? [orbatList.subscribe(() => render(store.get()))] : []),
-    ...(layers ? [layers.subscribe(() => render(store.get())), () => toggles.destroy()] : []),
+    ...(layers ? [layers.subscribe(() => render(store.get())), () => toggles.destroy(), () => offLook()] : []),
     picker.subscribe((active) => container.classList.toggle('is-picking', active)),
     drawer.subscribe((request) => { if (request) picker.cancel(); }),
     snapSettings.subscribe(drawGrid),
@@ -18617,7 +18643,7 @@ const { describeError } = __require("src/adapters/ui/views/dom.js");
 const SYMBOL_SIZE = 40; // on a 1080-pixel-high slide
 
 /** @returns {Promise<{ ok: true, fileName: string } | { ok: false, message: string }>} */
-async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true }) {
+async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true }) {
   const shown = playOf(model, play);
   if (!shown) return { ok: false, message: 'That play no longer exists.' };
   const settings = await client.ask('settings.get');
@@ -18629,7 +18655,7 @@ async function exportTemplateSlide({ client, model, play, saveFile, doc, now = (
   const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;
   const units = template.units;
   const shownModel = play === 'formation' ? { ...model, formation: template } : { ...model, coas: model.coas.map((c) => (c.id === play ? { ...c, template } : c)) };
-  const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: u.label, modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size, labelMask: true })));
+  const previews = await Promise.all(units.map((u) => client.ask('symbol.preview', { sidc: u.sidc, label: labels ? u.label : '', modifiers: u.modifiers?.reinforcedReduced ? { reinforcedReduced: u.modifiers.reinforcedReduced } : {}, size, ...(labels && labelMask ? { labelMask: true } : {}) })));
   const failed = previews.find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());
@@ -18696,7 +18722,7 @@ function mountThreatCoasView({ client, root, store, onPlace = null, saveFile = n
     if (!model) return;
     slideButton.disabled = true;
     slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role) } : {}) });
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks() } : {}) });
     if (destroyed) return;
     slideButton.disabled = false;
     slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;
