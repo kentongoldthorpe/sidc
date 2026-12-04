@@ -17,6 +17,9 @@ const OPTION_NAMES = Object.freeze({
   reinforcedReduced: 'reinforcedReduced',
 });
 
+/** The box behind a masked label. */
+export const LABEL_MASK = '#ffffff';
+
 /** Turns milsymbol's isValid(true) report into readable warnings. */
 function warningsFrom(report) {
   const warnings = [];
@@ -41,8 +44,9 @@ export class MilsymbolRenderer {
     this.#custom = customIconDrawer(ms);
   }
 
-  render(sidc, { label = '', modifiers = {}, size = 40 } = {}) {
-    const options = { size };
+  render(sidc, { label = '', modifiers = {}, size = 40, labelMask = false } = {}) {
+    // labelMask: a white box behind the label and modifiers, so they read over lines and other symbols.
+    const options = labelMask ? { size, infoBackground: LABEL_MASK } : { size };
     for (const [key, value] of Object.entries({ label, ...modifiers })) {
       if (key in OPTION_NAMES && value !== '') options[OPTION_NAMES[key]] = value;
     }

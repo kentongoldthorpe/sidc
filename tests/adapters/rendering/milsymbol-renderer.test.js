@@ -23,6 +23,14 @@ describe('MilsymbolRenderer specifics', () => {
     it(`recognises ${name}`, () => assert.equal(make().render(sidc, {}).valid, true));
   }
 
+  it('draws a white box behind the label only when asked (labelMask)', () => {
+    const plain = make().render('10061000001211000000', { label: '1/2-21' });
+    const masked = make().render('10061000001211000000', { label: '1/2-21', labelMask: true });
+    assert.equal(plain.svg.includes('#ffffff'), false);
+    assert.match(masked.svg, /<path[^>]*fill="#ffffff"[^>]*><\/path><text[^>]*>1\/2-21/, 'the box is drawn just before the text');
+    assert.equal(make().render('10061000001211000000', { labelMask: true }).svg.includes('#ffffff'), false, 'no label, no box');
+  });
+
   it('treats an unknown symbol set as invalid even though milsymbol alone accepts it', () => {
     const r = make().render('10039900000000000000', {});
     assert.equal(r.valid, false);

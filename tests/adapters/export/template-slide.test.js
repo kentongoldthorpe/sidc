@@ -1,6 +1,7 @@
 // T-7 Template slide: the formation or a threat COA's play as a slide. Pure layout → display list.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createGrid } from '../../../src/domain/zone-grid.js';
 import { layoutTemplateSlide, wrapText } from '../../../src/adapters/export/template-slide.js';
 
 const MARKING = { text: 'SECRET', color: '#c8102e' };
@@ -137,5 +138,30 @@ describe('layoutTemplateSlide: nothing written over anything else', () => {
     const labels = byRole(s, 'range-label');
     assert.ok(labels.length >= 1);
     for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) assert.ok(!overlaps(box(labels[i]), box(labels[j])));
+  });
+
+  it('draws only the weapon ranges the canvas shows, and fits to what is drawn', () => {
+    const all = slide();
+    const noAir = slide('tc-1', { rangeShown: (role) => role !== 'airDefence' });
+    assert.equal(byRole(all, 'unit-coverage').length, 2);
+    assert.equal(byRole(noAir, 'unit-coverage').length, 1);
+    assert.ok(noAir.metresPerPixel < all.metresPerPixel, 'without the 6 km ring the play is drawn larger');
+  });
+
+  it('draws the zone grid: every cell, zone names left of it and lane names along the front', () => {
+    let n = 0;
+    const grid = createGrid({ zones: ['Frontier', 'Depth'], lanes: 3, zoneSize: 2000, laneSize: 1000 }, (p) => `${p}${++n}`);
+    const model = { ...MODEL, formation: { ...MODEL.formation, grid } };
+    const s = layoutTemplateSlide({ model, play: 'formation', marking: MARKING, dtg: 'x', symbols: [SYMBOL] });
+    const cells = byRole(s, 'zone-cell');
+    assert.equal(cells.length, 6);
+    assert.deepEqual(texts(s, 'zone-label'), ['Frontier', 'Depth', 'Lane 1', 'Lane 2', 'Lane 3']);
+    const left = Math.min(...cells.flatMap((c) => c.points.map((p) => p.x)));
+    const top = Math.min(...cells.flatMap((c) => c.points.map((p) => p.y)));
+    const [frontier, , lane1] = byRole(s, 'zone-label');
+    assert.ok(frontier.align === 'right' && frontier.x < left && frontier.x - frontier.text.length * frontier.size * 0.56 >= s.area.x, 'zone names fit left of the grid');
+    assert.ok(lane1.y < top, 'lane names sit in front of the grid');
+    assert.ok(cells.every((c) => c.points.every((p) => p.x >= s.area.x && p.x <= s.area.x + s.area.w && p.y >= s.area.y && p.y <= s.area.y + s.area.h)), 'the grid is inside the drawing');
+    assert.equal(byRole(slide(), 'zone-cell').length, 0, 'no grid, no cells');
   });
 });

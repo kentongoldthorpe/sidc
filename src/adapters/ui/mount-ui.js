@@ -190,7 +190,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     setWorkspace('map');
     placement.start({ model: got.value, play: coa.source.play, coa });
   };
-  const threatCoasView = mountThreatCoasView({ client, root: root.querySelector('[data-region="threat-coas"]'), store: threatStore, onPlace: placeOnMap, saveFile, gridStep: () => snapSettings.get().templateGrid });
+  const threatCoasView = mountThreatCoasView({ client, root: root.querySelector('[data-region="threat-coas"]'), store: threatStore, onPlace: placeOnMap, saveFile, gridStep: () => snapSettings.get().templateGrid, layers });
   const templateEditor = mountTemplateEditorView({ client, root: root.querySelector('[data-region="template-editor"]'), store: threatStore, unitSelection, canvas });
   const zoneGrid = mountZoneGridView({ client, root: root.querySelector('[data-region="zone-grid"]'), store: threatStore, cellSelection, summary: summary('zone-grid') }); // D59
   cleanups.push(() => zoneGrid.destroy());

@@ -16,9 +16,11 @@ import { withAlpha } from './colors.js';
 import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { sectorOutline, pointAt, formationExtent } from '../../domain/template-geometry.js';
+import { cells as gridCells, leaves, leafName, bandSize, toTemplate } from '../../domain/zone-grid.js';
 import { STATEMENT_PARTS } from '../../domain/threat-model.js';
 
 const HVT_COLOR = '#c8102e';
+const ZONE_COLOR = '#2f5d1e';
 const RANK_TEXT = Object.freeze({ mostLikely: 'Most likely COA (MLCOA)', mostDangerous: 'Most dangerous COA (MDCOA)', other: 'Threat COA' });
 const RANK_BADGE = Object.freeze({ mostLikely: 'MLCOA', mostDangerous: 'MDCOA', other: '' });
 /** "850 m" or "1.6 km" */
@@ -55,10 +57,12 @@ export function playOf(model, play) {
 
 /**
  * @param {{ model: object, play: 'formation' | string, aspect?: '16:9'|'4:3'|'5:4', marking: { text, color }, dtg: string,
- *           symbols: { svg, width, height, anchor }[] }} input  symbols: one rendered symbol per unit of the play, in order
+ *           symbols: { svg, width, height, anchor }[], rangeShown?: (role: string) => boolean }} input
+ *   symbols: one rendered symbol per unit of the play, in order. rangeShown: which weapon ranges are drawn (the canvas's
+ *   choice, D84); a range left out does not count towards the fit either.
  * @returns {{ width, height, area: { x, y, w, h }, metresPerPixel: number, items: object[] } | null} null when the play does not exist
  */
-export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg, symbols, gridStep = 'auto' }) {
+export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg, symbols, gridStep = 'auto', rangeShown = () => true }) {
   const shown = playOf(model, play);
   if (!shown) return null;
   const { template } = shown;
@@ -75,17 +79,22 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
 
   // ---- fit the play: every unit (start and end), weapon range, line and the reference point ----
   const at = (u) => (u.end ? { x: u.end.x, y: u.end.y } : { x: u.x, y: u.y });
-  const ranges = template.units.flatMap((u) => coverageGraphics({ ...u, position: at(u) }));
+  const ranges = template.units.flatMap((u) => coverageGraphics({ ...u, position: at(u) })).filter((g) => rangeShown(g.role));
+  // The zone grid (D89): its cells, with the names of the zones down the left and of the lanes along the front.
+  const zoneGrid = template.grid ?? null;
+  const gridCorners = zoneGrid ? gridCells(zoneGrid).flatMap((c) => c.corners) : [];
   const outlineOf = (g) => (shapeOf(g.kind) === 'circle' ? ring(g.center, g.radius) : shapeOf(g.kind) === 'sector' ? sectorOutline(g.center, g) : g.points);
   const pts = [{ x: 0, y: 0 }, ...template.units.flatMap((u) => [{ x: u.x, y: u.y }, ...(u.end ? [u.end] : [])]),
-    ...ranges.flatMap(outlineOf), ...template.graphics.flatMap(outlineOf)];
+    ...ranges.flatMap(outlineOf), ...template.graphics.flatMap(outlineOf), ...gridCorners];
   const xs = pts.map((p) => p.x); const ys = pts.map((p) => p.y);
   const [minX, maxX, minY, maxY] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const margin = 70 * k;
-  const scale = Math.min((area.w - 2 * margin) / Math.max(maxX - minX, 500), (area.h - 2 * margin) / Math.max(maxY - minY, 500)); // px per metre
+  // Zone names sit left of the grid: room is kept for the longest.
+  const gutter = zoneGrid ? Math.min(area.w * 0.25, Math.max(...leaves(zoneGrid.zones).map((z) => leafName(z).length)) * 15 * k * 0.56 + 16 * k) : 0;
+  const scale = Math.min((area.w - 2 * margin - gutter) / Math.max(maxX - minX, 500), (area.h - 2 * margin) / Math.max(maxY - minY, 500)); // px per metre
   const midX = (minX + maxX) / 2; const midY = (minY + maxY) / 2;
-  const toSlide = (p) => ({ x: area.x + area.w / 2 + (p.x - midX) * scale, y: area.y + area.h / 2 - (p.y - midY) * scale });
-  const toMetres = (sx, sy) => ({ x: midX + (sx - area.x - area.w / 2) / scale, y: midY - (sy - area.y - area.h / 2) / scale });
+  const toSlide = (p) => ({ x: area.x + (area.w + gutter) / 2 + (p.x - midX) * scale, y: area.y + area.h / 2 - (p.y - midY) * scale });
+  const toMetres = (sx, sy) => ({ x: midX + (sx - area.x - (area.w + gutter) / 2) / scale, y: midY - (sy - area.y - area.h / 2) / scale });
 
   // Boxes that sit over the drawing: grid labels under them are left out.
   const attackBox = { x: area.x + 16 * k, y: area.y + 16 * k, w: 280 * k, h: 40 * k };
@@ -128,6 +137,16 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
     };
   };
   const labels = [];
+  if (zoneGrid) {
+    for (const c of gridCells(zoneGrid)) items.push({ kind: 'path', role: 'zone-cell', id: c.key, points: c.corners.map(toSlide), closed: true, color: ZONE_COLOR, width: 1.5 * k, dash: [8 * k, 6 * k], fill: withAlpha(ZONE_COLOR, 0.03) });
+    const width = zoneGrid.lanes.reduce((n, b) => n + bandSize(b), 0);
+    const depth = zoneGrid.zones.reduce((n, b) => n + bandSize(b), 0);
+    const name = (p, text, align, dy = 0) => items.push({ kind: 'text', role: 'zone-label', x: p.x - (align === 'right' ? 8 * k : 0), y: p.y + dy, text, size: 15 * k, weight: 700, color: ZONE_COLOR, align, halo: 'rgba(255, 255, 255, 0.85)' });
+    let v = depth / 2;
+    for (const z of leaves(zoneGrid.zones)) { name(toSlide(toTemplate(zoneGrid, -width / 2, v - z.size / 2)), leafName(z), 'right'); v -= z.size; }
+    let u = -width / 2;
+    for (const l of leaves(zoneGrid.lanes)) { name(toSlide(toTemplate(zoneGrid, u + l.size / 2, depth / 2)), leafName(l), 'center', -14 * k); u += l.size; }
+  }
   // A label that would overlap one already placed is left out (several units often carry the same weapon).
   // Each label tries its places in turn and takes the first that is free.
   const labelAt = (g, ...places) => labelTextAt(g, { role: 'graphic-label', text: graphicText(g), size: 18 * k, weight: 700 }, ...places);

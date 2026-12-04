@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Threat model labels on white** (D97): on the threat model canvas and its slide, each unit's label now sits on a white box, so it reads over zone lines, range rings and neighbouring units.
+- **Threat model slide shows the zones** (D97): *Slide (PNG)* in the Threat COAs panel now draws the zone grid (zones named down the left, lanes along the front) and leaves out the weapon ranges you have switched off on the canvas. With ranges off, the units are drawn larger because the slide no longer has to fit the rings.
 - **Delete on the map** (D96): a *Delete* button beside *Deselect* removes the selected unit, line, area or point. It does what the Delete key does: Ctrl+Z (or Undo) brings it back. Greyed out when nothing is selected.
 - **Map layers** (D95): one section now lists everything drawn on the map: the selected COA, the project layers, the area of operations, the base map and grid, and the photo underlay. The separate *Map* section is gone; its controls are at the bottom of *Map layers*.
 - **Parts of a layer** (D95): each layer, and the selected COA, is split by what is in it, with a tick box and a count for each part. The MCOO layer shows *Restricted terrain*, *Severely restricted terrain*, *Water body*, *Local road* and so on; a layer you drew shows *Avenue of approach*, *Mobility corridor*, *NAI*. Untick a part to hide just that; *All* and *None* switch the lot. Nothing is removed, and the workbook is unchanged.

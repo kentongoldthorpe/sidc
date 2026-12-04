@@ -16,6 +16,18 @@ describe('symbol.preview', () => {
     assert.ok(preview.svg.includes('A/1-5') && preview.svg.includes('1-5 INF'), 'label and modifiers reach the renderer');
   });
 
+  it('passes labelMask to the renderer, and refuses one that is not true or false', async () => {
+    const seen = [];
+    const renderer = new StubRenderer();
+    const render = renderer.render.bind(renderer);
+    renderer.render = (sidc, options) => { seen.push(options); return render(sidc, options); };
+    const h = createHarness({ symbolRenderer: renderer });
+    okValue(await h.query('symbol.preview', { sidc: INFANTRY, label: 'A', labelMask: true }));
+    okValue(await h.query('symbol.preview', { sidc: INFANTRY, label: 'A' }));
+    assert.deepEqual(seen.map((o) => o.labelMask), [true, undefined]);
+    assert.deepEqual(problemFields(errorOf(await h.query('symbol.preview', { sidc: INFANTRY, labelMask: 'yes' }), 'VALIDATION_FAILED')), ['labelMask']);
+  });
+
   it('normalises the SIDC before rendering', async () => {
     const preview = okValue(await createHarness().query('symbol.preview', { sidc: ` ${'sfgpuci----d---'} ` }));
     assert.equal(preview.valid, true);

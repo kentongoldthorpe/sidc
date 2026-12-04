@@ -136,12 +136,12 @@ export function weaponRanges(units, positionOf = (u) => u.position) {
  * Symbol icons from the app's renderer, fetched once per look and shared by everything drawn with
  * this cache. @returns {(symbol: { sidc, label?, modifiers? }) => Promise<{ html, iconSize, iconAnchor } | null>}
  */
-export function createIconCache(client, size) {
+export function createIconCache(client, size, { labelMask = false } = {}) {
   const cache = new Map();
   return (symbol) => {
     const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}]);
     if (!cache.has(key)) {
-      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size })
+      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size, ...(labelMask ? { labelMask: true } : {}) })
         .then((r) => (r.ok ? { html: r.value.svg, iconSize: [Math.round(r.value.width), Math.round(r.value.height)], iconAnchor: [Math.round(r.value.anchor.x), Math.round(r.value.anchor.y)] } : null)));
     }
     return cache.get(key);

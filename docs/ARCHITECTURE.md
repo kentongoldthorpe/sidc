@@ -433,7 +433,7 @@ COAs with `coa.get` and writes the file itself, for PNG slides (`src/adapters/ex
 | `weather-criterion.list` | query | 1 | ✅ | `{}` | `Criterion[]` by group, then name | `STORAGE_*` |
 | `export.header` | query | 1 | ✅ | `{ format, formatVersion?, coaIds? }` (Epic 5 X-1; coaIds E6-3) | `{ classification, classificationColor, project, exportedAt, dtg, application, format, formatVersion, versions? }`; with coaIds, `versions: [{ coa, fingerprint }]`: the open project's marking and name for a file about to be written; every data export carries it | `VALIDATION_FAILED`, `STORAGE_*` |
 | `settings.get` | query | 1 | ✅ | `{}` | `Settings`. Before the first save: `{ revision: 0, frame: null, marking: { text: "UNCLASSIFIED", color: "#007a33" } }` | `STORAGE_*` |
-| `symbol.preview` | query | 1 | ✅ | `{ sidc, label?, modifiers?, size? }`. `sidc` can be any string; `size` is 10–200, default 40. | `{ svg, valid, warnings[], anchor: {x, y}, width, height }`. A malformed SIDC is still drawn, but `valid` is false and a format warning comes first. | `VALIDATION_FAILED` (sidc not a string, label, modifiers.*, size) |
+| `symbol.preview` | query | 1 | ✅ | `{ sidc, label?, modifiers?, size?, labelMask? }`. `sidc` can be any string; `size` is 10–200, default 40; `labelMask: true` puts a white box behind the label (D97). | `{ svg, valid, warnings[], anchor: {x, y}, width, height }`. A malformed SIDC is still drawn, but `valid` is false and a format warning comes first. | `VALIDATION_FAILED` (sidc not a string, label, modifiers.*, size) |
 
 ### 6.4 Events: core → subscribers (driving adapters)
 

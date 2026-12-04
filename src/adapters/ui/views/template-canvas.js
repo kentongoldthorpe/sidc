@@ -128,7 +128,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
   map.on('moveend zoomend resize', drawGrid);
 
   // ---- units ----
-  const iconFor = createIconCache(client, SYMBOL_SIZE);
+  const iconFor = createIconCache(client, SYMBOL_SIZE, { labelMask: true }); // labels read over zone lines and neighbours
 
   async function moveUnit(id, to) {
     const result = await store.saveTemplate((t) => ({ ...t, units: t.units.map((u) => (u.id === id ? { ...u, ...to } : u)) }));
