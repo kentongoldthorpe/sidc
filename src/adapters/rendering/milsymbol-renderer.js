@@ -17,8 +17,15 @@ const OPTION_NAMES = Object.freeze({
   reinforcedReduced: 'reinforcedReduced',
 });
 
-/** The box behind a masked label. */
+/** The white behind a masked label. */
 export const LABEL_MASK = '#ffffff';
+/**
+ * labelMask (D97, D100): a white edge round each letter of the label and modifiers, painted under the
+ * letter, so the text reads over lines and other symbols without a box that could cover a neighbour.
+ */
+const maskLabels = (svg) => svg.replace(/<text\b[^>]*class="milsymbol-textfields"[^>]*>/g, (tag) => tag
+  .replace(/\sstroke-width="[^"]*"/, '').replace(/\sstroke="[^"]*"/, '')
+  .replace(/\s*>$/, ` stroke="${LABEL_MASK}" stroke-width="11" stroke-linejoin="round" paint-order="stroke">`));
 
 /** Turns milsymbol's isValid(true) report into readable warnings. */
 function warningsFrom(report) {
@@ -45,8 +52,7 @@ export class MilsymbolRenderer {
   }
 
   render(sidc, { label = '', modifiers = {}, size = 40, labelMask = false } = {}) {
-    // labelMask: a white box behind the label and modifiers, so they read over lines and other symbols.
-    const options = labelMask ? { size, infoBackground: LABEL_MASK } : { size };
+    const options = { size };
     for (const [key, value] of Object.entries({ label, ...modifiers })) {
       if (key in OPTION_NAMES && value !== '') options[OPTION_NAMES[key]] = value;
     }
@@ -60,7 +66,7 @@ export class MilsymbolRenderer {
     const { width, height } = symbol.getSize();
     const anchor = symbol.getAnchor();
     return {
-      svg: symbol.asSVG(),
+      svg: labelMask ? maskLabels(symbol.asSVG()) : symbol.asSVG(),
       valid,
       warnings: valid ? [] : (warnings.length ? warnings : ['Symbol not recognised']),
       anchor: { x: round(anchor.x), y: round(anchor.y) },

@@ -152,14 +152,14 @@ describe('template canvas (metres, no terrain)', () => {
     const look = (name) => canvasEl.querySelector(`[data-range-toggles] [name="template-${name}"]`);
     const unitSvg = () => [...canvasEl.querySelectorAll('.leaflet-marker-icon svg')].map((x) => x.outerHTML).join('');
     assert.ok(look('labels').checked && look('masks').checked && !look('masks').disabled);
-    await waitFor(() => unitSvg().includes('fill="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
+    await waitFor(() => unitSvg().includes('stroke="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
     look('masks').checked = false; look('masks').dispatchEvent(new Event('change', { bubbles: true }));
-    await waitFor(() => !unitSvg().includes('fill="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
+    await waitFor(() => !unitSvg().includes('stroke="#ffffff"') && unitSvg().includes('milsymbol-textfields'));
     look('labels').checked = false; look('labels').dispatchEvent(new Event('change', { bubbles: true }));
     await waitFor(() => !unitSvg().includes('milsymbol-textfields') && look('masks').disabled);
     look('labels').checked = true; look('labels').dispatchEvent(new Event('change', { bubbles: true }));
     look('masks').checked = true; look('masks').dispatchEvent(new Event('change', { bubbles: true }));
-    await waitFor(() => unitSvg().includes('fill="#ffffff"'));
+    await waitFor(() => unitSvg().includes('stroke="#ffffff"'));
     const box = (group) => canvasEl.querySelector(`[data-range-toggles] [name="range-${group}"]`);
     assert.deepEqual(['airDefence', 'indirect', 'direct', 'other'].map((g) => box(g).checked), [true, true, true, true]);
     box('direct').checked = false;

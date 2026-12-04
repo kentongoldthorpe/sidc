@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **White behind labels no longer hides units** (D100): on the threat model canvas and slide, the white is now an edge round each letter instead of a box. A box could cover the symbol of the unit next door, which made units look missing where they sit close together.
 - **Map tools as an icon bar** (D99): Snap, Measure, Deselect and Delete (and Fit on the threat model canvas) are now icon buttons of one size, joined in a strip under the zoom buttons. Hover over one, or tab to it, and its name appears beside it. The Snap and Measure panels open beside the bar instead of pushing the other tools down.
 - **Labels and their white box can be switched off** (D98): two tick boxes at the bottom of the threat model canvas, *Labels* and *White behind labels*, beside the range choices. *Slide (PNG)* follows them. The choice is kept in this browser.
 - **Threat model labels on white** (D97): on the threat model canvas and its slide, each unit's label now sits on a white box, so it reads over zone lines, range rings and neighbouring units.

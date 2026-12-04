@@ -23,12 +23,16 @@ describe('MilsymbolRenderer specifics', () => {
     it(`recognises ${name}`, () => assert.equal(make().render(sidc, {}).valid, true));
   }
 
-  it('draws a white box behind the label only when asked (labelMask)', () => {
-    const plain = make().render('10061000001211000000', { label: '1/2-21' });
-    const masked = make().render('10061000001211000000', { label: '1/2-21', labelMask: true });
+  it('gives the label a white edge only when asked (labelMask), and draws no box that could cover a neighbour', () => {
+    const plain = make().render('10061000001211000000', { label: '1/2-21', modifiers: { higherFormation: '2-21' } });
+    const masked = make().render('10061000001211000000', { label: '1/2-21', modifiers: { higherFormation: '2-21' }, labelMask: true });
     assert.equal(plain.svg.includes('#ffffff'), false);
-    assert.match(masked.svg, /<path[^>]*fill="#ffffff"[^>]*><\/path><text[^>]*>1\/2-21/, 'the box is drawn just before the text');
-    assert.equal(make().render('10061000001211000000', { labelMask: true }).svg.includes('#ffffff'), false, 'no label, no box');
+    const texts = masked.svg.match(/<text\b[^>]*>/g);
+    assert.equal(texts.length, 2);
+    for (const t of texts) assert.match(t, /fill="black"[^>]* stroke="#ffffff" stroke-width="11" stroke-linejoin="round" paint-order="stroke">$/);
+    assert.equal(/<(path|rect)[^>]*#ffffff/.test(masked.svg), false, 'no white shape');
+    assert.deepEqual([masked.width, masked.height, masked.anchor], [plain.width, plain.height, plain.anchor]);
+    assert.equal(make().render('10061000001211000000', { labelMask: true }).svg.includes('#ffffff'), false, 'no label, nothing white');
   });
 
   it('treats an unknown symbol set as invalid even though milsymbol alone accepts it', () => {
