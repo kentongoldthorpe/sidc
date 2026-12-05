@@ -12,6 +12,39 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
 
 describe('orders of battle', () => {
+  it('copies a unit with the units under it under new names, and refuses a name already there (D101)', async () => {
+    const { client } = createTestApp();
+    const INF = '10061000001211000000';
+    await client.send('orbat.create', { name: '21 BDE', units: [
+      { sidc: INF, label: '2-21 CA BN' }, { sidc: INF, label: '1/2-21', modifiers: { higherFormation: '2-21 CA BN' }, hvt: true },
+      { sidc: INF, label: '1/1/2-21', modifiers: { higherFormation: '1/2-21' } }, { sidc: INF, label: '3-21 CA BN' }] });
+    const selection = createSelection(null);
+    const activeCoa = createActiveCoa({ client, selection });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    await waitFor(() => host.querySelectorAll('[data-orbat-unit]').length === 4);
+    host.querySelector('[data-orbat-unit="2-21 CA BN"] [data-copy-unit]').click();
+    const form = host.querySelector('[data-orbat-copy]');
+    assert.equal(form.querySelector('[name="copy-find"]').value, '2-21');
+    assert.ok(form.querySelector('[name="copy-subordinates"]').checked && form.querySelector('[data-copy-go]').disabled);
+    assert.match(form.textContent, /With the 2 units under it/);
+    type(form.querySelector('[name="copy-replace"]'), '3-21');
+    assert.match(form.querySelector('[data-copy-preview]').textContent, /Already in the order of battle: 3-21 CA BN/);
+    assert.ok(form.querySelector('[data-copy-go]').disabled);
+    type(form.querySelector('[name="copy-replace"]'), '6-21');
+    assert.equal(form.querySelector('[data-copy-preview]').textContent, 'Makes 3 units: 6-21 CA BN, 1/6-21, 1/1/6-21.');
+    form.querySelector('[data-copy-go]').click();
+    await waitFor(() => host.querySelectorAll('[data-orbat-unit]').length === 7);
+    assert.deepEqual([...host.querySelectorAll('[data-orbat-unit]')].map((x) => x.dataset.orbatUnit), ['2-21 CA BN', '1/2-21', '1/1/2-21', '6-21 CA BN', '1/6-21', '1/1/6-21', '3-21 CA BN']);
+    assert.equal(host.querySelector('[data-orbat-status]').textContent, 'Copied 2-21 CA BN: 3 units added.');
+    assert.equal(host.querySelector('[data-orbat-copy]'), null);
+    const saved = (await client.ask('orbat.list')).value[0].units;
+    assert.deepEqual(saved.filter((u) => /6-21/.test(u.label)).map((u) => [u.modifiers.higherFormation ?? '', u.hvt === true]), [['', false], ['6-21 CA BN', true], ['1/6-21', false]]);
+    assert.equal(new Set(saved.map((u) => u.id)).size, 7, 'each copy has its own id');
+  });
+
   it('adds units one after another, places one with a map click, and counts it placed', async () => {
     const { client } = createTestApp();
     const coa = (await client.send('coa.create', { name: 'COA 1' })).value;

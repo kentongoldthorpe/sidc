@@ -2,6 +2,7 @@
 // makes the SIDC), placed on the selected COA by a click on the map, and checked against it: each
 // unit is "placed" when the COA has a unit of that name. In the workbook each ORBAT is a sheet
 // (ORBAT_<name>) whose columns are the first columns of a COA's units sheet, to copy rows across.
+import { copyOrbatUnits, unitWithSubordinates, copyFindGuess } from '../../../domain/orbat-copy.js';
 import { CHART_LEVELS, chartRoots } from '../../export/orbat-chart.js';
 import { exportOrbatChart } from './orbat-chart-export.js';
 import { downloadBlob } from '../../export/paint-slide.js';
@@ -141,6 +142,7 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
         el('span', { class: 'actions' },
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Place ${u.label} on the map` }, dataset: { placeUnit: '' }, text: 'Place', on: { click: () => place(u) } }),
           el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Edit ${u.label}` }, text: 'Edit', on: { click: () => openEditor(i) } }),
+          el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Copy ${u.label}` }, dataset: { copyUnit: '' }, text: 'Copy', on: { click: () => openCopy(u.id) } }),
           el('button', { class: 'link danger', attrs: { type: 'button', 'aria-label': `Remove ${u.label}` }, text: 'Remove', on: { click: () => saveUnits((list) => list.filter((x) => x.id !== u.id), `Removed ${u.label}.`) } }))),
       equipmentLine(u) ? el('p', { class: 'hint orbat-equipment', dataset: { orbatEquipment: '' }, text: equipmentLine(u) }) : null)));
   }
@@ -292,6 +294,54 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
         el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Save', on: { click: onSave } }),
         el('button', { attrs: { type: 'button' }, text: 'Close', on: { click: () => { editing = null; editor.replaceChildren(); } } }))));
     label.focus();
+  }
+
+  /** Copy a unit, with what is under it, under new names (D101): text in the names is replaced. */
+  function openCopy(unitId) {
+    const o = current();
+    const u = o?.units.find((x) => x.id === unitId);
+    if (!u) return;
+    const under = unitWithSubordinates(o.units, unitId).length - 1;
+    const field = (text, control) => el('label', { class: 'field' }, el('span', { text }), control);
+    const find = el('input', { attrs: { name: 'copy-find', autocomplete: 'off', spellcheck: 'false' } });
+    const replace = el('input', { attrs: { name: 'copy-replace', autocomplete: 'off', spellcheck: 'false', placeholder: 'e.g. 6-21' } });
+    const withSubs = el('input', { attrs: { type: 'checkbox', name: 'copy-subordinates' } });
+    withSubs.checked = under > 0;
+    find.value = copyFindGuess(u.label);
+    const preview = el('p', { class: 'hint', attrs: { role: 'status' }, dataset: { copyPreview: '' } });
+    const go = el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { copyGo: '' }, text: 'Copy' });
+    const how = () => ({ find: find.value, replace: replace.value, withSubordinates: withSubs.checked });
+    const show = () => {
+      const r = copyOrbatUnits(current()?.units ?? [], unitId, how());
+      go.disabled = !r.ok;
+      preview.textContent = r.ok
+        ? `Makes ${r.copies.length} unit${r.copies.length === 1 ? '' : 's'}: ${r.copies.slice(0, 5).map((c) => c.label).join(', ')}${r.copies.length > 5 ? ` and ${r.copies.length - 5} more` : ''}.`
+        : (replace.value.trim() ? r.problems.join(' ') : 'Type what the copy is called in place of that text.');
+    };
+    for (const input of [find, replace]) input.addEventListener('input', show);
+    withSubs.addEventListener('change', show);
+    go.addEventListener('click', async () => {
+      let made = 0;
+      const ok = await saveUnits((list) => {
+        const r = copyOrbatUnits(list, unitId, how());
+        if (!r.ok) return list;
+        made = r.copies.length;
+        return r.units;
+      }, null);
+      if (!ok) return;
+      if (!made) { show(); return; }
+      status.textContent = `Copied ${u.label}: ${made} unit${made === 1 ? '' : 's'} added.`;
+      editing = null; editor.replaceChildren();
+    });
+    editing = null;
+    editor.replaceChildren(el('fieldset', { class: 'group', dataset: { orbatCopy: '' } }, el('legend', { text: `Copy ${u.label || 'unit'}` }),
+      el('p', { class: 'hint', text: 'The copy needs its own name: units are matched by name. Say which text in the name changes; the same change is made in the names of the units under it.' }),
+      el('div', { class: 'position' }, field('In the names, replace', find), field('with', replace)),
+      under > 0 ? el('label', { class: 'check' }, withSubs, el('span', { text: `With the ${under} unit${under === 1 ? '' : 's'} under it` })) : null,
+      preview,
+      el('div', { class: 'actions' }, go, el('button', { attrs: { type: 'button' }, text: 'Close', on: { click: () => editor.replaceChildren() } }))));
+    show();
+    replace.focus();
   }
 
   /** Place a unit on the selected COA at the next map click (a copy, matched by its name). */
