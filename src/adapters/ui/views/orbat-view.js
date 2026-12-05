@@ -27,6 +27,8 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
   let templates = [];
   let currentId = prefs?.get('orbat', null) ?? null;
   let editing = null; // { index | null }
+  // D102: what the last unit saved here had, offered when the next one is added (not its name, comments or HVT mark).
+  let lastUsed = null;
   const thumbs = new Map();
 
   const alert = el('p', { class: 'alert', attrs: { role: 'alert' } });
@@ -245,8 +247,9 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       preview.replaceChildren(thumb(value));
     };
     sidc.addEventListener('input', () => preview.replaceChildren(thumb(sidc.value.trim())));
+    const from = u ?? (lastUsed ? { sidc: lastUsed.sidc, modifiers: { higherFormation: lastUsed.higherFormation, quantity: lastUsed.quantity }, template: lastUsed.template, details: lastUsed.equipment.length ? { equipment: lastUsed.equipment } : {} } : null);
     let weapons = u?.weapons ?? [];
-    let details = u?.details ?? {};
+    let details = from?.details ?? {};
     fromTemplate.addEventListener('change', () => {
       const t = templates.find((x) => x.name === fromTemplate.value);
       if (!t) return;
@@ -260,13 +263,13 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       const text = equipmentText(t?.details?.equipment);
       equipment.placeholder = text ? `from its type: ${text}` : 'e.g. ZBL-08 IFV x14 (its own, not its sub-units\u2019)';
     };
-    showSidc(u?.sidc ?? DEFAULT_SIDC);
+    showSidc(from?.sidc ?? DEFAULT_SIDC);
     label.value = u?.label ?? '';
-    higher.value = u?.modifiers.higherFormation ?? (o.units[0]?.modifiers.higherFormation ?? '');
-    quantity.value = u?.modifiers.quantity ?? '';
+    higher.value = from?.modifiers.higherFormation ?? (o.units[0]?.modifiers.higherFormation ?? '');
+    quantity.value = from?.modifiers.quantity ?? '';
     comments.value = u?.modifiers.staffComments ?? '';
     hvt.checked = u?.hvt === true;
-    fromTemplate.value = u?.template ?? '';
+    fromTemplate.value = from?.template ?? '';
     equipment.value = equipmentText(details.equipment);
     showTypeEquipment();
 
@@ -279,7 +282,10 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       const next = { ...(u?.id ? { id: u.id } : {}), sidc: sidc.value.trim(), label: label.value.trim(), modifiers, ...(hvt.checked ? { hvt: true } : {}),
         ...(weapons.length ? { weapons } : {}), ...(Object.keys(details).length ? { details } : {}), ...(fromTemplate.value ? { template: fromTemplate.value } : {}) };
       const change = (list) => (u ? list.map((x) => (x.id === u.id ? next : x)) : [...list, next]);
-      if (await saveUnits(change, `${u ? 'Saved' : 'Added'} ${next.label || 'the unit'}.`)) { editing = null; editor.replaceChildren(); if (!u) openEditor(null); }
+      if (await saveUnits(change, `${u ? 'Saved' : 'Added'} ${next.label || 'the unit'}.`)) {
+        lastUsed = { sidc: next.sidc, higherFormation: modifiers.higherFormation ?? '', quantity: modifiers.quantity ?? '', template: next.template ?? '', equipment: own };
+        editing = null; editor.replaceChildren(); if (!u) openEditor(null);
+      }
     }
     editing = { index };
     editor.replaceChildren(el('fieldset', { class: 'group', dataset: { orbatEditor: '' } }, el('legend', { text: u ? `Edit ${u.label || 'unit'}` : `Add a unit to ${o.name}` }),

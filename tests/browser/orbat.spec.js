@@ -12,6 +12,34 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) => b.textContent.trim() === label);
 
 describe('orders of battle', () => {
+  it('offers the last unit\u2019s symbol, higher formation, quantity and equipment when the next is added (D102)', async () => {
+    const { client } = createTestApp();
+    await client.send('orbat.create', { name: '21 BDE' });
+    const selection = createSelection(null);
+    const activeCoa = createActiveCoa({ client, selection });
+    const host = sandbox();
+    const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker() });
+    cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
+    await activeCoa.ready; await view.ready;
+    await waitFor(() => button(host, 'Add unit'));
+    button(host, 'Add unit').click();
+    await waitFor(() => host.querySelector('[data-orbat-editor]'));
+    const f = (name) => host.querySelector(`[data-orbat-editor] [name="${name}"]`);
+    const TANK = '10061000141205000000';
+    type(f('orbat-sidc'), TANK); type(f('orbat-label'), '1/1/4-21'); type(f('orbat-higher'), '1/4-21');
+    type(f('orbat-quantity'), '4'); type(f('orbat-comments'), 'lead platoon'); type(f('orbat-equipment'), 'MBT, Type-96B x4');
+    host.querySelector('[data-orbat-editor] [type="checkbox"]').checked = true;
+    button(host.querySelector('[data-orbat-editor]'), 'Save').click();
+    await waitFor(() => host.querySelector('[data-orbat-unit="1/1/4-21"]') && f('orbat-label')?.value === '');
+    assert.deepEqual(['orbat-sidc', 'orbat-higher', 'orbat-quantity', 'orbat-equipment', 'orbat-comments'].map((n) => f(n).value), [TANK, '1/4-21', '4', 'MBT, Type-96B x4', '']);
+    assert.equal(host.querySelector('[data-orbat-editor] [type="checkbox"]').checked, false, 'the HVT mark is not carried');
+    type(f('orbat-label'), '2/1/4-21');
+    button(host.querySelector('[data-orbat-editor]'), 'Save').click();
+    await waitFor(() => host.querySelector('[data-orbat-unit="2/1/4-21"]'));
+    const saved = (await client.ask('orbat.list')).value[0].units[1];
+    assert.deepEqual([saved.sidc, saved.modifiers.higherFormation, saved.modifiers.quantity, saved.details.equipment, saved.hvt === true], [TANK, '1/4-21', '4', [{ name: 'MBT, Type-96B', count: 4 }], false]);
+  });
+
   it('copies a unit with the units under it under new names, and refuses a name already there (D101)', async () => {
     const { client } = createTestApp();
     const INF = '10061000001211000000';
