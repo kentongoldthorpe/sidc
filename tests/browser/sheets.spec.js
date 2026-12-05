@@ -139,6 +139,22 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.equal(t.cell(1, 0).textContent, 'No boundaries');
   });
 
+  it('Move down and Move up change the order of rows, and the order is applied', async () => {
+    const t = await start();
+    t.pick('ORBAT_21_BDE');
+    const label = t.column('label');
+    t.click(1, label);
+    assert.equal(t.host.querySelector('[data-sheet-move-up]').disabled, true);
+    t.host.querySelector('[data-sheet-move-down]').click();
+    assert.deepEqual([t.cell(1, label).textContent, t.cell(2, label).textContent], ['2 BN', '1 BN']);
+    assert.ok(t.cell(2, label).classList.contains('is-selected'), 'the selection follows the row');
+    assert.equal(t.host.querySelector('[data-sheet-move-down]').disabled, true);
+    t.host.querySelector('[data-sheet-apply]').click();
+    await waitFor(() => dialog());
+    dialog().querySelector('[data-sheet-apply-go]').click();
+    await waitFor(async () => (await t.orbat()).units[0].label === '2 BN');
+  });
+
   it('keys: arrows move, typing starts an edit, Escape gives it up, Delete empties; the app\'s own keys are not reached', async () => {
     const t = await start();
     t.pick('Gaps');

@@ -260,7 +260,7 @@ battle. **Place** puts an ORBAT unit on the selected COA with one click on the m
 Without Excel, use the **Sheets** workspace (beside Map, Threat models and Weather):
 
 - Pick a sheet. Click a cell and type; **Enter** goes down, **Tab** right, **Escape** gives up the edit, **Delete** empties the cell, **Ctrl+Z** (or *Undo*) takes back the last edit.
-- Type in the last row (marked **+**) or use *Add row* for a new row; leave its `id` empty. *Delete row* removes the selected row.
+- Type in the last row (marked **+**) or use *Add row* for a new row; leave its `id` empty. *Delete row* removes the selected row. *Move up* and *Move down* (**Alt+Up**, **Alt+Down**) change its place.
 - Rows copied from a spreadsheet (or tab-separated text) paste at the selected cell; rows are added as needed.
 - Changed cells are yellow, and an edited sheet has ● before its name. *Discard edits* puts the shown sheet back.
 - Nothing changes until **Check and apply…**. Mistakes are listed by sheet, row and column (click one to go to the cell, marked red) and nothing is applied. Otherwise the changes are listed, as when an edited workbook is opened; *Apply* makes them. Then save the workbook (Ctrl+S).

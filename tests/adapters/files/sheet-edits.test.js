@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { workbookSheets, planWorkbook } from '../../../src/adapters/files/workbook.js';
 import { applyPlan, previewPlan } from '../../../src/adapters/files/workbook-apply.js';
-import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, pasteCells, clipboardCells, cellsChanged } from '../../../src/adapters/files/sheet-edits.js';
+import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, clipboardCells, cellsChanged } from '../../../src/adapters/files/sheet-edits.js';
 
 const ROWS = [['label', 'sidc', 'quantity', 'id'], ['1 BN', '10061000161211000000', 3, 'u-1'], ['2 BN', '10061000161211000000', '', 'u-2']];
 const clientOf = (h) => ({ send: async (t, p) => (await h.dispatch(t, p)).payload, ask: async (t, p = {}) => (await h.query(t, p)).payload });
@@ -35,6 +35,12 @@ describe('sheet edits', () => {
     assert.equal(insertRow(ROWS, 99).length, 4);
     assert.deepEqual(deleteRow(ROWS, 1).map((r) => r[0]), ['label', '2 BN']);
     assert.equal(deleteRow(ROWS, 0), ROWS);
+  });
+  it('moves a row up or down, never past the header or the end', () => {
+    assert.deepEqual(moveRow(ROWS, 1, 1).map((r) => r[0]), ['label', '2 BN', '1 BN']);
+    assert.deepEqual(moveRow(ROWS, 2, -1).map((r) => r[0]), ['label', '2 BN', '1 BN']);
+    assert.equal(moveRow(ROWS, 1, -1), ROWS);
+    assert.equal(moveRow(ROWS, 2, 1), ROWS);
   });
   it('reads a copied block: tabs and lines, quoted cells whole', () => {
     assert.deepEqual(clipboardCells('a\tb\r\nc\td\r\n'), [['a', 'b'], ['c', 'd']]);

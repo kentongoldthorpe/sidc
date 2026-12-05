@@ -4,11 +4,11 @@
 // mistake named by sheet, row and column, every change listed before anything is applied.
 //
 // Keys: arrows move; Enter or F2 (or typing) edits; Enter then goes down, Tab right; Escape gives up the
-// edit; Delete empties the cell; Ctrl+Z takes back the last edit; copy and paste work with a spreadsheet's
+// edit; Delete empties the cell; Alt+Up and Alt+Down move the row; Ctrl+Z takes back the last edit; copy and paste work with a spreadsheet's
 // blocks (tabs between cells, lines between rows).
 import { el } from './dom.js';
 import { cellText } from '../../files/workbook.js';
-import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
+import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
 import { editCount, changeRows } from './plan-preview.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
@@ -36,6 +36,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const button = (text, on, extra = {}) => el('button', { attrs: { type: 'button' }, text, on: { click: on }, ...extra });
   const addButton = button('Add row', () => edit((rows) => insertRow(rows, sel.r + 1), { r: Math.min(sel.r + 1, rowsNow().length), c: sel.c }), { dataset: { sheetAddRow: '' } });
   const deleteButton = button('Delete row', () => edit((rows) => deleteRow(rows, sel.r)), { dataset: { sheetDeleteRow: '' } });
+  const move = (by) => edit((rows) => moveRow(rows, sel.r, by), { r: sel.r + by, c: sel.c });
+  const upButton = button('Move up', () => move(-1), { dataset: { sheetMoveUp: '' }, attrs: { type: 'button', title: 'Alt+Up' } });
+  const downButton = button('Move down', () => move(1), { dataset: { sheetMoveDown: '' }, attrs: { type: 'button', title: 'Alt+Down' } });
   const undoButton = button('Undo', () => undoLast(), { dataset: { sheetUndo: '' } });
   const discardButton = button('Discard edits', () => discard(), { dataset: { sheetDiscard: '' } });
   const applyButton = button('Check and apply…', () => check(), { class: 'primary', dataset: { sheetApply: '' } });
@@ -46,7 +49,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const table = el('table', { class: 'sheet-grid' });
   const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
   root.replaceChildren(el('div', { class: 'sheet-board-inner' },
-    el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, undoButton, discardButton, applyButton),
+    el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton),
     el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Leave id empty on a new row. Nothing changes until Check and apply, which lists every change first.' }),
     alert, problemList, status, note, scroll));
 
@@ -89,6 +92,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     undoButton.disabled = !undo.length;
     addButton.disabled = !writable();
     deleteButton.disabled = !writable() || sel.r < 1 || sel.r >= rowsNow().length;
+    moveButtons();
     note.textContent = sheet()?.readOnly ? `${current} is to read: its rows are edited in the app.` : '';
     problemList.replaceChildren(...problems.slice(0, 30).map((p) => el('li', {}, el('button', { class: 'link', attrs: { type: 'button' }, text: problemText(p), on: { click: () => goTo(p) } }))),
       ...(problems.length > 30 ? [el('li', { text: `… and ${problems.length - 30} more` })] : []));
@@ -106,6 +110,11 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     td.className = [lockedColumn(rows[0][c]) || !writable() ? 'is-locked' : '', changed ? 'is-changed' : '', p ? 'is-problem' : '', sel.r === r && sel.c === c ? 'is-selected' : ''].filter(Boolean).join(' ');
     if (p) td.title = p.reason; else td.removeAttribute('title');
     td.setAttribute('aria-selected', String(sel.r === r && sel.c === c));
+  }
+  function moveButtons() {
+    const n = rowsNow().length;
+    upButton.disabled = !writable() || sel.r <= 1 || sel.r >= n;
+    downButton.disabled = !writable() || sel.r >= n - 1;
   }
   const cellAt = (r, c) => table.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
 
@@ -148,6 +157,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (td) { paintCell(td, rows, written, sel.r, sel.c); if (reveal) td.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
     scroll.setAttribute('aria-activedescendant', `sheet-cell-${sel.r}-${sel.c}`);
     deleteButton.disabled = !writable() || sel.r >= rows.length;
+    moveButtons();
   }
 
   // ---- editing ----
@@ -223,6 +233,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key] ?? (e.key === 'Tab' ? [0, e.shiftKey ? -1 : 1] : null);
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); undoLast(); return; }
+    if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move(e.key === 'ArrowUp' ? -1 : 1); return; }
     if (mod || e.altKey) return; // copy, paste, save: theirs
     if (step) {
       const rows = rowsNow();

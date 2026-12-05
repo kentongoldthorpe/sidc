@@ -5,7 +5,7 @@
 //   editableSheets(sheets)             → the sheets a person edits (not README, not _data), with readOnly
 //   lockedColumn(name)                 → true for the columns the app owns (id, unit_id)
 //   setCell(rows, r, c, text)          → rows with that cell typed
-//   insertRow(rows, at) / deleteRow(rows, r)
+//   insertRow(rows, at) / deleteRow(rows, r) / moveRow(rows, r, by)
 //   pasteCells(rows, r, c, text)       → rows with a block (tabs between cells, lines between rows) put there
 //   cellsChanged(before, after)        → how many cells differ, as a workbook compares them
 import { TABS, cellText } from './workbook.js';
@@ -46,6 +46,15 @@ export function insertRow(rows, at) {
 }
 
 export const deleteRow = (rows, r) => (r >= 1 && r < rows.length ? rows.filter((_, i) => i !== r) : rows);
+
+/** Row r one place up (by -1) or down (by 1): the two rows change places. Never the header. */
+export function moveRow(rows, r, by) {
+  const to = r + by;
+  if (r < 1 || to < 1 || r >= rows.length || to >= rows.length || to === r) return rows;
+  const next = [...rows];
+  [next[r], next[to]] = [next[to], next[r]];
+  return next;
+}
 
 /** Clipboard text as cells: lines are rows, tabs are cells; a quoted cell (as Excel copies one with a line break) is read whole. */
 export function clipboardCells(text) {
