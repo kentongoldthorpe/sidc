@@ -15,7 +15,7 @@ import { planWorkbook, TABS } from './workbook.js';
 
 const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 // A number as a sheet would hold it (so a long decimal compares as it was written); a long run of digits (a symbol code) stays text.
-const asWritten = (v) => (typeof v === 'string' && NUMERIC.test(v) && String(Number(v)) === v && !/^-?\d{16,}$/.test(v) ? Number(v) : v);
+export const asWritten = (v) => (typeof v === 'string' && NUMERIC.test(v) && String(Number(v)) === v && !/^-?\d{16,}$/.test(v) ? Number(v) : v);
 const key = (name) => name.trim().toLowerCase();
 const baseName = (name) => name.replace(/^.*[\\/]/, '');
 

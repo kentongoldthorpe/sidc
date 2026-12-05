@@ -4,7 +4,7 @@
 // memory, from main.js): opening another one restarts the app with it.
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../files/workbook-apply.js';
 import { readSheetFiles, folderFiles, folderZip } from '../files/sheet-folder.js';
-import { workbookSheets } from '../files/workbook.js';
+import { workbookSheets, planWorkbook } from '../files/workbook.js';
 
 export const BLANK_PROJECT = Object.freeze({ format: 'coa-builder/project', version: 1, name: 'Untitled workbook', coas: [] });
 const RECOVERY_DELAY_MS = 600;
@@ -121,6 +121,24 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
       set({ fileName: r.how === 'written' ? `${r.folder} (folder)` : state.fileName, handle: null, dirty: false, savedAt, resumed: false, lastSave: { name: r.fileName, how: r.how, files: r.count } });
       await keepRecovery();
       return { ok: true, ...r, asFolder: true };
+    },
+    /**
+     * The open workbook's sheets, as Save would write them now (the Sheets workspace edits these, D103).
+     * @returns {Promise<{ ok: true, sheets: object[] } | { ok: false, reason: string }>}
+     */
+    async sheets() {
+      if (!engine) return { ok: false, reason: 'nothing is open' };
+      const project = await engine.client.ask('project.export');
+      return project.ok ? { ok: true, sheets: workbookSheets(project.value, { savedAt: state.savedAt ?? now() }) } : { ok: false, reason: project.error.message };
+    },
+    /** Read sheets edited in the app, as a workbook's are read: { plan, preview } or { problems }. */
+    planSheets(sheets) {
+      const plan = planWorkbook(sheets, { newId, fileName: state.fileName ?? 'Sheets' });
+      return plan.problems.length ? { problems: plan.problems } : { plan, preview: previewPlan(plan) };
+    },
+    /** Apply such a plan to the open workbook (no restart: the project it was read from is the one open). */
+    applySheets(plan) {
+      return applyPlan(engine.client, plan, { fileName: 'Sheets (edited in the app)' });
     },
     /** The open project as a project file (JSON). */
     exportProject: () => engine.client.ask('project.export'),

@@ -387,8 +387,10 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 /* Workspaces: Map | Threat models */
 .app:not([data-workspace="threat"]) [data-workspace="threat"],
 .app:not([data-workspace="weather"]) [data-workspace="weather"],
+.app:not([data-workspace="sheets"]) [data-workspace="sheets"],
 .app[data-workspace="threat"] [data-workspace="map"],
-.app[data-workspace="weather"] [data-workspace="map"] { display: none !important; }
+.app[data-workspace="weather"] [data-workspace="map"],
+.app[data-workspace="sheets"] [data-workspace="map"] { display: none !important; }
 .workspace-switch { flex: none; }
 .workspace-switch label { flex: none; }
 .workspace-switch span { padding: 3px var(--space-3); overflow: visible; text-overflow: clip; }
@@ -669,3 +671,27 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .tool-button:hover .tool-name, .tool-button:focus-visible .tool-name { visibility: visible; }
 .tool-button[aria-expanded="true"] .tool-name, .measure-toggle[aria-pressed="true"] .tool-name { visibility: hidden; }
 .tool-control .snap-panel { position: absolute; left: calc(100% + 6px); top: -2px; width: 240px; border: 2px solid rgb(0 0 0 / 0.2); border-radius: 4px; background: var(--color-surface); background-clip: padding-box; }
+
+/* Sheets workspace (D103): the workbook's tables as a grid to edit */
+.sheet-board { background: var(--color-surface); overflow: hidden; }
+.sheet-board-inner { height: 100%; box-sizing: border-box; padding: var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; }
+.sheet-board-inner > * { margin: 0; flex: none; }
+.sheet-board-inner > :empty { display: none; }
+.sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sheet-pick { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
+.sheet-pick select { min-width: 220px; }
+.sheet-board .import-problems { max-height: 9em; overflow: auto; }
+.sheet-board-inner > .sheet-scroll { flex: 1 1 auto; min-height: 120px; overflow: auto; border: 1px solid var(--color-border); }
+.sheet-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.sheet-grid { border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; }
+.sheet-grid th, .sheet-grid td { border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); padding: 2px 6px; height: 24px; box-sizing: border-box; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.sheet-grid thead th { position: sticky; top: 0; z-index: 2; background: var(--color-bg); font-weight: 600; }
+.sheet-grid .sheet-row-number { position: sticky; left: 0; z-index: 1; min-width: 36px; text-align: right; background: var(--color-bg); color: var(--color-text-muted); font-weight: 400; }
+.sheet-grid thead .sheet-row-number { z-index: 3; }
+.sheet-grid td { min-width: 64px; cursor: cell; background: var(--color-surface); }
+.sheet-grid td.is-locked { color: var(--color-text-muted); background: var(--color-bg); }
+.sheet-grid td.is-changed { background: #fff4ce; color: #1f1f1f; }
+.sheet-grid td.is-problem { background: #fde7e9; color: #1f1f1f; box-shadow: inset 0 0 0 1px var(--color-danger, #b3261e); }
+.sheet-grid td.is-selected { box-shadow: inset 0 0 0 2px var(--color-accent); }
+.sheet-grid td:has(.sheet-editor) { padding: 0; overflow: visible; }
+.sheet-editor { width: 100%; min-width: 160px; height: 23px; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; padding: 2px 6px; font: inherit; }

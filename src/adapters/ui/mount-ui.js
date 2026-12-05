@@ -33,6 +33,7 @@ import { createTemperatureUnit } from './temperature-unit.js';
 import { mountTerrainView } from './views/terrain-view.js';
 import { mountPlacementPreview } from './views/placement-preview.js';
 import { mountWorkbookView } from './views/workbook-view.js';
+import { mountSheetsView } from './views/sheets-view.js';
 import { mountThreatCoasView } from './views/threat-coas-view.js';
 import { VERSION, BUILD } from '../../shared/version.js';
 import { downloadBlob } from '../export/paint-slide.js';
@@ -151,6 +152,10 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const workbookView = session
     ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
+  // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
+  const sheetsView = session
+    ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs })
+    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
@@ -199,6 +204,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const undoControls = mountUndoControls({ root: root.querySelector('[data-region="history"]'), history });
   const views = [
     workbookView,
+    sheetsView,
     coaList,
     mountCoaVersionView({ client, root: root.querySelector('[data-region="coa-version"]'), activeCoa, aoStore }), // E6-3
     mountCoaSyncView({ client, root: root.querySelector('[data-region="coa-sync"]'), activeCoa, saveFile }), // Epic 7
@@ -270,7 +276,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     if (name !== 'map') { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
     if (name !== 'threat') { canvas.picker.cancel(); canvas.drawer.cancel(); }
     resizer?.restore();
-    if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize();
+    if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
   // Go to a section (the Process list, D75): its workspace, opened, scrolled to, its heading focused.
@@ -290,7 +296,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     onResize: () => { win.cancelAnimationFrame(resizeFrame); resizeFrame = win.requestAnimationFrame(() => { map.invalidateSize(); canvas.map.invalidateSize(); }); },
   });
   cleanups.push(() => resizer.destroy());
-  setWorkspace(['threat', 'weather'].includes(uiPrefs.get('workspace', 'map')) ? uiPrefs.get('workspace', 'map') : 'map');
+  setWorkspace(['threat', 'weather', ...(session ? ['sheets'] : [])].includes(uiPrefs.get('workspace', 'map')) ? uiPrefs.get('workspace', 'map') : 'map');
 
   return {
     map,

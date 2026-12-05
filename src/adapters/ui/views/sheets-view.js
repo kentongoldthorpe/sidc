@@ -1,0 +1,333 @@
+// The Sheets workspace (D103): the open workbook's sheets as a grid to edit in the app, for where there
+// is no spreadsheet program. The grid holds the rows a saved workbook would hold; edits are kept here
+// until "Check and apply", which reads them exactly as an edited workbook is read (planWorkbook): every
+// mistake named by sheet, row and column, every change listed before anything is applied.
+//
+// Keys: arrows move; Enter or F2 (or typing) edits; Enter then goes down, Tab right; Escape gives up the
+// edit; Delete empties the cell; Ctrl+Z takes back the last edit; copy and paste work with a spreadsheet's
+// blocks (tabs between cells, lines between rows).
+import { el } from './dom.js';
+import { cellText } from '../../files/workbook.js';
+import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
+import { editCount, changeRows } from './plan-preview.js';
+
+const same = (a, b) => cellsChanged(a, b) === 0;
+const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}${p.column ? `, column ${p.column}` : ''}: ` : ''}${p.reason}`;
+
+/**
+ * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
+ * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
+ */
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView }) {
+  let destroyed = false;
+  let all = []; // every sheet as written now (README and _data too: the plan reads them)
+  let list = []; // the ones to edit
+  const drafts = new Map(); // sheet name → { base: rows when the edit began, rows }
+  const undo = []; // { name, rows: the draft before (null: there was none), base }
+  let current = prefs?.get('sheet', null) ?? null;
+  let sel = { r: 1, c: 0 };
+  let editor = null;
+  let problems = [];
+  let pendingPlan = null;
+  let reloadTimer = 0;
+  const doc = root.ownerDocument;
+
+  const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { commit(); current = select.value; prefs?.set('sheet', current); sel = { r: 1, c: 0 }; render(); } } });
+  const button = (text, on, extra = {}) => el('button', { attrs: { type: 'button' }, text, on: { click: on }, ...extra });
+  const addButton = button('Add row', () => edit((rows) => insertRow(rows, sel.r + 1), { r: Math.min(sel.r + 1, rowsNow().length), c: sel.c }), { dataset: { sheetAddRow: '' } });
+  const deleteButton = button('Delete row', () => edit((rows) => deleteRow(rows, sel.r)), { dataset: { sheetDeleteRow: '' } });
+  const undoButton = button('Undo', () => undoLast(), { dataset: { sheetUndo: '' } });
+  const discardButton = button('Discard edits', () => discard(), { dataset: { sheetDiscard: '' } });
+  const applyButton = button('Check and apply…', () => check(), { class: 'primary', dataset: { sheetApply: '' } });
+  const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { sheetStatus: '' } });
+  const alert = el('div', { class: 'alert', attrs: { role: 'alert' }, dataset: { sheetAlert: '' } });
+  const problemList = el('ul', { class: 'import-problems', dataset: { sheetProblems: '' } });
+  const note = el('p', { class: 'hint', dataset: { sheetNote: '' } });
+  const table = el('table', { class: 'sheet-grid' });
+  const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
+  root.replaceChildren(el('div', { class: 'sheet-board-inner' },
+    el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, undoButton, discardButton, applyButton),
+    el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Leave id empty on a new row. Nothing changes until Check and apply, which lists every change first.' }),
+    alert, problemList, status, note, scroll));
+
+  // ---- the dialog: what the edits change ----
+  const dialogNote = el('p', { class: 'hint', dataset: { sheetDialogNote: '' } });
+  const dialogTable = el('table', { class: 'change-table', dataset: { sheetChanges: '' } });
+  const dialog = el('dialog', { class: 'update-dialog', attrs: { 'aria-label': 'Apply sheet edits' } },
+    el('div', { class: 'stack' }, el('h3', { class: 'subheading', text: 'Apply these edits' }), dialogNote, dialogTable,
+      el('div', { class: 'actions' },
+        button('Apply', () => apply(), { class: 'primary', dataset: { sheetApplyGo: '' } }),
+        button('Cancel', () => { pendingPlan = null; dialog.close(); }))));
+  doc.body.append(dialog);
+
+  const sheetNamed = (name) => list.find((s) => s.name === name) ?? null;
+  const sheet = () => sheetNamed(current);
+  const rowsNow = () => drafts.get(current)?.rows ?? sheet()?.rows ?? [];
+  const writable = () => Boolean(sheet()) && !sheet().readOnly;
+  const pendingCount = () => [...drafts.entries()].reduce((n, [name, d]) => n + cellsChanged(sheetNamed(name)?.rows ?? d.base, d.rows), 0);
+
+  /** The written row a shown row came from: by its id where the sheet has one (rows move when one is added), else by place. */
+  function writtenRows() {
+    const written = sheet()?.rows ?? [];
+    const idAt = (written[0] ?? []).findIndex((h) => cellText(h).toLowerCase() === 'id');
+    if (idAt < 0) return (r) => written[r] ?? [];
+    const byId = new Map(written.slice(1).filter((row) => cellText(row[idAt])).map((row) => [cellText(row[idAt]), row]));
+    return (r, row) => byId.get(cellText(row?.[idAt])) ?? [];
+  }
+
+  // ---- drawing ----
+  function renderBar() {
+    const edited = (name) => drafts.has(name) && !same(sheetNamed(name)?.rows ?? [], drafts.get(name).rows);
+    select.replaceChildren(...list.map((s) => el('option', { attrs: { value: s.name }, text: `${edited(s.name) ? '● ' : ''}${s.name}` })));
+    if (current) select.value = current;
+    const n = pendingCount();
+    const sheets = list.filter((s) => edited(s.name)).length;
+    status.textContent = n ? `${n} cell${n === 1 ? '' : 's'} changed in ${sheets} sheet${sheets === 1 ? '' : 's'}: not applied yet.` : status.dataset.done ?? '';
+    if (n) delete status.dataset.done;
+    applyButton.disabled = !n;
+    discardButton.disabled = !drafts.has(current);
+    undoButton.disabled = !undo.length;
+    addButton.disabled = !writable();
+    deleteButton.disabled = !writable() || sel.r < 1 || sel.r >= rowsNow().length;
+    note.textContent = sheet()?.readOnly ? `${current} is to read: its rows are edited in the app.` : '';
+    problemList.replaceChildren(...problems.slice(0, 30).map((p) => el('li', {}, el('button', { class: 'link', attrs: { type: 'button' }, text: problemText(p), on: { click: () => goTo(p) } }))),
+      ...(problems.length > 30 ? [el('li', { text: `… and ${problems.length - 30} more` })] : []));
+  }
+
+  function cellState(rows, written, r, c) {
+    const head = cellText(rows[0][c]);
+    const p = problems.find((x) => x.tab?.toLowerCase() === current?.toLowerCase() && x.row === r + 1 && (!x.column || x.column.toLowerCase() === head.toLowerCase()));
+    const changed = r < rows.length && cellText(rows[r][c]) !== cellText(written(r, rows[r])[c]);
+    return { p, changed };
+  }
+  function paintCell(td, rows, written, r, c) {
+    const { p, changed } = cellState(rows, written, r, c);
+    td.textContent = r < rows.length ? cellText(rows[r][c]) : '';
+    td.className = [lockedColumn(rows[0][c]) || !writable() ? 'is-locked' : '', changed ? 'is-changed' : '', p ? 'is-problem' : '', sel.r === r && sel.c === c ? 'is-selected' : ''].filter(Boolean).join(' ');
+    if (p) td.title = p.reason; else td.removeAttribute('title');
+    td.setAttribute('aria-selected', String(sel.r === r && sel.c === c));
+  }
+  const cellAt = (r, c) => table.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
+
+  function render() {
+    editor = null;
+    if (!sheetNamed(current)) current = list[0]?.name ?? null;
+    renderBar();
+    const rows = rowsNow();
+    if (!rows.length) { table.replaceChildren(); return; }
+    const written = writtenRows();
+    const width = rows[0].length;
+    sel = { r: Math.max(1, Math.min(sel.r, rows.length)), c: Math.max(0, Math.min(sel.c, width - 1)) };
+    const body = [];
+    for (let r = 1; r <= rows.length; r += 1) { // one row past the last: type there to add a row
+      if (r === rows.length && !writable()) break;
+      const tr = el('tr', { attrs: { role: 'row' } }, el('th', { attrs: { scope: 'row' }, class: 'sheet-row-number', text: r < rows.length ? String(r + 1) : '+' }));
+      for (let c = 0; c < width; c += 1) {
+        const td = el('td', { attrs: { role: 'gridcell', id: `sheet-cell-${r}-${c}` }, dataset: { r: String(r), c: String(c) } });
+        paintCell(td, rows, written, r, c);
+        tr.append(td);
+      }
+      body.push(tr);
+    }
+    table.replaceChildren(
+      el('thead', {}, el('tr', { attrs: { role: 'row' } }, el('th', { class: 'sheet-row-number', text: '1' }), ...rows[0].map((h) => el('th', { attrs: { scope: 'col', role: 'columnheader' }, class: lockedColumn(h) ? 'is-locked' : '', text: cellText(h) })))),
+      el('tbody', {}, ...body));
+    scroll.setAttribute('aria-activedescendant', `sheet-cell-${sel.r}-${sel.c}`);
+  }
+
+  function moveTo(r, c, { reveal = true } = {}) {
+    const rows = rowsNow();
+    if (!rows.length) return;
+    const last = writable() ? rows.length : rows.length - 1;
+    const next = { r: Math.max(1, Math.min(r, last)), c: Math.max(0, Math.min(c, rows[0].length - 1)) };
+    const written = writtenRows();
+    const was = cellAt(sel.r, sel.c);
+    sel = next;
+    if (was) paintCell(was, rows, written, Number(was.dataset.r), Number(was.dataset.c));
+    const td = cellAt(sel.r, sel.c);
+    if (td) { paintCell(td, rows, written, sel.r, sel.c); if (reveal) td.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }
+    scroll.setAttribute('aria-activedescendant', `sheet-cell-${sel.r}-${sel.c}`);
+    deleteButton.disabled = !writable() || sel.r >= rows.length;
+  }
+
+  // ---- editing ----
+  /** Change the shown sheet's rows (kept as a draft until applied); `then`: the cell to go to. */
+  function edit(change, then = null) {
+    if (!writable()) return;
+    const before = drafts.get(current) ?? null;
+    const rows = rowsNow();
+    const next = change(rows);
+    if (next === rows) { if (then) moveTo(then.r, then.c); return; }
+    undo.push({ name: current, draft: before });
+    if (undo.length > 200) undo.shift();
+    drafts.set(current, { base: before?.base ?? sheet().rows, rows: next });
+    if (same(sheet().rows, next)) drafts.delete(current); // typed back to what it was
+    problems = problems.filter((p) => p.tab?.toLowerCase() !== current.toLowerCase()); // they are checked again on apply
+    alert.textContent = '';
+    if (then) sel = then;
+    render();
+  }
+  function undoLast() {
+    const last = undo.pop();
+    if (!last) return;
+    if (last.draft) drafts.set(last.name, last.draft); else drafts.delete(last.name);
+    current = last.name;
+    render();
+  }
+  function discard() {
+    if (!drafts.has(current)) return;
+    undo.push({ name: current, draft: drafts.get(current) });
+    drafts.delete(current);
+    problems = problems.filter((p) => p.tab?.toLowerCase() !== current.toLowerCase());
+    render();
+  }
+
+  function startEdit(text = null) {
+    const rows = rowsNow();
+    const td = cellAt(sel.r, sel.c);
+    if (!td || !writable() || lockedColumn(rows[0][sel.c]) || editor) return;
+    const input = el('input', { class: 'sheet-editor', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${cellText(rows[0][sel.c])}, row ${sel.r + 1}` } });
+    input.value = text ?? td.textContent;
+    editor = { input, r: sel.r, c: sel.c };
+    td.replaceChildren(input);
+    input.focus();
+    if (text === null) input.select();
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); commit({ r: sel.r + 1, c: sel.c }); } else if (e.key === 'Tab') { e.preventDefault(); commit({ r: sel.r, c: sel.c + (e.shiftKey ? -1 : 1) }); } else if (e.key === 'Escape') { e.preventDefault(); editor = null; render(); scroll.focus({ preventScroll: true }); }
+    });
+    input.addEventListener('paste', (e) => e.stopPropagation());
+    input.addEventListener('copy', (e) => e.stopPropagation());
+    input.addEventListener('blur', () => { if (editor?.input === input) commit(null, { focus: false }); });
+  }
+  /** Put the open editor's text in its cell. */
+  function commit(then = null, { focus = true } = {}) {
+    if (!editor) return;
+    const { input, r, c } = editor;
+    editor = null;
+    const before = rowsNow();
+    edit((rows) => setCell(rows, r, c, input.value), then);
+    if (rowsNow() === before) render(); // nothing changed: put the cell's text back, and go on
+    if (focus) scroll.focus({ preventScroll: true });
+  }
+
+  scroll.addEventListener('mousedown', (e) => {
+    const td = e.target.closest?.('td[data-r]');
+    if (!td || e.target.closest('input')) return;
+    commit(null, { focus: false });
+    moveTo(Number(td.dataset.r), Number(td.dataset.c), { reveal: false });
+  });
+  scroll.addEventListener('dblclick', (e) => { if (e.target.closest?.('td[data-r]')) startEdit(); });
+  scroll.addEventListener('keydown', (e) => {
+    if (editor) return;
+    const step = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key] ?? (e.key === 'Tab' ? [0, e.shiftKey ? -1 : 1] : null);
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); undoLast(); return; }
+    if (mod || e.altKey) return; // copy, paste, save: theirs
+    if (step) {
+      const rows = rowsNow();
+      if (e.key === 'Tab' && ((step[1] < 0 && sel.c === 0) || (step[1] > 0 && sel.c === (rows[0]?.length ?? 1) - 1))) return; // Tab leaves the grid at its edges
+      e.preventDefault(); e.stopPropagation(); moveTo(sel.r + step[0], sel.c + step[1]);
+    } else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); e.stopPropagation(); startEdit(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); edit((rows) => setCell(rows, sel.r, sel.c, '')); } else if (e.key === 'Escape') e.stopPropagation();
+    else if (e.key.length === 1) { e.preventDefault(); e.stopPropagation(); startEdit(e.key); }
+  });
+  scroll.addEventListener('paste', (e) => {
+    const text = e.clipboardData?.getData('text/plain') ?? '';
+    if (!text || !writable()) return;
+    e.preventDefault();
+    edit((rows) => pasteCells(rows, sel.r, sel.c, text));
+  });
+  scroll.addEventListener('copy', (e) => {
+    const rows = rowsNow();
+    if (sel.r >= rows.length) return;
+    e.clipboardData?.setData('text/plain', cellText(rows[sel.r][sel.c]));
+    e.preventDefault();
+  });
+
+  function goTo(p) {
+    const target = list.find((s) => s.name.toLowerCase() === (p.tab ?? '').toLowerCase());
+    if (!target) return;
+    commit(null, { focus: false });
+    current = target.name;
+    const rows = rowsNow();
+    const c = (rows[0] ?? []).findIndex((h) => cellText(h).toLowerCase() === (p.column ?? '').toLowerCase());
+    sel = { r: Math.max(1, (p.row || 2) - 1), c: Math.max(0, c) };
+    render();
+    cellAt(sel.r, sel.c)?.scrollIntoView?.({ block: 'center', inline: 'nearest' });
+    scroll.focus({ preventScroll: true });
+  }
+
+  // ---- checking and applying ----
+  async function check() {
+    commit(null, { focus: false });
+    const got = await session.sheets();
+    if (destroyed) return;
+    if (!got.ok) { alert.textContent = `Could not read the workbook: ${got.reason}`; return; }
+    take(got.sheets);
+    const changedSince = [...drafts.entries()].filter(([name, d]) => sheetNamed(name) && !same(sheetNamed(name).rows, d.base)).map(([name]) => name);
+    const edited = all.map((s) => (drafts.has(s.name) ? { ...s, rows: drafts.get(s.name).rows } : s));
+    const r = session.planSheets(edited);
+    if (r.problems) {
+      problems = r.problems;
+      alert.textContent = `Nothing has changed. ${problems.length} thing${problems.length === 1 ? '' : 's'} to correct first:`;
+      render();
+      return;
+    }
+    problems = [];
+    if (!editCount(r.preview)) { drafts.clear(); undo.length = 0; status.dataset.done = 'These edits change nothing: the sheets are as they were.'; render(); return; }
+    pendingPlan = r.plan;
+    dialogNote.textContent = `${changedSince.length ? `${changedSince.join(', ')} changed in the app since you began editing here: applying keeps ${changedSince.length === 1 ? 'that sheet' : 'those sheets'} as shown in the grid. ` : ''}Edited: ${r.preview.edited.join(', ')}. Check these changes before they are applied:`;
+    dialogTable.replaceChildren(...changeRows(r.preview));
+    render();
+    dialog.showModal();
+  }
+
+  async function apply() {
+    const plan = pendingPlan;
+    pendingPlan = null;
+    dialog.close();
+    if (!plan) return;
+    const result = await session.applySheets(plan);
+    if (destroyed) return;
+    drafts.clear();
+    undo.length = 0;
+    problems = [];
+    alert.textContent = result.problems.length ? `Some edits were not applied: ${result.problems.slice(0, 5).map(problemText).join('; ')}${result.problems.length > 5 ? '; …' : ''}` : '';
+    status.dataset.done = result.applied.length ? `Applied: ${result.applied.slice(0, 6).join(', ')}${result.applied.length > 6 ? ', …' : ''}. Save the workbook to keep it (Ctrl+S).` : '';
+    await load();
+  }
+
+  function take(sheets) {
+    all = sheets;
+    list = editableSheets(sheets);
+    for (const name of [...drafts.keys()]) if (!sheetNamed(name)) drafts.delete(name); // its sheet is gone (a COA deleted in the app)
+  }
+  async function load() {
+    const got = await session.sheets();
+    if (destroyed) return;
+    if (!got.ok) { alert.textContent = `Could not read the workbook: ${got.reason}`; return; }
+    take(got.sheets);
+    if (!editor) render();
+  }
+
+  const visible = () => root.offsetParent !== null;
+  const offEvents = client.subscribe('*', () => { // the app's own changes show here once they settle
+    win.clearTimeout(reloadTimer);
+    reloadTimer = win.setTimeout(() => { if (!destroyed && visible() && !editor && !dialog.open) load(); }, 300);
+  });
+  const onUnload = (e) => { if (pendingCount()) { e.preventDefault(); e.returnValue = ''; } };
+  win.addEventListener('beforeunload', onUnload);
+
+  return {
+    ready: load(),
+    show: load,
+    pending: pendingCount,
+    destroy() {
+      destroyed = true;
+      offEvents();
+      win.clearTimeout(reloadTimer);
+      win.removeEventListener('beforeunload', onUnload);
+      dialog.remove();
+    },
+  };
+}
