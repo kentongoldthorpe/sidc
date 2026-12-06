@@ -119,6 +119,7 @@ A unit carries its own weapons, so a COA keeps its ranges wherever it goes.
 | `aspect` | string | `"16:9"`, `"4:3"` or `"5:4"` |
 | `center` | `{ lat, lng }` | Centre of the slide's map, decimal degrees |
 | `width` | number | Width of the map in **degrees of longitude**, more than 0 and at most 360. The height follows from the aspect |
+| `rotation` | number, optional | The true bearing at the top of the slide, 0 to less than 360. Leave it out for north up |
 
 ### Lines, areas and range rings
 
@@ -126,9 +127,9 @@ Each entry of a COA's `graphics` list is one of three shapes. Its `kind` decides
 
 | Shape | `kind` | Geometry |
 |---|---|---|
-| Line | `phaseLine`, `boundary`, `axisOfAdvance` (arrow at the last point), `route`, `line`, `avenueOfApproach` (hollow arrow), `mobilityCorridor` (the width across a gap, first to last point), the tactical tasks `screen`, `guard`, `cover`, `block`, `fix`, `disrupt`, `delay`, `withdraw`, `counterattack`, `attackByFire`, `supportByFire`, `ambush`, `battlePosition` (drawn between the first and last point; a counterattack along all of them) | `points`: 2 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`, in order |
-| Area | `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai` | `points`: 3 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`. Don't repeat the first point at the end; the area is closed automatically |
-| Point | `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point` | `points`: exactly one `{ "lat", "lng" }` or `{ "mgrs" }` |
+| Line | `phaseLine`, `boundary`, `axisOfAdvance` (arrow at the last point), `route`, `line`, `avenueOfApproach` (hollow arrow), `mobilityCorridor` (the width across a gap, first to last point), the tactical tasks `screen`, `guard`, `cover`, `block`, `fix`, `disrupt`, `delay`, `withdraw`, `counterattack`, `attackByFire`, `supportByFire`, `ambush`, `battlePosition` (drawn between the first and last point; a counterattack along all of them), the obstacles `wireObstacle` (crosses along the line) and `concertina` (loops along the line) | `points`: 2 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`, in order |
+| Area | `objective`, `assemblyArea`, `engagementArea`, `area`, `nai`, `tai`, `minefield` (three mines drawn in its middle) | `points`: 3 to 500 `{ "lat", "lng" }` or `{ "mgrs" }`. Don't repeat the first point at the end; the area is closed automatically |
+| Point | `checkpoint`, `decisionPoint`, `keyTerrain`, `contactPoint`, `point`, `mine` | `points`: exactly one `{ "lat", "lng" }` or `{ "mgrs" }` |
 | Range ring | `rangeRing` | `center`: `{ "lat", "lng" }` or `{ "mgrs" }`, and `radius`: metres, more than 0, at most 5 000 000 |
 | Sector of fire | `sector` | `center` and `radius` as for a ring, plus `bearing` (the centre line, degrees clockwise from true north, 0 to less than 360), `arc` (width in degrees, more than 0, at most 360), and optionally `minRadius` (minimum range in metres, less than `radius`) |
 

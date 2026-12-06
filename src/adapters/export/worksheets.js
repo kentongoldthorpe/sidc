@@ -12,6 +12,7 @@
 // "page n of m"; the last page has the sign-off (filled in, entered, read back by; counts). Under each
 // column heading is the CSV column it is typed into, so transcription is mechanical. Blank worksheets
 // have no COA; pre-filled ones list the COA's items and leave blank lines for additions.
+import { OBSTACLES } from '../../domain/obstacle.js';
 import { toMgrs } from '../../domain/mgrs.js';
 import { TASKS } from '../../domain/tactical-task.js';
 
@@ -30,6 +31,7 @@ export const KIND_CODES = Object.freeze({
   OBJ: 'objective', AA: 'assemblyArea', EA: 'engagementArea', AREA: 'area', NAI: 'nai', TAI: 'tai', RING: 'rangeRing', SECT: 'sector',
   CP: 'checkpoint', DP: 'decisionPoint', KT: 'keyTerrain', CTP: 'contactPoint', PT: 'point',
   ...Object.fromEntries(Object.entries(TASKS).map(([k, t]) => [t.code, k])), // tactical tasks: SCR, BLK, CATK… (D88)
+  ...Object.fromEntries(Object.entries(OBSTACLES).map(([k, o]) => [o.code, k])), // wire and mines: WIRE, CW, MF, MN (D112)
 });
 const CODE_OF = Object.freeze(Object.fromEntries(Object.entries(KIND_CODES).map(([c, k]) => [k, c])));
 /** Side letters, as written on paper. */

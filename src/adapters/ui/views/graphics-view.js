@@ -3,9 +3,10 @@
 // drawer (the draw tool on the map collects the clicks); saving goes through the app client.
 import { el, describeError } from './dom.js';
 import { readTypedPoints } from '../../../domain/typed-points.js';
-import { GRAPHIC_KINDS, SIDES, graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
+import { GRAPHIC_KINDS, SIDES, graphicColor, graphicText, shapeOf, isDashed } from '../../../domain/graphic.js';
 import { createActiveCoa } from '../active-coa.js';
 import { TASKS, isTask } from '../../../domain/tactical-task.js';
+import { OBSTACLES } from '../../../domain/obstacle.js';
 
 export const KIND_NAMES = Object.freeze({
   phaseLine: 'Phase line', boundary: 'Boundary', axisOfAdvance: 'Axis of advance', route: 'Route', line: 'Line',
@@ -14,6 +15,7 @@ export const KIND_NAMES = Object.freeze({
   objective: 'Objective', assemblyArea: 'Assembly area', engagementArea: 'Engagement area', area: 'Area', nai: 'NAI (named area of interest)', tai: 'TAI (target area of interest)',
   checkpoint: 'Checkpoint', decisionPoint: 'Decision point', keyTerrain: 'Key terrain', contactPoint: 'Contact point', point: 'Point',
   rangeRing: 'Range ring', sector: 'Sector of fire',
+  ...Object.fromEntries(Object.entries(OBSTACLES).map(([k, o]) => [k, o.name])), // wire and mines (D112)
 });
 const SIDE_NAMES = Object.freeze({ friendly: 'Friendly', hostile: 'Hostile', neutral: 'Neutral', unknown: 'Unknown' });
 const SHAPE_GROUPS = Object.freeze([['line', 'Lines'], ['area', 'Areas'], ['point', 'Points'], ['circle', 'Circles'], ['sector', 'Fields of fire']]);
@@ -89,7 +91,7 @@ export function mountGraphicsView({ client, root, selection, graphicSelection, d
     const selectedId = graphicSelection.get();
     list.replaceChildren(...(coa?.graphics ?? []).map((g) => el('li', { dataset: { graphicItem: g.id }, class: g.id === selectedId ? 'is-selected' : '' },
       el('button', { class: 'list-row graphic-select', attrs: { type: 'button', 'aria-current': g.id === selectedId ? 'true' : null }, on: { click: () => graphicSelection.set(g.id) } },
-        el('span', { class: `graphic-swatch${g.side === 'hostile' ? ' is-dashed' : ''}`, attrs: { style: `--swatch: ${graphicColor(g)}` } }),
+        el('span', { class: `graphic-swatch${isDashed(g) ? ' is-dashed' : ''}`, attrs: { style: `--swatch: ${graphicColor(g)}` } }),
         el('span', { class: 'graphic-name', text: nameOf(g) }),
         el('span', { class: 'graphic-kind', text: g.label ? KIND_NAMES[g.kind] : '' })))));
   }

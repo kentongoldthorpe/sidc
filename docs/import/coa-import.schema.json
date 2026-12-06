@@ -129,6 +129,12 @@
           "exclusiveMinimum": 0,
           "maximum": 360,
           "description": "Width of the frame in degrees of longitude."
+        },
+        "rotation": {
+          "type": "number",
+          "minimum": 0,
+          "exclusiveMaximum": 360,
+          "description": "The true bearing at the top of the slide, in degrees. Omit it (or 0) for north up."
         }
       }
     },
@@ -350,9 +356,13 @@
             "contactPoint",
             "point",
             "rangeRing",
-            "sector"
+            "sector",
+            "wireObstacle",
+            "concertina",
+            "minefield",
+            "mine"
           ],
-          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes), and the tactical tasks screen, guard, cover, block, fix, disrupt, delay, withdraw, counterattack, attackByFire, supportByFire, ambush (first point: the unit or one flank; last point: where the task takes effect or the other flank; a counterattack follows all its points), and battlePosition (an oval from its left flank to its right flank as the defender faces his front; annotation I, II, X, XX or ... marks its unit's size on the front edge). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector."
+          "description": "Lines: phaseLine, boundary, axisOfAdvance (arrow at the last point), route, line, avenueOfApproach (a hollow arrow along the path), mobilityCorridor (the width across a gap: first and last point; drawn as the corridor symbol with the size of unit that width takes), and the tactical tasks screen, guard, cover, block, fix, disrupt, delay, withdraw, counterattack, attackByFire, supportByFire, ambush (first point: the unit or one flank; last point: where the task takes effect or the other flank; a counterattack follows all its points), and battlePosition (an oval from its left flank to its right flank as the defender faces his front; annotation I, II, X, XX or ... marks its unit's size on the front edge). Areas: objective, assemblyArea, engagementArea, area, nai, tai. Points (one point): checkpoint, decisionPoint, keyTerrain, contactPoint, point. Circle: rangeRing. Sector of fire: sector. Obstacles (green, never dashed): wireObstacle (a line with crosses), concertina (a line with loops), minefield (an area with three mines), mine (a point)."
         },
         "side": {
           "enum": [
@@ -442,7 +452,9 @@
                   "attackByFire",
                   "supportByFire",
                   "ambush",
-                  "battlePosition"
+                  "battlePosition",
+                  "wireObstacle",
+                  "concertina"
                 ]
               }
             }
@@ -492,7 +504,8 @@
                   "engagementArea",
                   "area",
                   "nai",
-                  "tai"
+                  "tai",
+                  "minefield"
                 ]
               }
             }
@@ -607,7 +620,8 @@
                   "decisionPoint",
                   "keyTerrain",
                   "contactPoint",
-                  "point"
+                  "point",
+                  "mine"
                 ]
               }
             }

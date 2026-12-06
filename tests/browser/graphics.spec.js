@@ -140,6 +140,30 @@ describe('graphics layer: showing lines, areas and range rings', () => {
     assert.deepEqual([...container.querySelectorAll('.graphic-label.is-symbol')].map((t) => t.textContent).sort(), ['BP 1/3-21', 'S', 'S 9-21']);
   });
 
+  it('draws wire and mines as their marks, green and solid whichever side, and offers them to draw (D112)', async () => {
+    const { container, panel, stored, graphicSelection } = await setup({ graphics: [
+      { expectedRevision: 1, kind: 'wireObstacle', side: 'hostile', label: 'WIRE 1', points: PL },
+      { expectedRevision: 2, kind: 'concertina', side: 'hostile', label: '', points: PL },
+      { expectedRevision: 3, kind: 'minefield', side: 'hostile', label: 'MF 1', points: OBJ },
+      { expectedRevision: 4, kind: 'mine', side: 'hostile', label: '', points: [{ lat: 1, lng: 2 }] },
+    ] });
+    const [wire, cwire, field, mine] = (await stored()).graphics;
+    const parts = (id) => [...container.querySelectorAll(`path.graphic-symbol[data-symbol-of="${id}"]`)];
+    assert.equal(parts(wire.id).length, 16, 'eight crosses');
+    assert.equal(parts(cwire.id).length, 12, 'twelve loops');
+    assert.equal(parts(field.id).length, 3, 'three mines');
+    assert.ok(parts(field.id).every((m) => m.getAttribute('fill') === '#00882e' && m.getAttribute('fill-opacity') === '1'));
+    for (const g of [wire, cwire, field]) {
+      assert.equal(pathFor(container, g.id).getAttribute('stroke'), '#00882e');
+      assert.equal(pathFor(container, g.id).getAttribute('stroke-dasharray'), null, 'never dashed');
+    }
+    assert.equal(pathFor(container, mine.id).getAttribute('fill-opacity'), '1', 'a mine is a filled mark');
+    parts(wire.id)[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    assert.equal(graphicSelection.get(), wire.id, 'clicking a cross selects the wire');
+    const offered = [...panel.querySelectorAll('select option')].map((o) => o.textContent);
+    for (const name of ['Wire obstacle', 'Concertina wire', 'Minefield', 'Mine']) assert.ok(offered.includes(name), name);
+  });
+
   it('redraws when graphics change, and clears when no COA is selected', async () => {
     const { container, client, coa, selection } = await setup();
     assert.equal(paths(container).length, 0);
@@ -324,7 +348,7 @@ describe('Lines & areas panel section', () => {
     [...panel.querySelectorAll('[data-graphic-item] button')].find((b) => b.textContent.includes('PL GOLD')).click();
     assert.equal(graphicSelection.get(), line.id);
     await waitFor(() => field(panel, 'graphic-label'));
-    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
+    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'wireObstacle', 'concertina', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
     assert.equal(field(panel, 'graphic-kind').querySelector('optgroup[label="Tactical tasks and positions"]').children.length, 13);
     choose(field(panel, 'graphic-kind'), 'boundary');
     field(panel, 'graphic-custom-color').click();

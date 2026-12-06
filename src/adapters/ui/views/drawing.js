@@ -4,10 +4,11 @@
 // how a sector's outline is worked out there.
 import { sectorOutlineGeo, destination } from '../../../domain/geodesy.js';
 import { sectorOutline, pointAt } from '../../../domain/template-geometry.js';
-import { graphicColor, graphicText, shapeOf } from '../../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf, isDashed } from '../../../domain/graphic.js';
 import { coverageGraphics } from '../../../domain/weapon.js';
 import { avenueOutline, corridorSymbol } from '../../../domain/mobility.js';
 import { TASKS, isTask, taskSymbol, sizeTyped } from '../../../domain/tactical-task.js';
+import { isObstacle, obstacleMarks, obstacleSymbol } from '../../../domain/obstacle.js';
 
 /** Map space: { lat, lng } points, geodesic sectors. */
 export const MAP_SPACE = Object.freeze({
@@ -34,11 +35,11 @@ export const HOSTILE_DASH = '10 6';
  */
 export function shapeLayer(L, graphic, space, style = {}) {
   const shape = shapeOf(graphic.kind);
-  const base = { color: graphicColor(graphic), weight: 3, dashArray: graphic.side === 'hostile' ? HOSTILE_DASH : null, ...style };
+  const base = { color: graphicColor(graphic), weight: 3, dashArray: isDashed(graphic) ? HOSTILE_DASH : null, ...style };
   if (shape === 'circle') return L.circle(space.toLatLng(graphic.center), { fillOpacity: 0.05, ...base, radius: graphic.radius });
   if (shape === 'sector') return L.polygon(space.sector(graphic).map(space.toLatLng), { fillOpacity: 0.1, ...base });
   if (shape === 'area') return L.polygon(graphic.points.map(space.toLatLng), { fillOpacity: 0.12, ...base });
-  if (shape === 'point') return L.circleMarker(space.toLatLng(graphic.points[0]), { radius: 7, fillOpacity: 0.3, ...base, dashArray: null });
+  if (shape === 'point') return L.circleMarker(space.toLatLng(graphic.points[0]), { radius: 7, fillOpacity: graphic.kind === 'mine' ? 1 : 0.3, ...base, dashArray: null }); // a mine is a filled mark (D112)
   // An avenue of approach's or a tactical task's own path is not drawn (its symbol is, symbolLayers); a mobility corridor's
   // measured width is a fine dotted line under its symbol. Both stay there to be clicked and edited.
   if (space.symbols && (graphic.kind === 'avenueOfApproach' || isTask(graphic.kind))) return L.polyline(graphic.points.map(space.toLatLng), { ...base, fill: false, opacity: 0, weight: 14, dashArray: null });
@@ -53,6 +54,15 @@ export function shapeLayer(L, graphic, space, style = {}) {
  * metres draw these as plain lines. @returns {object[]}
  */
 export function symbolLayers(L, graphic, space, style = {}) {
+  if (isObstacle(graphic.kind) && graphic.points) { // wire and mines (D112): in either space, their marks are worked out in metres
+    const color = graphicColor(graphic);
+    const look = { color, weight: 2.5, dashArray: null, lineJoin: 'round', ...style };
+    const marks = space.symbols ? obstacleSymbol(graphic.kind, graphic.points) : obstacleMarks(graphic.kind, graphic.points);
+    return [
+      ...marks.lines.map((line) => L.polyline(line.map(space.toLatLng), { ...look, fill: false })),
+      ...marks.filled.map((ring) => L.polygon(ring.map(space.toLatLng), { ...look, weight: 1, fill: true, fillColor: color, fillOpacity: 1 })),
+    ];
+  }
   if (!space.symbols) return [];
   const color = graphicColor(graphic);
   const look = { color, weight: 3, dashArray: null, lineJoin: 'round', ...style };

@@ -13,7 +13,8 @@
 import { gridSpacing } from '../../domain/snap.js';
 import { SLIDE_SIZES, COLORS, bands, slideChrome, halfway } from './slide-layout.js';
 import { withAlpha } from './colors.js';
-import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf, isDashed } from '../../domain/graphic.js';
+import { obstacleMarks } from '../../domain/obstacle.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { sectorOutline, pointAt, formationExtent } from '../../domain/template-geometry.js';
 import { cells as gridCells, leaves, leafName, bandSize, toTemplate } from '../../domain/zone-grid.js';
@@ -133,7 +134,7 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
     const color = graphicColor(g);
     return {
       kind: 'path', role, id: g.id, points: outlineOf(g).map(toSlide), closed: shape !== 'line', color, width: width * k,
-      dash: g.side === 'hostile' && role === 'graphic' ? [18 * k, 10 * k] : null, fill: shape === 'line' ? null : withAlpha(color, fillAlpha),
+      dash: isDashed(g) && role === 'graphic' ? [18 * k, 10 * k] : null, fill: shape === 'line' ? null : withAlpha(color, fillAlpha),
     };
   };
   const labels = [];
@@ -168,12 +169,18 @@ export function layoutTemplateSlide({ model, play, aspect = '16:9', marking, dtg
       const c = toSlide(g.points[0]);
       const r = 11 * k;
       const color = graphicColor(g);
-      items.push({ kind: 'path', role: 'graphic', id: g.id, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3),
+      items.push({ kind: 'path', role: 'graphic', id: g.id, closed: true, color, width: 4 * k, dash: null, fill: g.kind === 'mine' ? color : withAlpha(color, 0.3),
         points: Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) })) });
       labelTextAt(g, { role: 'graphic-label', text: graphicText(g), size: 18 * k, weight: 700, align: 'left' }, { x: c.x + r + 8 * k, y: c.y });
       continue;
     }
     items.push(pathOf(g, 'graphic', 4, 0.1));
+    { // wire and mines (D112)
+      const marks = obstacleMarks(g.kind, g.points ?? []);
+      const color = graphicColor(g);
+      for (const line of marks.lines) items.push({ kind: 'path', role: 'graphic-obstacle', id: g.id, points: line.map(toSlide), closed: false, color, width: 3 * k, dash: null, fill: null });
+      for (const ring of marks.filled) items.push({ kind: 'path', role: 'graphic-obstacle', id: g.id, points: ring.map(toSlide), closed: true, color, width: 1, dash: null, fill: color });
+    }
     if (g.kind === 'axisOfAdvance') items.push(...arrowhead(g.points.slice(-2).map(toSlide), graphicColor(g), k, 'graphic-arrow'));
     if (graphicText(g)) {
       const shape = shapeOf(g.kind);

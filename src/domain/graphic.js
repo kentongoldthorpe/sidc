@@ -13,6 +13,7 @@ import { parseLatLng } from './lat-lng.js';
 import { distanceText } from './measure.js';
 import { corridorWidth } from './mobility.js';
 import { TASK_KINDS, isTask, taskText } from './tactical-task.js';
+import { OBSTACLES, OBSTACLE_COLOR, isObstacle } from './obstacle.js';
 
 export const GRAPHIC_KINDS = Object.freeze({
   phaseLine: 'line', boundary: 'line', axisOfAdvance: 'line', route: 'line', line: 'line',
@@ -23,6 +24,7 @@ export const GRAPHIC_KINDS = Object.freeze({
   checkpoint: 'point', decisionPoint: 'point', keyTerrain: 'point', contactPoint: 'point', point: 'point',
   rangeRing: 'circle',
   sector: 'sector',
+  ...Object.fromEntries(Object.entries(OBSTACLES).map(([k, o]) => [k, o.shape])), // wire and mines (D112, obstacle.js)
 });
 /** Short codes shown with a point (as written on overlays): CP 1, DP 3, KT HILL 402. */
 export const POINT_CODES = Object.freeze({ checkpoint: 'CP', decisionPoint: 'DP', keyTerrain: 'KT', contactPoint: 'CTP', point: 'PT' });
@@ -64,7 +66,10 @@ export function checkSectorWhole(g) {
 export const shapeOf = (kind) => (typeof kind === 'string' && Object.hasOwn(GRAPHIC_KINDS, kind) ? GRAPHIC_KINDS[kind] : undefined);
 
 /** The colour a graphic is drawn in. */
-export const graphicColor = (graphic) => graphic.color ?? SIDE_COLORS[graphic.side] ?? SIDE_COLORS.friendly;
+/** An obstacle is green whoever laid it (D112); anything else takes its side's colour. `color` overrides both. */
+export const graphicColor = (graphic) => graphic.color ?? (isObstacle(graphic.kind) ? OBSTACLE_COLOR : SIDE_COLORS[graphic.side]) ?? SIDE_COLORS.friendly;
+/** Hostile lines and areas are dashed; an obstacle never is (dashed would read as planned). */
+export const isDashed = (graphic) => graphic.side === 'hostile' && !isObstacle(graphic.kind);
 
 function parsePoints(raw, shape) {
   const min = MIN_POINTS[shape] ?? 2;

@@ -235,6 +235,18 @@ describe('template canvas (metres, no terrain)', () => {
     assert.ok(!markerFor(canvasEl, 'n').classList.contains('is-hvt'));
   });
 
+  it('draws wire and mines on a threat model with their marks, and offers them in its editor (D112)', async () => {
+    const { canvasEl, panel, setFormation } = await setup();
+    await setFormation({ units: [], graphics: [
+      { kind: 'concertina', side: 'hostile', label: 'CW', points: [{ x: -600, y: 1000 }, { x: 600, y: 1000 }] },
+      { kind: 'minefield', side: 'hostile', label: 'MF', points: [{ x: -500, y: 1500 }, { x: 500, y: 1500 }, { x: 500, y: 2000 }, { x: -500, y: 2000 }] },
+    ] });
+    await waitFor(() => canvasEl.querySelectorAll('path.graphic-symbol.graphic-concertina').length === 12, { message: 'twelve loops' });
+    assert.equal(canvasEl.querySelectorAll('path.graphic-symbol.graphic-minefield').length, 3);
+    assert.equal(canvasEl.querySelector('path.template-graphic.graphic-concertina:not(.graphic-symbol)').getAttribute('stroke'), '#00882e');
+    assert.ok([...field(panel, 'template-draw-kind').options].some((o) => o.value === 'minefield' && o.textContent === 'Minefield'));
+  });
+
   it('shows template lines and areas', async () => {
     const { canvasEl, setFormation } = await setup();
     await setFormation({ units: [], graphics: [{ kind: 'axisOfAdvance', label: 'AXIS', points: [{ x: 0, y: -1000 }, { x: 0, y: 5000 }] }] });

@@ -9,7 +9,7 @@
 // size but 100 %, the bar is not 100 mm and the overlay will not fit the map.
 import { toUtmInZone, fromUtm, toMgrs, zoneOf } from '../../domain/mgrs.js';
 import { sectorOutlineGeo } from '../../domain/geodesy.js';
-import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf, isDashed } from '../../domain/graphic.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
 
@@ -122,7 +122,7 @@ function sheetSvg({ coa, symbols, sheet, layout, scale, weapons }) {
       : shape === 'sector' ? sectorOutlineGeo(g.center, g, 3) : g.points;
     const d = geo.map((p, i) => `${i ? 'L' : 'M'}${mm(p).join(' ')}`).join('') + (shape === 'line' ? '' : 'Z');
     const color = g.color && cls === 'weapon' ? g.color : graphicColor(g);
-    const dash = g.side === 'hostile' && cls !== 'weapon' ? ' stroke-dasharray="2.4 1.4"' : '';
+    const dash = isDashed(g) && cls !== 'weapon' ? ' stroke-dasharray="2.4 1.4"' : '';
     const fill = shape === 'line' ? 'none' : color;
     return `<path class="${cls}" d="${d}" stroke="${color}" fill="${fill}"${dash}${extra}/>`;
   };

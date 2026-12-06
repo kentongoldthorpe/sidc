@@ -11,7 +11,8 @@
 //   └────────────────────── classification banner ──────────────────────┘
 import { coaFingerprint } from '../../domain/coa-changes.js';
 import { textColorOn, withAlpha } from './colors.js';
-import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
+import { graphicColor, graphicText, shapeOf, isDashed } from '../../domain/graphic.js';
+import { isObstacle, obstacleSymbol } from '../../domain/obstacle.js';
 import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
@@ -91,7 +92,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
     const ring = Array.from({ length: 24 }, (_, i) => ({ x: c.x + r * Math.cos((i / 24) * 2 * Math.PI), y: c.y + r * Math.sin((i / 24) * 2 * Math.PI) }));
     const at = { x: c.x + r + 8 * k, y: c.y };
     return {
-      shapes: [{ kind: 'path', role: 'graphic', id: graphic.id, points: ring, closed: true, color, width: 4 * k, dash: null, fill: withAlpha(color, 0.3) }],
+      shapes: [{ kind: 'path', role: 'graphic', id: graphic.id, points: ring, closed: true, color, width: 4 * k, dash: null, fill: graphic.kind === 'mine' ? color : withAlpha(color, 0.3) }],
       labels: inMap(c) ? [{ kind: 'text', role: 'graphic-label', id: graphic.id, x: at.x, y: at.y, text: graphicText(graphic), size: 20 * k, weight: 700, color: COLORS.text, align: 'left', halo: '#ffffff' }] : [],
     };
   }
@@ -102,7 +103,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
   const closed = shape !== 'line';
   const shapes = [{
     kind: 'path', role: weapon ? 'unit-coverage' : 'graphic', id: graphic.id, points, closed, color, width: (weapon ? 2.5 : 5) * k,
-    dash: graphic.side === 'hostile' ? [18 * k, 10 * k] : null,
+    dash: isDashed(graphic) ? [18 * k, 10 * k] : null,
     fill: shape === 'area' || shape === 'sector' ? withAlpha(color, shape === 'sector' ? 0.1 : 0.12) : shape === 'circle' ? withAlpha(color, 0.05) : null,
   }];
   // An avenue of approach is its hollow arrow, a mobility corridor its symbol over the dotted width (D87).
@@ -122,6 +123,11 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
           points: Array.from({ length: 12 }, (_, i) => ({ x: c.x + 4 * k * Math.cos((i / 12) * 2 * Math.PI), y: c.y + 4 * k * Math.sin((i / 12) * 2 * Math.PI) })) });
       }
     }
+  }
+  if (isObstacle(graphic.kind)) { // wire and mines (D112): crosses or loops along the line, three mines in a minefield
+    const marks = obstacleSymbol(graphic.kind, graphic.points);
+    for (const line of marks.lines) shapes.push({ kind: 'path', role: 'graphic-obstacle', id: graphic.id, points: flat(line), closed: false, color, width: 3 * k, dash: null, fill: null });
+    for (const ring of marks.filled) shapes.push({ kind: 'path', role: 'graphic-obstacle', id: graphic.id, points: flat(ring), closed: true, color, width: 1, dash: null, fill: color });
   }
   // A tactical task is its symbol, not its points (D88).
   const task = isTask(graphic.kind) ? taskSymbol(graphic.kind, graphic.points, graphic.annotation) : null;

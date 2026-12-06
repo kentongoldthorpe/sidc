@@ -15,7 +15,7 @@ import { mountDrawTool } from './draw-tool.js';
 import { createMapMessage } from './map-message.js';
 import { el, describeError } from './dom.js';
 import { formationExtent } from '../../../domain/template-geometry.js';
-import { TEMPLATE_SPACE, shapeLayer, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } from './drawing.js';
+import { TEMPLATE_SPACE, shapeLayer, symbolLayers, addLabel, addRangeLabel, weaponRanges, createIconCache, markHvt } from './drawing.js';
 import { gridSpacing, roundTo } from '../../../domain/snap.js';
 import { createSnapSettings, createSnapper, templateSnapTargets } from '../snapper.js';
 import { createMemoryPrefs } from '../prefs.js';
@@ -212,6 +212,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     for (const g of formation.graphics) {
       const layer = shapeLayer(L, g, TEMPLATE_SPACE, { className: `template-graphic graphic-${g.kind}`, interactive: false }).addTo(graphics);
       layer.getElement().dataset.graphicId = g.id;
+      for (const part of symbolLayers(L, g, TEMPLATE_SPACE, { className: `template-graphic graphic-symbol graphic-${g.kind}`, interactive: false })) part.addTo(graphics); // wire and mines (D112)
       addLabel(L, graphics, layer, g, TEMPLATE_SPACE, container.ownerDocument);
     }
 
