@@ -2184,12 +2184,30 @@ function obstacleMarks(kind, points) {
   }
   if (kind === 'minefield') {
     if (points.length < 3) return none;
-    const xs = points.map((p) => p.x);
-    const ys = points.map((p) => p.y);
-    const r = Math.min((Math.max(...xs) - Math.min(...xs)) / 12, (Math.max(...ys) - Math.min(...ys)) / 7);
-    if (!(r > 0)) return none;
-    const c = { x: xs.reduce((a, b) => a + b, 0) / xs.length, y: ys.reduce((a, b) => a + b, 0) / ys.length };
-    return { lines: [], filled: [-1, 0, 1].map((i) => circle({ x: c.x + i * r * 2.8, y: c.y - r * 1.8 }, r)) }; // below the middle: the name sits there
+    // The mines lie along the field's long axis (the main direction its corners spread in), so a
+    // field drawn at an angle has its row at that angle; a square or round one has it level.
+    const n = points.length;
+    const mean = { x: points.reduce((a, p) => a + p.x, 0) / n, y: points.reduce((a, p) => a + p.y, 0) / n };
+    let sxx = 0; let syy = 0; let sxy = 0;
+    for (const p of points) { const dx = p.x - mean.x; const dy = p.y - mean.y; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+    const level = Math.abs(sxx - syy) < 1e-9 * (sxx + syy) && Math.abs(sxy) < 1e-9 * (sxx + syy);
+    const angle = level ? 0 : Math.atan2(2 * sxy, sxx - syy) / 2;
+    const u = { x: Math.cos(angle), y: Math.sin(angle) }; // along
+    const v = { x: -u.y, y: u.x }; // across
+    const along = points.map((p) => (p.x - mean.x) * u.x + (p.y - mean.y) * u.y);
+    const across = points.map((p) => (p.x - mean.x) * v.x + (p.y - mean.y) * v.y);
+    const length = Math.max(...along) - Math.min(...along);
+    const width = Math.max(...across) - Math.min(...across);
+    if (!(length > 0 && width > 0)) return none;
+    const a0 = (Math.max(...along) + Math.min(...along)) / 2;
+    const c0 = (Math.max(...across) + Math.min(...across)) / 2;
+    const at = (a, c) => ({ x: mean.x + u.x * a + v.x * c, y: mean.y + u.y * a + v.y * c });
+    // The name sits in the middle. A wide field has its row beside the name, on the lower side of the
+    // axis; a narrow one has no room there, so its row is centred across and moved along, past the name.
+    const wide = width / 7 >= length / 12;
+    const r = wide ? length / 12 : Math.min(length / 17, width / 3.6);
+    const side = v.y > 0 ? -1 : 1;
+    return { lines: [], filled: [-1, 0, 1].map((i) => circle(wide ? at(a0 + i * r * 2.8, c0 + side * r * 1.8) : at(a0 + r * 4.2 + i * r * 2.8, c0), r)) };
   }
   return none;
 }
