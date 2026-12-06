@@ -5,6 +5,7 @@ import './shell.spec.js';
 import './layers.spec.js';
 import './select-search.spec.js';
 import './zone-grid.spec.js';
+import './unit-tray.spec.js';
 import './systems.spec.js';
 import './event-matrix.spec.js';
 import './process.spec.js';

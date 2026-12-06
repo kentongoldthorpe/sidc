@@ -255,6 +255,14 @@ export function cells(grid) {
   }));
 }
 
+/** The cell a point (template metres) is in, or null outside the grid. A point on a shared edge is in the cell nearer the front and left. */
+export function cellAt(grid, point) {
+  const t = (grid.facing * Math.PI) / 180;
+  const u = point.x * Math.cos(t) - point.y * Math.sin(t);
+  const v = point.x * Math.sin(t) + point.y * Math.cos(t);
+  return cells(grid).find((c) => u >= c.u0 && u <= c.u1 && v <= c.v0 && v >= c.v1) ?? null;
+}
+
 /** How a cell lays out n units: its arrangement, or auto (columns to suit its shape); rows grow to fit. */
 export function arrangementOf(grid, key, n, width, depth) {
   const set = grid.cells?.[key];

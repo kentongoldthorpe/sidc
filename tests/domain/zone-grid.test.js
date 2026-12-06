@@ -32,6 +32,19 @@ describe('making a grid', () => {
   });
 });
 
+describe('the cell at a point (D106)', () => {
+  it('finds the cell a point is in, also when the grid is turned; null outside', () => {
+    let k = 0;
+    const grid = Z.createGrid({ zones: ['Front', 'Rear'], lanes: 2, zoneSize: 2000, laneSize: 1000 }, (p) => `${p}${++k}`);
+    const all = Z.cells(grid);
+    for (const c of all) assert.equal(Z.cellAt(grid, c.centre).key, c.key);
+    assert.equal(Z.cellAt(grid, { x: -500, y: 1000 }).key, all[0].key, 'front left');
+    assert.equal(Z.cellAt(grid, { x: 5000, y: 0 }), null);
+    const turned = { ...grid, facing: 90 };
+    for (const c of Z.cells(turned)) assert.equal(Z.cellAt(turned, c.centre).key, c.key);
+  });
+});
+
 describe('units in cells', () => {
   it('are laid out on the cell’s own grid, auto or rows × columns, in slot order, facing the front', () => {
     const t0 = template();

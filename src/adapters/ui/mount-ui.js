@@ -24,6 +24,7 @@ import { mountTemplateCanvas } from './views/template-canvas.js';
 import { mountThreatModelsView } from './views/threat-models-view.js';
 import { mountTemplateEditorView } from './views/template-editor-view.js';
 import { mountZoneGridView } from './views/zone-grid-view.js';
+import { mountUnitTrayView } from './views/unit-tray-view.js';
 import { createOrbatList } from './orbat-list.js';
 import { mountPanelResizer } from './panel-resizer.js';
 import { mountSystemsView } from './views/systems-view.js';
@@ -197,8 +198,10 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   };
   const threatCoasView = mountThreatCoasView({ client, root: root.querySelector('[data-region="threat-coas"]'), store: threatStore, onPlace: placeOnMap, saveFile, gridStep: () => snapSettings.get().templateGrid, layers });
   const templateEditor = mountTemplateEditorView({ client, root: root.querySelector('[data-region="template-editor"]'), store: threatStore, unitSelection, canvas });
+  const unitTray = mountUnitTrayView({ client, root: root.querySelector('[data-region="unit-tray"]'), store: threatStore, canvas, prefs: uiPrefs, summary: summary('unit-tray') }); // D106
   const zoneGrid = mountZoneGridView({ client, root: root.querySelector('[data-region="zone-grid"]'), store: threatStore, cellSelection, summary: summary('zone-grid') }); // D59
   cleanups.push(() => zoneGrid.destroy());
+  cleanups.push(() => unitTray.destroy());
   cleanups.push(modelSelection.subscribe((id) => uiPrefs.set('threatModel', id)));
   cleanups.push(() => threatStore.destroy());
   const undoControls = mountUndoControls({ root: root.querySelector('[data-region="history"]'), history });
