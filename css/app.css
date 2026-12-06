@@ -715,3 +715,10 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 
 /* D110: the top edge of a turned export frame */
 .export-frame-top { stroke-dasharray: none; }
+
+/* D111: handles to move and size the export frame on the map */
+.frame-handle { background: none; border: 0; }
+.frame-handle span { display: block; width: 18px; height: 18px; margin: 2px; background: #fff; border: 3px solid var(--color-accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+.frame-handle-move { cursor: move; }
+.frame-handle-size { cursor: nwse-resize; }
+.frame-handle-size span { border-radius: 50%; }

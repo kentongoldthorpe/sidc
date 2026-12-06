@@ -41,6 +41,29 @@ export function frameCorners(map, frame) {
     .map(([sx, sy]) => map.unproject([centre.x + sx * cos - sy * sin, centre.y + sx * sin + sy * cos], 0));
 }
 
+/** The frame moved so its centre is at `latlng` (D111). */
+export function frameMovedTo(frame, latlng) {
+  return { ...frame, center: { lat: round(Math.max(-85, Math.min(85, latlng.lat)), 7), lng: round(wrapLng(latlng.lng), 7) } };
+}
+
+/** The frame made as large as needed for its edge to pass through `latlng`, its centre, shape and turn kept (D111). */
+export function frameSizedTo(map, frame, latlng) {
+  const centre = map.project([frame.center.lat, frame.center.lng], 0);
+  const at = map.project(latlng, 0);
+  const turn = ((frame.rotation ?? 0) * Math.PI) / 180;
+  const dx = at.x - centre.x;
+  const dy = at.y - centre.y;
+  const sx = dx * Math.cos(turn) + dy * Math.sin(turn); // along the slide's width
+  const sy = -dx * Math.sin(turn) + dy * Math.cos(turn);
+  const halfWidth = Math.max(Math.abs(sx), Math.abs(sy) * mapAreaRatio(frame.aspect));
+  return { ...frame, width: round(Math.max(0.0005, Math.min(360, (halfWidth * 2 * 360) / 256)), 9) };
+}
+
+/** The frame larger or smaller by `factor` about its centre (D111). */
+export function frameScaled(frame, factor) {
+  return { ...frame, width: round(Math.max(0.0005, Math.min(360, frame.width * factor)), 9) };
+}
+
 /** Geographic bounds of a frame, using the map's projection (Web Mercator) at zoom 0. */
 export function frameBounds(L, map, frame) {
   return L.latLngBounds(frameCorners(map, frame));
@@ -143,6 +166,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   let northArrow = prefs.get('slidesNorthArrow', true) !== false;
   const northToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-north-arrow' }, on: { change: (e) => { northArrow = e.target.checked; prefs.set('slidesNorthArrow', northArrow); } } });
   northToggle.checked = northArrow;
+  const larger = el('button', { attrs: { type: 'button' }, dataset: { frameLarger: '' }, text: 'Larger', on: { click: () => onScale(1.1) } });
+  const smaller = el('button', { attrs: { type: 'button' }, dataset: { frameSmaller: '' }, text: 'Smaller', on: { click: () => onScale(1 / 1.1) } });
   const showToggle = el('input', { attrs: { type: 'checkbox', name: 'show-frame' }, on: { change: (e) => { showFrame = e.target.checked; prefs.set('showExportFrame', showFrame); drawOverlay(); } } });
 
   const markingText = el('input', { attrs: { name: 'marking-text', autocomplete: 'off', 'aria-describedby': 'marking-text-error' }, on: { input: renderMarkingPreview } });
@@ -157,6 +182,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('div', { class: 'segmented', attrs: { 'aria-label': 'Slide shape' } }, ...aspectRadios.map((r) => segment(r, r.value))),
       status,
       el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo, frameAo),
+      el('div', { class: 'actions' }, larger, smaller),
+      el('p', { class: 'hint', dataset: { frameHint: '' }, text: 'On the map: drag the square in the middle to move the frame, the round handle at its corner to make it larger or smaller.' }),
       el('label', { class: 'field' }, el('span', { text: 'Top of the slide is (degrees true; 0 is north)' }), rotationInput),
       el('div', { class: 'actions' }, followModel, northUp),
       el('label', { class: 'check' }, showToggle, el('span', { text: 'Show frame on map' }))),
@@ -202,6 +229,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     setOwn.disabled = coa === null;
     useShared.hidden = !coa?.frame;
     zoomTo.hidden = frame === null;
+    larger.disabled = smaller.disabled = frame === null;
     showToggle.checked = showFrame;
     const modelBearing = coa?.source?.bearing;
     rotationInput.value = frame ? String(frame.rotation ?? 0) : '';
@@ -215,20 +243,36 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
 
   // ---- the frame on the map ----
   let overlay = null;
+  const WORLD = [[-85, -540], [85, -540], [85, 540], [-85, 540]];
+  const handleIcon = (kind, title) => L.divIcon({ className: `frame-handle frame-handle-${kind}`, html: `<span title="${title}"></span>`, iconSize: [22, 22], iconAnchor: [11, 11] });
   function drawOverlay() {
     overlay?.remove();
     overlay = null;
     const frame = frameInUse();
     if (!frame || !showFrame || destroyed) return;
     const ring = frameCorners(map, frame);
-    const world = [[-85, -540], [85, -540], [85, 540], [-85, 540]];
-    overlay = L.layerGroup([
-      L.polygon([world, ring], { className: 'export-frame-shade', stroke: false, fillColor: '#000', fillOpacity: 0.28, interactive: false }),
-      // noClip: keep the outline exact when part of it is off-screen (Leaflet clips paths by default).
-      L.polygon(ring, { className: 'export-frame', weight: 2, dashArray: '6 4', fill: false, interactive: false, noClip: true }),
-      // A turned frame shows which edge is the top of the slide.
-      ...(frame.rotation ? [L.polyline([ring[0], ring[1]], { className: 'export-frame export-frame-top', weight: 5, interactive: false, noClip: true })] : []),
-    ]).addTo(map);
+    const shade = L.polygon([WORLD, ring], { className: 'export-frame-shade', stroke: false, fillColor: '#000', fillOpacity: 0.28, interactive: false });
+    // noClip: keep the outline exact when part of it is off-screen (Leaflet clips paths by default).
+    const outline = L.polygon(ring, { className: 'export-frame', weight: 2, dashArray: '6 4', fill: false, interactive: false, noClip: true });
+    // A turned frame shows which edge is the top of the slide.
+    const top = frame.rotation ? L.polyline([ring[0], ring[1]], { className: 'export-frame export-frame-top', weight: 5, interactive: false, noClip: true }) : null;
+    // D111: drag the middle to move the frame, the corner to make it larger or smaller.
+    const mover = L.marker([frame.center.lat, frame.center.lng], { icon: handleIcon('move', 'Drag to move the frame'), draggable: true, keyboard: false, zIndexOffset: 2000 });
+    const sizer = L.marker(ring[2], { icon: handleIcon('size', 'Drag to make the frame larger or smaller'), draggable: true, keyboard: false, zIndexOffset: 2000 });
+    const show = (f) => {
+      const r = frameCorners(map, f);
+      shade.setLatLngs([WORLD, r]);
+      outline.setLatLngs(r);
+      top?.setLatLngs([r[0], r[1]]);
+      return r;
+    };
+    let dragged = frame;
+    mover.on('drag', () => { dragged = frameMovedTo(frame, mover.getLatLng()); sizer.setLatLng(show(dragged)[2]); });
+    sizer.on('drag', () => { dragged = frameSizedTo(map, frame, sizer.getLatLng()); show(dragged); });
+    const drop = () => saveFrame(dragged);
+    mover.on('dragend', drop);
+    sizer.on('dragend', drop);
+    overlay = L.layerGroup([shade, outline, ...(top ? [top] : []), mover, sizer]).addTo(map);
   }
 
   // ---- loading ----
@@ -260,6 +304,14 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   /** A frame set again from the view stays turned as the frame in use is. */
   const keepTurn = (frame) => (frameInUse()?.rotation ? { ...frame, rotation: frameInUse().rotation } : frame);
 
+  /** Save a change to the frame in use: the COA's own where it has one, else the shared frame. The overlay is redrawn either way. */
+  async function saveFrame(next) {
+    if (coa?.frame) report(await client.send('coa.update', { coaId: coa.id, frame: next }));
+    else report(await client.send('settings.update', { expectedRevision: settings.revision, frame: next }));
+    render();
+  }
+  const onScale = (factor) => { const frame = frameInUse(); if (frame) saveFrame(frameScaled(frame, factor)); };
+
   /** Turn the frame in use (the COA's own, or the shared one) so `degrees` true is at the top. */
   async function onRotation(degrees) {
     const frame = frameInUse();
@@ -268,8 +320,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     const rotation = ((Math.round(degrees) % 360) + 360) % 360;
     const { rotation: _was, ...rest } = frame;
     const next = rotation ? { ...rest, rotation } : rest;
-    if (coa?.frame) report(await client.send('coa.update', { coaId: coa.id, frame: next }));
-    else report(await client.send('settings.update', { expectedRevision: settings.revision, frame: next }));
+    await saveFrame(next);
   }
 
   /** The placed threat model's direction to the top, as its canvas shows it. Only this COA turns: it gets its own frame. */

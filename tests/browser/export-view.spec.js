@@ -1,7 +1,7 @@
 // COA-6a.1: the Export section (frame and marking) and the frame drawn on the map.
 import { describe, it, afterEach, assert, waitFor } from './runner.js';
 import { createTestApp, sandbox, type } from './app-fixture.js';
-import { mountExportView } from '../../src/adapters/ui/views/export-view.js';
+import { mountExportView, frameMovedTo, frameSizedTo, frameCorners } from '../../src/adapters/ui/views/export-view.js';
 import { createSelection } from '../../src/adapters/ui/selection.js';
 import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
 import { mapAreaRatio } from '../../src/adapters/export/slide-layout.js';
@@ -197,6 +197,39 @@ describe('export frame', () => {
     await waitFor(async () => (await t.client.ask('coa.get', { coaId: placed.id })).value.frame?.rotation === 250);
     assert.equal((await t.settings()).frame.rotation, undefined, 'the shared frame is not turned');
     assert.equal(t.panel.querySelector('[name="slides-north-arrow"]').checked, true);
+  });
+
+  it('makes the frame larger and smaller about its centre, and has handles on the map to move and size it (D111)', async () => {
+    const { panel, container, settings } = await mountExport();
+    assert.equal(panel.querySelector('[data-frame-larger]').disabled, true, 'nothing to size yet');
+    button(panel, 'Set shared frame from current view').click();
+    await waitFor(async () => (await settings()).frame);
+    const first = (await settings()).frame;
+    await waitFor(() => container.querySelector('.frame-handle-move') && container.querySelector('.frame-handle-size'));
+    panel.querySelector('[data-frame-larger]').click();
+    await waitFor(async () => (await settings()).frame.width > first.width);
+    const grown = (await settings()).frame;
+    assert.ok(Math.abs(grown.width / first.width - 1.1) < 1e-6);
+    assert.deepEqual(grown.center, first.center);
+    panel.querySelector('[data-frame-smaller]').click();
+    await waitFor(async () => Math.abs((await settings()).frame.width - first.width) < 1e-6);
+    // Hidden with the frame.
+    pick(Object.assign(panel.querySelector('[name="show-frame"]'), {})); panel.querySelector('[name="show-frame"]').checked = false; panel.querySelector('[name="show-frame"]').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => !container.querySelector('.frame-handle-move'));
+  });
+
+  it('moving keeps the size and turn; sizing to a point puts the edge through it, the centre kept, turned or not (D111)', async () => {
+    await mountExport();
+    const frame = { aspect: '16:9', center: { lat: 34, lng: -117 }, width: 0.5, rotation: 30 };
+    assert.deepEqual(frameMovedTo(frame, { lat: 35.1234567891, lng: -476 }), { ...frame, center: { lat: 35.1234568, lng: -116 } });
+    for (const f of [frame, { ...frame, rotation: undefined }]) {
+      const corner = frameCorners(map, f)[2];
+      assert.ok(Math.abs(frameSizedTo(map, f, corner).width - f.width) < 1e-6, 'its own corner: no change');
+      const far = frameCorners(map, { ...f, width: 0.8 })[2];
+      const sized = frameSizedTo(map, f, far);
+      assert.ok(Math.abs(sized.width - 0.8) < 1e-6);
+      assert.deepEqual(sized.center, f.center);
+    }
   });
 
   it('removes its overlay and stops listening on destroy', async () => {
