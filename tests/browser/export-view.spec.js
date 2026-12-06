@@ -157,6 +157,19 @@ describe('export frame', () => {
     assert.equal(second.panel.querySelector('[name="slides-background"]').value, 'usgsTopo');
   });
 
+  it('offers a grid for slides: latitude and longitude, MGRS or none; remembered (D116)', async () => {
+    const prefs = createMemoryPrefs();
+    const first = await mountExport({ prefs });
+    const pick = first.panel.querySelector('[name="slides-grid"]');
+    assert.deepEqual([...pick.options].map((o) => o.textContent), ['Latitude and longitude', 'MGRS', 'None']);
+    assert.equal(pick.value, 'latlng');
+    pick.value = 'mgrs'; pick.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(prefs.get('slidesGrid'), 'mgrs');
+    view.destroy();
+    const second = await mountExport({ prefs });
+    assert.equal(second.panel.querySelector('[name="slides-grid"]').value, 'mgrs');
+  });
+
   it('turns the frame: a bearing typed goes to the top of the slide, the outline on the map turns, North up puts it back (D110)', async () => {
     const { panel, container, settings } = await mountExport();
     button(panel, 'Set shared frame from current view').click();

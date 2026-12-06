@@ -513,3 +513,40 @@ describe('unit extras on the slide (D28)', () => {
     assert.equal(byRole(s(), 'legend-label')[0].text, 'AD Bty (HVT)');
   });
 });
+
+describe('the grid on a map slide (D116)', () => {
+  it('is latitude and longitude unless asked otherwise', () => {
+    const s = slide();
+    assert.ok(byRole(s, 'grid').length > 2);
+    assert.equal(byRole(s, 'grid-mgrs').length, 0);
+    assert.deepEqual(slide({ grid: 'latlng' }).items, s.items);
+  });
+
+  it('draws the MGRS grid: 1 km lines here, numbered along the bottom and left edges, the square named', () => {
+    const s = slide({ grid: 'mgrs' });
+    assert.equal(byRole(s, 'grid').length, 0, 'not both grids');
+    const lines = byRole(s, 'grid-mgrs');
+    assert.ok(lines.length > 30 && lines.length < 120, String(lines.length)); // about 37 km by 20 km at 1 km
+    assert.ok(lines.every((l) => l.kind === 'path' && l.points.length >= 2 && l.points.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))));
+    const labels = byRole(s, 'grid-label');
+    assert.ok(labels.length > 10);
+    assert.ok(labels.every((l) => /^\d\d$/.test(l.text)), 'kilometres within the square');
+    const mapArea = one(s, 'map-area');
+    assert.ok(labels.every((l) => l.x >= mapArea.x && l.x <= mapArea.x + mapArea.w && l.y >= mapArea.y && l.y <= mapArea.y + mapArea.h));
+    assert.ok(labels.some((l) => l.y > mapArea.y + mapArea.h - 30) && labels.some((l) => l.x < mapArea.x + 40), 'along the bottom and the left');
+    assert.ok(byRole(s, 'grid-square').some((l) => /^11S [A-Z]{2}$/.test(l.text)));
+    const wide = slide({ grid: 'mgrs', frame: { ...FRAME, width: 8 } });
+    assert.ok(byRole(wide, 'grid-mgrs').length > 0 && byRole(wide, 'grid-mgrs').length < 80, 'further out: a coarser grid, not a smear');
+  });
+
+  it('draws it turned with the frame, and over a map background', () => {
+    const turned = slide({ grid: 'mgrs', frame: { ...FRAME, rotation: 40 }, basemap: { template: 'https://example.test/{z}/{x}/{y}.png', maxZoom: 16, credit: 'x' } });
+    assert.ok(byRole(turned, 'grid-mgrs').length > 30);
+    assert.ok(byRole(turned, 'grid-label').length > 5);
+  });
+
+  it('can be left off: no lines, no edge labels', () => {
+    const s = slide({ grid: 'none' });
+    assert.equal(byRole(s, 'grid').length + byRole(s, 'grid-mgrs').length + byRole(s, 'grid-label').length, 0);
+  });
+});

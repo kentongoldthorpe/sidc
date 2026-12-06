@@ -17,6 +17,7 @@ import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
 import { tilesFor } from './basemaps.js';
+import { mgrsGridLines, gridLineLabel, toMgrs } from '../../domain/mgrs.js';
 import { avenueOutline, corridorSymbol } from '../../domain/mobility.js';
 import { TASKS, isTask, taskSymbol, sizeTyped as sizeIsTyped } from '../../domain/tactical-task.js';
 
@@ -28,6 +29,10 @@ export const SLIDE_SIZES = Object.freeze({ '16:9': [1920, 1080], '4:3': [1600, 1
 export const COLORS = Object.freeze({ background: '#ffffff', text: '#1c1f1a', muted: '#5b6157', map: '#e6e8e1', grid: '#c4c8bf', border: '#a9ada3' });
 const GRID_STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30];
 const GRID_SPACING_PX = 140;
+/** The grids a map slide can carry (D116). */
+export const SLIDE_GRIDS = Object.freeze({ latlng: 'Latitude and longitude', mgrs: 'MGRS', none: 'None' });
+const MGRS_SPACINGS = [100, 1000, 10000, 100000];
+const MGRS_MIN_PX = 45; // the closest MGRS lines are drawn, at 1080 high
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 /** "230215ZNOV26": day, hour, minute, Z (UTC), month, two-digit year. */
@@ -214,6 +219,67 @@ export function mapAreaRatio(aspect) {
 }
 
 /**
+ * The MGRS grid of a map slide (D116): grid zone boundaries, lines at the closest spacing that stays
+ * readable, each numbered where it meets the bottom edge (eastings) or the left edge (northings),
+ * and the 100 km squares named (or, further out, the grid zones). Each zone has its own grid, so
+ * lines bend and meet at a zone boundary; they are drawn as sampled, not straight.
+ */
+function mgrsGridItems({ box, world, lat, center, toSlide, map, k, basemap }) {
+  if (!(box.south < box.north)) return [];
+  const metresPerPx = (40075016.686 * Math.cos((lat * Math.PI) / 180)) / world;
+  const spacing = MGRS_SPACINGS.find((s) => s / metresPerPx >= MGRS_MIN_PX * k) ?? null;
+  const { zones, lines, squares } = mgrsGridLines(box, spacing);
+  const color = basemap ? 'rgba(20, 24, 18, 0.6)' : '#9aa093';
+  const at = (p) => toSlide(p.lat, p.lng);
+  const items = [];
+  const path = (points, width) => items.push({ kind: 'path', role: 'grid-mgrs', points, closed: false, color, width, dash: null, fill: null });
+  for (const z of zones) {
+    const s0 = Math.max(z.south, box.south);
+    const n0 = Math.min(z.north, box.north);
+    path([at({ lat: s0, lng: z.west }), at({ lat: n0, lng: z.west })], 2.5 * k);
+    for (const edge of [z.south, z.north]) if (edge > box.south && edge < box.north) path([at({ lat: edge, lng: z.west }), at({ lat: edge, lng: z.east })], 2.5 * k);
+  }
+  const size = 16 * k;
+  const said = { kind: 'text', size, weight: 600, color: COLORS.text, align: 'center', halo: '#ffffff' };
+  const inMap = (p, pad) => p.x >= map.x + pad && p.x <= map.x + map.w - pad && p.y >= map.y + pad && p.y <= map.y + map.h - pad;
+  const labels = [];
+  const bottom = map.y + map.h - 14 * k;
+  const left = map.x + 22 * k;
+  for (const line of lines) {
+    const pts = line.points.map(at);
+    path(pts, (spacing < 100000 && line.value % (spacing * 10) === 0 ? 2 : 1) * k);
+    if (spacing >= 100000) continue; // 100 km lines are the squares' edges: the squares are named instead
+    const axis = line.axis === 'e' ? 'y' : 'x';
+    const target = line.axis === 'e' ? bottom : left;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      if ((a[axis] - target) * (b[axis] - target) > 0 || a[axis] === b[axis]) continue;
+      const t = (target - a[axis]) / (b[axis] - a[axis]);
+      const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+      if (inMap(p, 8 * k)) labels.push({ ...said, role: 'grid-label', x: p.x, y: p.y, text: gridLineLabel(line.value, spacing) });
+      break;
+    }
+  }
+  const names = 100000 / metresPerPx >= 220 * k
+    ? squares.map((sq) => ({ p: at(sq.center), text: `${sq.zone}${sq.band} ${sq.id}` }))
+    : zones.map((z) => ({ p: at({ lat: (Math.max(z.south, box.south) + Math.min(z.north, box.north)) / 2, lng: (Math.max(z.west, box.west) + Math.min(z.east, box.east)) / 2 }), text: `${z.zone}${z.band}` }));
+  const named = names.filter(({ p }) => inMap(p, 60 * k));
+  for (const { p, text } of named) labels.push({ ...said, role: 'grid-square', x: p.x, y: p.y, text, size: 26 * k, weight: 700, color: withAlpha(COLORS.text, 0.55) });
+  // Closer in than a square's middle: the square the slide's centre is in, said at the top, in the middle (the north arrow has the corner).
+  const here = named.length ? null : toMgrs(center, 1)?.split(' ').slice(0, 2).join(' ');
+  if (here) labels.unshift({ ...said, role: 'grid-square', x: map.x + map.w / 2, y: map.y + 26 * k, text: here, size: 22 * k, weight: 700 });
+  // A label that would sit on one already placed is left out.
+  const placed = [];
+  for (const label of labels) {
+    const w = label.text.length * label.size * 0.62 + 6 * k;
+    if (placed.some((q) => Math.abs(q.x - label.x) < (q.w + w) / 2 && Math.abs(q.y - label.y) < (q.size + label.size) / 2)) continue;
+    placed.push({ x: label.x, y: label.y, w, size: label.size });
+    items.push(label);
+  }
+  return items;
+}
+
+/**
  * @param {{ coa: { name: string, symbols: object[], graphics: object[] }, frame: object, marking: { text: string, color: string },
  *           dtg: string, symbols: { svg: string, width: number, height: number, anchor: {x:number, y:number} }[],
  *           legendSymbols?: object[] }} input
@@ -222,12 +288,14 @@ export function mapAreaRatio(aspect) {
  *   legend: false leaves the legend box off the slide (D108).
  *   legendOptions: { hidden, added } from the settings (D113): row texts to leave out, and rows of your own.
  *   northArrow: false leaves the north arrow off (D110). frame.rotation turns the map so that bearing is up.
+ *   grid: 'latlng' (lines of latitude and longitude, the default), 'mgrs' (the MGRS grid at the closest spacing that stays readable,
+ *     its lines numbered along the bottom and left edges, D116) or 'none'.
  *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, legendOptions = null, basemap = null, northArrow = true }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, legendOptions = null, basemap = null, northArrow = true, grid = 'latlng' }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -268,17 +336,19 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const south = latAt(cy + (reach || map.h / 2), world);
   const labelSize = 16 * k;
   const fits = (x, y, text) => x + text.length * labelSize * 0.62 <= map.x + map.w && y - labelSize / 2 >= map.y;
-  if (turn && !basemap) { // slanted lines, no edge labels: the north arrow says which way they run
+  const latLngGrid = grid === 'latlng';
+  if (grid === 'mgrs') items.push(...mgrsGridItems({ box: { south: Math.max(-80, south), north: Math.min(84, north), west, east }, world, lat: frame.center.lat, center: frame.center, toSlide, map, k, basemap }));
+  if (latLngGrid && turn && !basemap) { // slanted lines, no edge labels: the north arrow says which way they run
     for (const lng of linesBetween(west, east, step)) { const a = toSlide(north, lng); const b = toSlide(south, lng); items.push({ kind: 'line', role: 'grid', x1: a.x, y1: a.y, x2: b.x, y2: b.y, color: COLORS.grid, width: 1 }); }
     for (const lat of linesBetween(south, north, step)) { const a = toSlide(lat, west); const b = toSlide(lat, east); items.push({ kind: 'line', role: 'grid', x1: a.x, y1: a.y, x2: b.x, y2: b.y, color: COLORS.grid, width: 1 }); }
   }
-  for (const lng of turn ? [] : linesBetween(west, east, step)) {
+  for (const lng of turn || !latLngGrid ? [] : linesBetween(west, east, step)) {
     const { x } = toSlide(frame.center.lat, lng);
     if (!basemap) items.push({ kind: 'line', role: 'grid', x1: x, y1: map.y, x2: x, y2: map.y + map.h, color: COLORS.grid, width: 1 });
     const label = { x: x + 4 * k, y: map.y + map.h - 10 * k, text: degrees(wrapLng(lng), step, 'E', 'W') };
     if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: basemap ? COLORS.text : COLORS.muted, align: 'left', ...(basemap ? { halo: '#ffffff' } : {}) });
   }
-  for (const lat of turn ? [] : linesBetween(south, north, step)) {
+  for (const lat of turn || !latLngGrid ? [] : linesBetween(south, north, step)) {
     const { y } = toSlide(lat, frame.center.lng);
     if (!basemap) items.push({ kind: 'line', role: 'grid', x1: map.x, y1: y, x2: map.x + map.w, y2: y, color: COLORS.grid, width: 1 });
     const label = { x: map.x + 6 * k, y: y - 10 * k, text: degrees(lat, step, 'N', 'S') };

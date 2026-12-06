@@ -6,7 +6,7 @@ import { coalesce } from './coalesce.js';
 import { createMemoryPrefs } from '../prefs.js';
 import { ASPECTS } from '../../../domain/frame.js';
 import { textColorOn } from '../../export/colors.js';
-import { layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../export/slide-layout.js';
+import { SLIDE_GRIDS, layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../export/slide-layout.js';
 import { LEGEND_MARKS, LEGEND_TEXT_MAX } from '../../../domain/settings.js';
 import { withLayers, asShownOnMap } from '../layers-store.js';
 import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/paint-slide.js';
@@ -144,6 +144,11 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   const backgroundPick = el('select', { attrs: { name: 'slides-background' }, on: { change: (e) => { background = e.target.value; prefs.set('slidesBackground', background); } } },
     ...BACKGROUNDS.map(([key, label]) => el('option', { attrs: { value: key }, text: label })));
   backgroundPick.value = background;
+  // D116: the grid drawn on a map slide.
+  let slideGrid = Object.hasOwn(SLIDE_GRIDS, prefs.get('slidesGrid', 'latlng')) ? prefs.get('slidesGrid', 'latlng') : 'latlng';
+  const gridPick = el('select', { attrs: { name: 'slides-grid' }, on: { change: (e) => { slideGrid = e.target.value; prefs.set('slidesGrid', slideGrid); } } },
+    ...Object.entries(SLIDE_GRIDS).map(([key, label]) => el('option', { attrs: { value: key }, text: label })));
+  gridPick.value = slideGrid;
   const basemapInUse = () => BASEMAPS[background === 'map' ? prefs.get('baseLayer', 'grid') : background] ?? null;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
@@ -214,6 +219,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' })),
       el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' })),
       el('label', { class: 'check' }, northToggle, el('span', { text: 'Include a north arrow' })),
+      el('label', { class: 'field' }, el('span', { text: 'Grid' }), gridPick),
       el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
       el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
     el('fieldset', { class: 'group', dataset: { legendEditor: '' } }, el('legend', { text: 'Legend' }),
@@ -414,7 +420,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, legendOptions: settings?.legend ?? null, basemap: basemapInUse(), northArrow,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, legendOptions: settings?.legend ?? null, basemap: basemapInUse(), northArrow, grid: slideGrid,
     });
     const canvas = await paintSlide(slide, root.ownerDocument);
     const missing = Number(canvas.dataset.missingTiles ?? 0);
