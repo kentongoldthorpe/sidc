@@ -6,6 +6,7 @@ import { mountOrbatView } from '../../src/adapters/ui/views/orbat-view.js';
 import { createActiveCoa } from '../../src/adapters/ui/active-coa.js';
 import { createSelection } from '../../src/adapters/ui/selection.js';
 import { createPicker } from '../../src/adapters/ui/map-picker.js';
+import { unzip } from '../../src/adapters/files/shapefile.js';
 
 let cleanups = [];
 afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
@@ -243,7 +244,7 @@ describe('the order of battle as a chart (D94)', () => {
     const host = sandbox();
     const saved = [];
     const view = mountOrbatView({ client, root: host, activeCoa, picker: createPicker(), now: () => '2026-12-03T12:00:00Z',
-      saveFile: async (blob, name) => { saved.push({ name, type: blob.type, size: blob.size }); } });
+      saveFile: async (blob, name) => { saved.push({ name, type: blob.type, size: blob.size, blob }); } });
     cleanups.push(() => { view.destroy(); activeCoa.destroy(); host.remove(); });
     await activeCoa.ready; await view.ready;
     await waitFor(() => host.querySelector('[data-orbat-unit="2-21"]'));
@@ -262,5 +263,19 @@ describe('the order of battle as a chart (D94)', () => {
     await waitFor(() => saved.length === 2);
     assert.match(saved[1].name, /^1-21-21-bde-order-of-battle_/);
     await waitFor(() => /3 of 3 units\.$/.test(host.querySelector('[data-orbat-chart-status]').textContent));
+    // D104: the same chart as a PowerPoint slide of separate objects: one picture (SVG) per unit.
+    saved.length = 0;
+    host.querySelector('[data-orbat-chart-pptx]').click();
+    await waitFor(() => saved.length === 1, { message: 'the PowerPoint slide is saved' });
+    assert.match(saved[0].name, /^1-21-21-bde-order-of-battle_031200ZDEC26\.pptx$/);
+    assert.equal(saved[0].type, 'application/vnd.openxmlformats-officedocument.presentationml.presentation');
+    const files = unzip(new Uint8Array(await saved[0].blob.arrayBuffer()));
+    const xml = new TextDecoder().decode(await files.get('ppt/slides/slide1.xml')());
+    assert.equal((xml.match(/<p:pic>/g) ?? []).length, 3, 'one picture per unit');
+    assert.equal((xml.match(/asvg:svgBlip/g) ?? []).length, 3, 'each holding its SVG');
+    assert.match(xml, /<a:t>A\/1-21<\/a:t>/);
+    const png = await files.get('ppt/media/image1.png')();
+    assert.deepEqual([...png.slice(0, 4)], [137, 80, 78, 71], 'with a PNG beside it');
+    assert.match(new TextDecoder().decode(await files.get('ppt/media/image1.svg')()), /^<svg/);
   });
 });

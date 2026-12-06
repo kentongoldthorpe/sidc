@@ -46,11 +46,12 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
     ...CHART_LEVELS.map((n) => el('option', { attrs: { value: String(n) }, text: n ? `${n} levels` : 'All levels' })));
   chartLevels.value = String(prefs?.get('orbatChartLevels', 3) ?? 3);
   chartLevels.addEventListener('change', () => prefs?.set('orbatChartLevels', Number(chartLevels.value)));
-  const chartButton = el('button', { attrs: { type: 'button' }, dataset: { orbatChart: '' }, text: 'Export chart (PNG)', on: { click: onChart } });
+  const chartButton = el('button', { attrs: { type: 'button' }, dataset: { orbatChart: '' }, text: 'Export chart (PNG)', on: { click: () => onChart('png') } });
+  const chartPptxButton = el('button', { attrs: { type: 'button', title: 'One slide of separate objects: each symbol a picture (SVG), each name a text box, to rearrange in PowerPoint' }, dataset: { orbatChartPptx: '' }, text: 'Export chart (PowerPoint)', on: { click: () => onChart('pptx') } });
   const chartStatus = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { orbatChartStatus: '' } });
   const chartBox = el('fieldset', { class: 'group', dataset: { orbatChartBox: '' } }, el('legend', { text: 'Chart' }),
     el('p', { class: 'hint', text: 'The order of battle as a line chart on a slide: each unit under the one named as its higher formation. Start at one unit to chart it alone; fewer levels keep a large force readable.' }),
-    el('div', { class: 'row' }, chartStart, chartLevels), el('div', { class: 'actions' }, chartButton), chartStatus);
+    el('div', { class: 'row' }, chartStart, chartLevels), el('div', { class: 'actions' }, chartButton, chartPptxButton), chartStatus);
   const table = el('ul', { class: 'graphic-items', dataset: { orbatUnits: '' }, attrs: { 'aria-label': 'Units of the order of battle' } });
   const editor = el('div', {});
   // Import (D56): ORBAT sheets from any workbook, or a CSV in their columns, added to this project.
@@ -149,13 +150,13 @@ export function mountOrbatView({ client, root, activeCoa, picker, summary = null
       equipmentLine(u) ? el('p', { class: 'hint orbat-equipment', dataset: { orbatEquipment: '' }, text: equipmentLine(u) }) : null)));
   }
 
-  async function onChart() {
+  async function onChart(format) {
     const o = current();
     if (!o) return;
-    chartButton.disabled = true;
+    chartButton.disabled = true; chartPptxButton.disabled = true;
     chartStatus.textContent = 'Making the chart…';
-    const result = await exportOrbatChart({ client, orbat: o, start: chartStart.value, levels: Number(chartLevels.value), saveFile, doc: root.ownerDocument, now });
-    chartButton.disabled = false;
+    const result = await exportOrbatChart({ client, orbat: o, start: chartStart.value, levels: Number(chartLevels.value), format, saveFile, doc: root.ownerDocument, now });
+    chartButton.disabled = false; chartPptxButton.disabled = false;
     if (destroyed) return;
     chartStatus.textContent = !result.ok ? result.message
       : `Exported ${result.fileName}: ${result.shown} of ${result.total} units${result.scale < 0.55 ? '. It is small at this size: show fewer levels, or start at one unit.' : '.'}`;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Order of battle chart to PowerPoint** (D104): *Export chart (PowerPoint)*, beside *Export chart (PNG)*, saves the chart as one `.pptx` slide made of separate objects: each unit's symbol is its own picture (SVG, so it stays sharp at any size), each name a text box, each connecting line a line. Move, resize, delete or regroup them in PowerPoint. A PNG of each symbol is stored beside its SVG for versions of PowerPoint older than 2016.
 - **Sheets: move a row up or down**: *Move up* and *Move down* (Alt+Up, Alt+Down) swap the selected row with its neighbour, to change the order of rows without retyping them.
 - **Sheets: edit the workbook's tables in the app** (D103): a fourth workspace, *Sheets*, beside Map, Threat models and Weather, for where there is no Excel. Pick a sheet and it shows as a grid: click a cell and type (Enter goes down, Tab right), paste rows copied from a spreadsheet, *Add row*, *Delete row*, *Undo*. Changed cells are yellow. Nothing changes until *Check and apply…*: a mistake is listed by sheet, row and column and marked red; otherwise every change is listed first, as when a workbook edited in Excel is opened. The `id` column and the Weapons sheet are to read.
 - **Add unit remembers the last unit** (D102): in the Orders of battle section, the form for a new unit starts with the symbol, higher formation, quantity, unit type and equipment of the unit you saved last, so a run of similar units needs only the name. The name, staff comments and HVT mark start empty. It is remembered until the page is reloaded.
