@@ -1,5 +1,6 @@
 // Export view (driving adapter): the slide frame (shared, or a COA's own), its aspect ratio, the
 // classification marking, and the frame drawn on the map with the outside shaded.
+import { BASEMAPS } from '../../export/basemaps.js';
 import { el, describeError } from './dom.js';
 import { coalesce } from './coalesce.js';
 import { createMemoryPrefs } from '../prefs.js';
@@ -107,6 +108,13 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   let withLegend = prefs.get('slidesLegend', true) !== false; // D108
   const legendToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-legend' }, on: { change: (e) => { withLegend = e.target.checked; prefs.set('slidesLegend', withLegend); } } });
   legendToggle.checked = withLegend;
+  // D109: the slide's background: the plain grid, a map service, or whichever the map is showing.
+  const BACKGROUNDS = [['plain', 'Plain grid'], ['map', 'As on the map'], ...Object.entries(BASEMAPS).map(([key, b]) => [key, b.label])];
+  let background = BACKGROUNDS.some(([key]) => key === prefs.get('slidesBackground', 'plain')) ? prefs.get('slidesBackground', 'plain') : 'plain';
+  const backgroundPick = el('select', { attrs: { name: 'slides-background' }, on: { change: (e) => { background = e.target.value; prefs.set('slidesBackground', background); } } },
+    ...BACKGROUNDS.map(([key, label]) => el('option', { attrs: { value: key }, text: label })));
+  backgroundPick.value = background;
+  const basemapInUse = () => BASEMAPS[background === 'map' ? prefs.get('baseLayer', 'grid') : background] ?? null;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -151,7 +159,9 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('div', { class: 'actions' }, exportPng, exportAll),
       el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
       el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' })),
-      el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' }))),
+      el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' })),
+      el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
+      el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -256,9 +266,12 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, basemap: basemapInUse(),
     });
-    return { ok: true, png: await canvasToPng(await paintSlide(slide, root.ownerDocument)), fileName: slideFileName(target.name, dtg) };
+    const canvas = await paintSlide(slide, root.ownerDocument);
+    const missing = Number(canvas.dataset.missingTiles ?? 0);
+    const note = missing === 0 ? '' : missing === Number(canvas.dataset.tiles) ? ' The map background did not load (no internet, or outside its coverage): the slide has a plain background.' : ` ${missing} of ${canvas.dataset.tiles} pieces of the map background did not load: those parts are plain.`;
+    return { ok: true, png: await canvasToPng(canvas), fileName: slideFileName(target.name, dtg), note };
   }
 
   /** Run an export with the buttons disabled and errors reported in the status line. */
@@ -286,7 +299,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       const slide = await renderSlide(latest.value, latest.value.frame ?? settings.frame, formatDtg(new Date().toISOString()));
       if (!slide.ok) return slide.message;
       await saveFile(slide.png, slide.fileName);
-      return `Exported ${slide.fileName}`;
+      return `Exported ${slide.fileName}.${slide.note}`;
     });
   }
 
@@ -299,6 +312,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       const ids = listed.value.filter((x) => !x.layer).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((x) => x.id); // a slide per COA; layers go under each
       const dtg = formatDtg(new Date().toISOString());
       let count = 0;
+      let note = '';
       for (const id of ids) {
         const loaded = await client.ask('coa.get', { coaId: id });
         if (!loaded.ok) return describeError(loaded.error);
@@ -306,9 +320,10 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
         const slide = await renderSlide(loaded.value, frame, dtg);
         if (!slide.ok) return `${loaded.value.name}: ${slide.message}`;
         await saveFile(slide.png, slide.fileName);
+        note ||= slide.note;
         count += 1;
       }
-      return `Exported ${count} slide${count === 1 ? '' : 's'}`;
+      return `Exported ${count} slide${count === 1 ? '' : 's'}.${note}`;
     });
   }
 

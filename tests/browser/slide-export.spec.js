@@ -46,6 +46,24 @@ describe('painting a slide', () => {
     assert.equal(hex(pixel(canvas, 110, 110)), '#ff0000', 'unit symbol');
   });
 
+  it('draws background map tiles, leaves out one that does not load and says how many, and can still be saved (D109)', async () => {
+    const tile = document.createElement('canvas');
+    tile.width = 8; tile.height = 8;
+    const c = tile.getContext('2d'); c.fillStyle = '#0000ff'; c.fillRect(0, 0, 8, 8);
+    const canvas = await paintSlide({
+      width: 200, height: 100,
+      items: [
+        { kind: 'rect', role: 'map-area', x: 0, y: 0, w: 200, h: 100, fill: '#ffffff' },
+        { kind: 'image', role: 'basemap', href: tile.toDataURL('image/png'), x: 0, y: 0, w: 100, h: 100 },
+        { kind: 'image', role: 'basemap', href: 'data:image/png;base64,AAAA', x: 100, y: 0, w: 100, h: 100 },
+      ],
+    });
+    assert.equal(hex(pixel(canvas, 50, 50)), '#0000ff', 'the tile, stretched to its place');
+    assert.equal(hex(pixel(canvas, 150, 50)), '#ffffff', 'the missing one is plain');
+    assert.deepEqual([canvas.dataset.tiles, canvas.dataset.missingTiles], ['2', '1']);
+    assert.ok((await canvasToPng(canvas)).size > 0);
+  });
+
   it('clips units to the map area', async () => {
     const canvas = await paintSlide(slide);
     assert.equal(hex(pixel(canvas, 245, 110)), '#ff0000', 'inside part drawn');

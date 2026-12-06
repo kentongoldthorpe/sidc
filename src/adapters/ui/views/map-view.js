@@ -1,5 +1,6 @@
 // Map view (driving adapter): base layers, the selected COA's units as milsymbol markers, and
 // drag-to-move. Talks to the app only through the app client; redraws from coa.* / symbol.* events.
+import { BASEMAPS } from '../../export/basemaps.js';
 import { coaAsShown } from '../../../domain/task-org.js';
 import { createGridLayer } from './grid-layer.js';
 import { createMgrsLayer } from './mgrs-layer.js';
@@ -35,13 +36,10 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
 
   // ---- layers and controls ----
   const grid = createGridLayer(L, { lineColor: cssVar('--color-border', '#a9ada3'), labelColor: cssVar('--color-text-muted', '#5b6157') });
-  const osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  });
-  // The USGS National Map's base maps (public domain; United States only): the topographic map, and imagery.
-  const usgs = (service) => L.tileLayer(`https://basemap.nationalmap.gov/arcgis/rest/services/${service}/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 16, maxZoom: 19, attribution: 'USGS The National Map' });
-  const baseLayers = { grid: { label: 'Grid', layer: grid }, osm: { label: 'OSM', layer: osm }, usgsTopo: { label: 'USGS topo', layer: usgs('USGSTopo') }, usgsImagery: { label: 'Imagery', layer: usgs('USGSImageryOnly') } };
+  // OpenStreetMap, and the USGS National Map's base maps (public domain; United States only): the topographic map, and imagery.
+  // The same list gives slides their background (D109).
+  const tiles = (key) => L.tileLayer(BASEMAPS[key].template, { ...(BASEMAPS[key].maxZoom < 19 ? { maxNativeZoom: BASEMAPS[key].maxZoom } : {}), maxZoom: 19, attribution: key === 'osm' ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' : BASEMAPS[key].credit });
+  const baseLayers = { grid: { label: 'Grid', layer: grid }, ...Object.fromEntries(Object.keys(BASEMAPS).map((key) => [key, { label: BASEMAPS[key].label, layer: tiles(key) }])) };
   let base = prefs.get('baseLayer', 'grid') in baseLayers ? prefs.get('baseLayer', 'grid') : 'grid';
   const useBase = (key) => {
     for (const [k, { layer }] of Object.entries(baseLayers)) {
@@ -244,7 +242,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
       map.off('click', onMapClick);
       document.removeEventListener('keydown', onKeydown);
       map.getContainer().classList.remove('is-picking', 'units-translucent');
-      [units, grid, osm, mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
+      [units, ...Object.values(baseLayers).map((b) => b.layer), mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
       layersRoot?.replaceChildren();
     },
   };

@@ -307,6 +307,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Symbol size** (D107): `layers-store.js` holds `symbolScale` (pref, `SYMBOL_SCALES`); set from `layers-view.js` or the `template-canvas.js` bar; read by `map-view.js`, `template-canvas.js` (through `createIconCache`'s `look.scale` in `drawing.js`), `export-view.js` and `template-slide-export.js`.
 
+**Slide options** (D108, D109): `layoutSlide` takes `legend: false` and `basemap` (an entry of `BASEMAPS`, `src/adapters/export/basemaps.js`, which also gives the map its tile layers). Tiles are `image` items with `href`; `paint-slide.js` loads them cross-origin and reports misses in `canvas.dataset.missingTiles`.
+
 **Attaching equipment** (D105): `moveEquipment` in `src/domain/equipment.js` moves a count of one equipment item from one unit to another (pure; units are anything with `id` and `details.equipment`). The threat model unit editor lists a unit's equipment with the range ring each item brings and calls it through `store.saveTemplate`.
 
 **PowerPoint export** (D104): `src/adapters/export/pptx.js` `slidePptx(slide, { pngOf })` writes a slide display list as a one-slide `.pptx` of separate objects (pictures holding SVG with a PNG fallback, text boxes, lines, freeforms). Pure apart from the `pngOf` callback, which the view supplies (`svgToPng` on a canvas). Used by `views/orbat-chart-export.js` (`format: 'pptx'`).

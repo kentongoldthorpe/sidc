@@ -135,6 +135,23 @@ describe('map area', () => {
   });
 });
 
+describe('background map (D109)', () => {
+  it('draws the map\'s tiles under everything else on the map, without grid lines, and credits the source', () => {
+    const plain = slide();
+    const s = slide({ basemap: { template: 'https://tiles.example/{z}/{x}/{y}.png', maxZoom: 19, credit: 'Example maps' } });
+    const map = one(s, 'map-area');
+    const tiles = byRole(s, 'basemap');
+    assert.ok(tiles.length > 0 && tiles.every((t) => t.kind === 'image' && /^https:\/\/tiles\.example\/\d+\/\d+\/\d+\.png$/.test(t.href)));
+    assert.ok(Math.min(...tiles.map((t) => t.x)) <= map.x && Math.max(...tiles.map((t) => t.x + t.w)) >= map.x + map.w);
+    const index = (role) => s.items.findIndex((i) => i.role === role);
+    assert.ok(index('basemap') > index('map-area') && s.items.findLastIndex((i) => i.role === 'basemap') < index('unit'));
+    assert.equal(byRole(s, 'grid').length, 0);
+    assert.equal(byRole(s, 'grid-label').length, byRole(plain, 'grid-label').length, 'the edge labels stay');
+    assert.equal(one(s, 'basemap-credit').text, 'Example maps');
+    assert.equal(byRole(plain, 'basemap').length, 0);
+  });
+});
+
 describe('legend', () => {
   it('is left off when the export says so; the rest of the slide is the same (D108)', () => {
     const withIt = slide();

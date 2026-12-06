@@ -144,6 +144,19 @@ describe('export frame', () => {
     assert.equal(second.panel.querySelector('[name="slides-legend"]').checked, false);
   });
 
+  it('offers a map background for slides: plain, as on the map, or a map service; remembered (D109)', async () => {
+    const prefs = createMemoryPrefs();
+    const first = await mountExport({ prefs });
+    const pick = first.panel.querySelector('[name="slides-background"]');
+    assert.deepEqual([...pick.options].map((o) => o.textContent), ['Plain grid', 'As on the map', 'OSM', 'USGS topo', 'Imagery']);
+    assert.equal(pick.value, 'plain');
+    pick.value = 'usgsTopo'; pick.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(prefs.get('slidesBackground'), 'usgsTopo');
+    view.destroy();
+    const second = await mountExport({ prefs });
+    assert.equal(second.panel.querySelector('[name="slides-background"]').value, 'usgsTopo');
+  });
+
   it('removes its overlay and stops listening on destroy', async () => {
     const { panel, container, other } = await mountExport();
     button(panel, 'Set shared frame from current view').click();

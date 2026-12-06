@@ -12,7 +12,20 @@ async function loadImages(svgs) {
   return images;
 }
 
+/** Load each background map tile once (D109). The server must allow other sites to read it, or the canvas could not be saved; a tile that does not load is left out. */
+async function loadTiles(hrefs) {
+  const images = new Map();
+  await Promise.all([...new Set(hrefs)].map(async (href) => {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.src = href;
+    try { await image.decode(); images.set(href, image); } catch { /* offline, or outside the map's coverage */ }
+  }));
+  return images;
+}
+
 /**
+ * The canvas says how many background tiles did not load in `dataset.missingTiles` (of `dataset.tiles`).
  * @param {{ width: number, height: number, items: object[] }} slide
  * @param {Document} [doc]
  * @returns {Promise<HTMLCanvasElement>}
@@ -22,7 +35,11 @@ export async function paintSlide(slide, doc = document) {
   canvas.width = slide.width;
   canvas.height = slide.height;
   const ctx = canvas.getContext('2d');
-  const images = await loadImages(slide.items.filter((i) => i.kind === 'image').map((i) => i.svg));
+  const pictures = slide.items.filter((i) => i.kind === 'image');
+  const [images, tiles] = await Promise.all([loadImages(pictures.filter((i) => !i.href).map((i) => i.svg)), loadTiles(pictures.filter((i) => i.href).map((i) => i.href))]);
+  const wanted = new Set(pictures.filter((i) => i.href).map((i) => i.href)).size;
+  canvas.dataset.tiles = String(wanted);
+  canvas.dataset.missingTiles = String(wanted - tiles.size);
 
   for (const item of slide.items) {
     switch (item.kind) {
@@ -66,7 +83,7 @@ export async function paintSlide(slide, doc = document) {
         ctx.setLineDash([]);
         break;
       case 'image': {
-        const image = images.get(item.svg);
+        const image = item.href ? tiles.get(item.href) : images.get(item.svg);
         if (image) {
           ctx.globalAlpha = item.alpha ?? 1; // a faded start position (template slides)
           ctx.drawImage(image, item.x, item.y, item.w, item.h);

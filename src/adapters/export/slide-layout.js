@@ -15,6 +15,7 @@ import { graphicColor, graphicText, shapeOf } from '../../domain/graphic.js';
 import { sectorOutlineGeo, destination } from '../../domain/geodesy.js';
 import { coverageGraphics } from '../../domain/weapon.js';
 import { terrainLegend } from '../../domain/terrain.js';
+import { tilesFor } from './basemaps.js';
 import { avenueOutline, corridorSymbol } from '../../domain/mobility.js';
 import { TASKS, isTask, taskSymbol, sizeTyped as sizeIsTyped } from '../../domain/tactical-task.js';
 
@@ -213,11 +214,12 @@ export function mapAreaRatio(aspect) {
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
  *   legend: false leaves the legend box off the slide (D108).
+ *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, basemap = null }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -238,6 +240,9 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
 
   items.push({ kind: 'rect', role: 'map-area', x: map.x, y: map.y, w: map.w, h: map.h, fill: COLORS.map });
   items.push({ kind: 'clip-start', x: map.x, y: map.y, w: map.w, h: map.h });
+  if (basemap) { // D109: the topographic map or imagery, as tiles; the painter leaves out any that do not load
+    for (const tile of tilesFor({ world, cx, cy, box: map, template: basemap.template, maxZoom: basemap.maxZoom })) items.push({ kind: 'image', role: 'basemap', ...tile });
+  }
 
   // Grid: lines and edge labels (only labels that fit inside the map: no half-cut "117.10°V").
   const step = GRID_STEPS.find((g) => g >= (360 / world) * GRID_SPACING_PX) ?? 30;
@@ -249,15 +254,15 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const fits = (x, y, text) => x + text.length * labelSize * 0.62 <= map.x + map.w && y - labelSize / 2 >= map.y;
   for (const lng of linesBetween(west, east, step)) {
     const { x } = toSlide(frame.center.lat, lng);
-    items.push({ kind: 'line', role: 'grid', x1: x, y1: map.y, x2: x, y2: map.y + map.h, color: COLORS.grid, width: 1 });
+    if (!basemap) items.push({ kind: 'line', role: 'grid', x1: x, y1: map.y, x2: x, y2: map.y + map.h, color: COLORS.grid, width: 1 });
     const label = { x: x + 4 * k, y: map.y + map.h - 10 * k, text: degrees(wrapLng(lng), step, 'E', 'W') };
-    if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: COLORS.muted, align: 'left' });
+    if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: basemap ? COLORS.text : COLORS.muted, align: 'left', ...(basemap ? { halo: '#ffffff' } : {}) });
   }
   for (const lat of linesBetween(south, north, step)) {
     const { y } = toSlide(lat, frame.center.lng);
-    items.push({ kind: 'line', role: 'grid', x1: map.x, y1: y, x2: map.x + map.w, y2: y, color: COLORS.grid, width: 1 });
+    if (!basemap) items.push({ kind: 'line', role: 'grid', x1: map.x, y1: y, x2: map.x + map.w, y2: y, color: COLORS.grid, width: 1 });
     const label = { x: map.x + 6 * k, y: y - 10 * k, text: degrees(lat, step, 'N', 'S') };
-    if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: COLORS.muted, align: 'left' });
+    if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: basemap ? COLORS.text : COLORS.muted, align: 'left', ...(basemap ? { halo: '#ffffff' } : {}) });
   }
 
   // Lines, areas and range rings: over the grid, under the units (the clip trims what sticks out).
@@ -281,6 +286,7 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
       items.push({ kind: 'text', role: 'hvt-text', id: unit.id, x: p.x, y: by + bh / 2, text: 'HVT', size: 16 * k, weight: 700, color: '#ffffff', align: 'center' });
     }
   });
+  if (basemap?.credit) items.push({ kind: 'text', role: 'basemap-credit', x: map.x + map.w - 8 * k, y: map.y + map.h - 12 * k, text: basemap.credit, size: 14 * k, weight: 400, color: COLORS.text, align: 'right', halo: '#ffffff' });
   items.push({ kind: 'clip-end' });
 
   const done = () => ({ width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items });
