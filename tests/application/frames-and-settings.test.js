@@ -3,6 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness, okValue, errorOf, problemFields } from '../support/app-harness.js';
+import { InMemoryDocumentRepository } from '../../src/adapters/persistence/in-memory-document-repository.js';
 
 const FRAME = { aspect: '4:3', center: { lat: 34.1, lng: -117.3 }, width: 0.5 };
 const DEFAULT_MARKING = { text: 'UNCLASSIFIED', color: '#007a33' };
@@ -18,6 +19,30 @@ describe('settings.get', () => {
   it('starts with no shared frame and the default UNCLASSIFIED (green) marking', async () => {
     const settings = okValue(await createHarness().query('settings.get'));
     assert.deepEqual(settings, { revision: 0, frame: null, marking: DEFAULT_MARKING });
+  });
+});
+
+describe('a customised legend (D113)', () => {
+  const LEGEND = { hidden: ['1-22 IN', 'Restricted terrain'], added: [{ text: 'Obstacle belt', color: '#00882E', mark: 'dashed' }] };
+
+  it('is kept in the settings (text trimmed, colour lower-cased), goes with a project file, and null or an empty one clears it', async () => {
+    const h = createHarness();
+    const saved = okValue(await h.dispatch('settings.update', { expectedRevision: 0, legend: { hidden: [' 1-22 IN ', '1-22 IN', 'Restricted terrain'], added: [{ ...LEGEND.added[0], text: ' Obstacle belt ' }] } }));
+    assert.deepEqual(saved.legend, { hidden: LEGEND.hidden, added: [{ text: 'Obstacle belt', color: '#00882e', mark: 'dashed' }] });
+    const doc = okValue(await h.query('project.export'));
+    assert.deepEqual(doc.settings.legend, saved.legend);
+    const docs = new InMemoryDocumentRepository();
+    const project = okValue(await createHarness({ documentRepository: docs }).dispatch('project.import', { document: { ...doc, name: 'Shared' } }));
+    assert.deepEqual(okValue(await createHarness({ documentRepository: docs, projectId: project.id }).query('settings.get')).legend, saved.legend);
+    const cleared = okValue(await h.dispatch('settings.update', { expectedRevision: 1, legend: { hidden: [], added: [] } }));
+    assert.equal('legend' in cleared, false);
+  });
+
+  it('refuses rows that are not a text, a colour and a mark, and unknown fields', async () => {
+    const h = createHarness();
+    const bad = (legend) => h.dispatch('settings.update', { expectedRevision: 0, legend });
+    assert.deepEqual(problemFields(errorOf(await bad({ added: [{ text: '', color: 'red', mark: 'star' }] }), 'VALIDATION_FAILED')), ['legend.added[0].text', 'legend.added[0].color', 'legend.added[0].mark']);
+    assert.deepEqual(problemFields(errorOf(await bad({ hidden: [3], other: 1 }), 'VALIDATION_FAILED')), ['legend.other', 'legend.hidden']);
   });
 });
 

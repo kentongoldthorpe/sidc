@@ -57,6 +57,14 @@ describe('the sheet convention', () => {
 });
 
 describe('the workbook', () => {
+  it('carries the customised legend and a turned frame with the slide settings (D110, D113)', async () => {
+    const { doc } = await project();
+    const settings = { ...doc.settings, frame: { aspect: '16:9', center: { lat: 38.9, lng: -77 }, width: 0.4, rotation: 250 }, legend: { hidden: ['1 MRC'], added: [{ text: 'Obstacle belt', color: '#00882e', mark: 'dashed' }] } };
+    const plan = planWorkbook(await roundTrip({ ...doc, settings }), { newId });
+    assert.deepEqual(plan.project.settings, settings);
+    assert.deepEqual(plan.problems, []);
+  });
+
   it('opens untouched to exactly the project, with no edits', async () => {
     const { doc } = await project();
     const plan = planWorkbook(await roundTrip(doc), { newId });

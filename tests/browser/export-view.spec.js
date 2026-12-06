@@ -232,6 +232,35 @@ describe('export frame', () => {
     }
   });
 
+  it('customises the legend: untick a row to leave it out, add a row of your own, remove it again; kept in the settings (D113)', async () => {
+    const t = await mountExport();
+    await t.client.send('symbol.add', { coaId: t.coa.id, sidc: '10031000001211000000', position: { lat: 34, lng: -117 }, label: '1-22 IN' });
+    await t.client.send('symbol.add', { coaId: t.coa.id, sidc: '10031000001211000000', position: { lat: 34.1, lng: -117 }, label: '2-22 IN' });
+    const rows = () => [...t.panel.querySelectorAll('[data-legend-rows] input[name="legend-row"]')];
+    await waitFor(() => rows().length === 2, { message: 'a row per unit' });
+    assert.deepEqual(rows().map((r) => [r.value, r.checked]), [['1-22 IN', true], ['2-22 IN', true]]);
+    assert.equal(t.panel.querySelector('[data-legend-reset]').hidden, true);
+    rows()[0].checked = false; rows()[0].dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(async () => (await t.settings()).legend?.hidden.length === 1);
+    assert.deepEqual((await t.settings()).legend, { hidden: ['1-22 IN'], added: [] });
+    await waitFor(() => rows()[0].checked === false && !t.panel.querySelector('[data-legend-reset]').hidden);
+    // A row of your own.
+    type(t.panel.querySelector('[name="legend-add-text"]'), 'Obstacle belt');
+    t.panel.querySelector('[name="legend-add-mark"]').value = 'dashed';
+    t.panel.querySelector('[name="legend-add-color"]').value = '#00882e';
+    t.panel.querySelector('[data-legend-add]').click();
+    await waitFor(async () => (await t.settings()).legend?.added.length === 1);
+    assert.deepEqual((await t.settings()).legend.added, [{ text: 'Obstacle belt', color: '#00882e', mark: 'dashed' }]);
+    await waitFor(() => /Obstacle belt \(dashed line\)/.test(t.panel.querySelector('[data-legend-added]').textContent));
+    assert.equal(t.panel.querySelector('[name="legend-add-text"]').value, '');
+    // Everything back.
+    t.panel.querySelector('[data-legend-added] button').click();
+    await waitFor(async () => (await t.settings()).legend?.added.length === 0);
+    t.panel.querySelector('[data-legend-reset]').click();
+    await waitFor(async () => (await t.settings()).legend === undefined, { message: 'nothing customised: no field' });
+    await waitFor(() => rows().every((r) => r.checked));
+  });
+
   it('removes its overlay and stops listening on destroy', async () => {
     const { panel, container, other } = await mountExport();
     button(panel, 'Set shared frame from current view').click();

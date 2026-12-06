@@ -220,13 +220,14 @@ export function mapAreaRatio(aspect) {
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
  *   legend: false leaves the legend box off the slide (D108).
+ *   legendOptions: { hidden, added } from the settings (D113): row texts to leave out, and rows of your own.
  *   northArrow: false leaves the north arrow off (D110). frame.rotation turns the map so that bearing is up.
  *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, basemap = null, northArrow = true }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, legendOptions = null, basemap = null, northArrow = true }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -335,9 +336,13 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const box = { w: 64 * k, h: 36 * k };
   const legendW = Math.round(W * 0.2);
   const maxRows = Math.max(1, Math.floor((map.h * 0.7 - head - inset) / rowH));
-  const shown = coa.symbols.length > maxRows ? maxRows - 1 : coa.symbols.length;
-  const terrain = terrainLegend(coa.graphics); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
-  const rows = shown + (shown < coa.symbols.length ? 1 : 0) + terrain.length;
+  const left = new Set(legendOptions?.hidden ?? []); // rows taken out in the Export section (D113)
+  const added = legendOptions?.added ?? [];
+  const listed = coa.symbols.map((unit, i) => ({ unit, sym: legendSymbols[i] })).filter(({ unit }) => !left.has(unit.label || unit.sidc));
+  const shown = listed.length > maxRows ? maxRows - 1 : listed.length;
+  const terrain = terrainLegend(coa.graphics).filter((t) => !left.has(t.text)); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
+  const rows = shown + (shown < listed.length ? 1 : 0) + terrain.length + added.length;
+  if (rows === 0) { addNorthArrow(null); return done(); } // everything taken out: no empty box
   const legendH = head + rows * rowH + inset / 2;
   // Use the corner that hides the fewest units (top-right preferred when it is free).
   const right = map.x + map.w - legendW - inset;
@@ -349,8 +354,7 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const legend = { x: lx, y: ly, w: legendW, h: legendH };
   items.push({ kind: 'rect', role: 'legend-area', x: legend.x, y: legend.y, w: legend.w, h: legend.h, fill: 'rgba(255, 255, 255, 0.88)', stroke: COLORS.border });
   items.push({ kind: 'text', role: 'legend-title', x: legend.x + inset, y: legend.y + head / 2, text: 'Legend', size: 24 * k, weight: 700, color: COLORS.text, align: 'left' });
-  coa.symbols.slice(0, shown).forEach((unit, i) => {
-    const sym = legendSymbols[i];
+  listed.slice(0, shown).forEach(({ unit, sym }, i) => {
     const y = legend.y + head + i * rowH;
     const scale = Math.min(box.w / sym.width, box.h / sym.height);
     const w = sym.width * scale;
@@ -358,16 +362,32 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
     items.push({ kind: 'image', role: 'legend-symbol', id: unit.id, x: legend.x + inset + (box.w - w) / 2, y: y + (box.h - h) / 2, w, h, svg: sym.svg });
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: `${unit.label || unit.sidc}${unit.hvt ? ' (HVT)' : ''}`, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legend.w - 2 * inset - box.w - 12 * k });
   });
-  if (shown < coa.symbols.length) {
-    items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${coa.symbols.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
+  if (shown < listed.length) {
+    items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${listed.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
   }
 
   terrain.forEach((t, i) => {
-    const y = legend.y + head + (rows - terrain.length + i) * rowH;
+    const y = legend.y + head + (rows - added.length - terrain.length + i) * rowH;
     items.push({ kind: 'rect', role: 'legend-terrain', x: legend.x + inset + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${t.color}99`, stroke: t.color });
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
   });
 
+  // Rows of your own (D113): a line, a dashed line, an area or a point in its colour.
+  added.forEach((row, i) => {
+    const y = legend.y + head + (rows - added.length + i) * rowH;
+    const x0 = legend.x + inset;
+    const mid = y + box.h / 2;
+    if (row.mark === 'area') items.push({ kind: 'rect', role: 'legend-added', x: x0 + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${row.color}55`, stroke: row.color });
+    else if (row.mark === 'point') items.push({ kind: 'path', role: 'legend-added', closed: true, color: row.color, width: 3 * k, dash: null, fill: `${row.color}55`, points: Array.from({ length: 20 }, (_, n) => ({ x: x0 + box.w / 2 + 10 * k * Math.cos((n / 20) * 2 * Math.PI), y: mid + 10 * k * Math.sin((n / 20) * 2 * Math.PI) })) });
+    else items.push({ kind: 'path', role: 'legend-added', closed: false, color: row.color, width: 4 * k, dash: row.mark === 'dashed' ? [12 * k, 7 * k] : null, fill: null, points: [{ x: x0, y: mid }, { x: x0 + box.w, y: mid }] });
+    items.push({ kind: 'text', role: 'legend-label', x: x0 + box.w + 12 * k, y: mid, text: row.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
+  });
+
   addNorthArrow(legend);
   return done();
+}
+
+/** The rows the legend would have for a COA, by their text: its units (each name once), then its terrain classes. For the Export section's list (D113). */
+export function legendRowTexts(coa) {
+  return [...new Set([...coa.symbols.map((u) => u.label || u.sidc), ...terrainLegend(coa.graphics).map((t) => t.text)])];
 }

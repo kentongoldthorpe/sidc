@@ -3,7 +3,7 @@
 import { coaFingerprint } from '../../../src/domain/coa-changes.js';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { layoutSlide, SLIDE_SIZES, formatDtg, slideFileName, mapAreaRatio } from '../../../src/adapters/export/slide-layout.js';
+import { layoutSlide, SLIDE_SIZES, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../../src/adapters/export/slide-layout.js';
 
 const MARKING = { text: 'UNCLASSIFIED', color: '#007a33' };
 const FRAME = { aspect: '16:9', center: { lat: 34.1, lng: -117.3 }, width: 0.4 };
@@ -215,6 +215,42 @@ describe('background map (D109)', () => {
     assert.equal(byRole(s, 'grid-label').length, byRole(plain, 'grid-label').length, 'the edge labels stay');
     assert.equal(one(s, 'basemap-credit').text, 'Example maps');
     assert.equal(byRole(plain, 'basemap').length, 0);
+  });
+});
+
+describe('a customised legend (D113)', () => {
+  const labels = (s) => byRole(s, 'legend-label').map((t) => t.text);
+
+  it('leaves out the rows named, whichever COA they are on, and the box shrinks', () => {
+    const s = slide({ legendOptions: { hidden: ['B', 'not on this COA'], added: [] } });
+    assert.deepEqual(labels(s), ['A', 'far']);
+    assert.equal(byRole(s, 'legend-symbol').length, 2);
+    assert.ok(one(s, 'legend-area').h < one(slide(), 'legend-area').h);
+    assert.ok(byRole(s, 'unit').some((u) => u.id === 'B'), 'the unit itself is still on the map');
+  });
+
+  it('adds rows of your own after the units: a line, a dashed line, an area and a point in their colours', () => {
+    const added = [{ text: 'Obstacle belt', color: '#00882e', mark: 'dashed' }, { text: 'Route', color: '#111111', mark: 'line' }, { text: 'Kill zone', color: '#d0021b', mark: 'area' }, { text: 'OP', color: '#1f4fbf', mark: 'point' }];
+    const s = slide({ legendOptions: { hidden: [], added } });
+    assert.deepEqual(labels(s), ['A', 'B', 'far', 'Obstacle belt', 'Route', 'Kill zone', 'OP']);
+    const marks = byRole(s, 'legend-added');
+    assert.deepEqual(marks.map((m) => m.kind), ['path', 'path', 'rect', 'path']);
+    assert.ok(marks[0].dash && !marks[1].dash);
+    assert.deepEqual([marks[0].color, marks[2].stroke, marks[3].closed], ['#00882e', '#d0021b', true]);
+    const area = one(s, 'legend-area');
+    assert.ok(marks.every((m) => (m.y ?? m.points[0].y) > area.y && (m.y ?? m.points[0].y) < area.y + area.h), 'inside the box');
+  });
+
+  it('has no box when every row is taken out; rows of your own alone make a legend', () => {
+    const none = slide({ legendOptions: { hidden: ['A', 'B', 'far'], added: [] } });
+    assert.equal(byRole(none, 'legend-area').length, 0);
+    assert.equal(byRole(none, 'north-arrow').length, 1);
+    const own = slide({ legendOptions: { hidden: ['A', 'B', 'far'], added: [{ text: 'Mine', color: '#00882e', mark: 'point' }] } });
+    assert.deepEqual(labels(own), ['Mine']);
+  });
+
+  it('lists a COA\'s legend rows by their text, each name once', () => {
+    assert.deepEqual(legendRowTexts({ symbols: [...COA.symbols, unit('A2', 1, 1, 'A')], graphics: [] }), ['A', 'B', 'far']);
   });
 });
 

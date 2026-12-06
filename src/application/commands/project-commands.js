@@ -19,7 +19,7 @@ import { readThreatModel } from '../../domain/threat-model.js';
 import { readUnitTemplate } from '../../domain/unit-template.js';
 import { readForecast, readCriterion } from '../../domain/weather.js';
 import { headerFor } from '../queries/export-header.js';
-import { DEFAULT_SETTINGS, checkSettingsChange } from '../../domain/settings.js';
+import { DEFAULT_SETTINGS, checkSettingsChange, parseLegend } from '../../domain/settings.js';
 import { parseAo } from '../../domain/area-of-operations.js';
 import { isObject } from '../../shared/values.js';
 import { ok, err } from '../../shared/result.js';
@@ -179,12 +179,12 @@ export const exportProject = defineMessage({
     const eventRows = eventDocs.map(readEventMatrix).filter(Boolean)[0]?.rows ?? [];
     const coaIds = new Set(coas.map((c) => c.id));
     const knownVersions = known.filter((k) => coaIds.has(k.id) && k.snapshots?.length).map((k) => ({ coaId: k.id, snapshots: k.snapshots }));
-    const { frame, marking, ao } = settings.value ?? DEFAULT_SETTINGS;
+    const { frame, marking, ao, legend } = settings.value ?? DEFAULT_SETTINGS;
     const header = await headerFor({ settingsStore, allDocuments, projectId, clock }, PROJECT_FORMAT, PROJECT_FORMAT_VERSION);
     if (!header.ok) return header;
     return ok({
       format: PROJECT_FORMAT, version: PROJECT_FORMAT_VERSION, header: header.value, name: project.value.name, exportedAt: clock.now(),
-      settings: { frame: frame ?? null, marking, ...(ao ? { ao } : {}) },
+      settings: { frame: frame ?? null, marking, ...(ao ? { ao } : {}), ...(legend ? { legend } : {}) },
       coas: JSON.parse(JSON.stringify(coas)),
       systems: systems.map(readSystem).filter(Boolean),
       threatModels: models.map((m) => readThreatModel(m, systemsById(systems.map(readSystem).filter(Boolean)))).filter(Boolean),
@@ -273,7 +273,7 @@ function readProjectDocument(doc, { symbolRenderer, now }) {
     return { coaId: k.coaId, snapshots };
   });
   if (problems.length) return { problems };
-  return { problems: [], knownVersions, value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria, orbats, eventMatrix: events.value ?? [], gaps: gaps.value ?? [] } };
+  return { problems: [], knownVersions, value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}), ...(settings.legend && parseLegend(settings.legend).value ? { legend: parseLegend(settings.legend).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria, orbats, eventMatrix: events.value ?? [], gaps: gaps.value ?? [] } };
 }
 
 /**

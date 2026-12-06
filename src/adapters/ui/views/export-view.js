@@ -6,7 +6,8 @@ import { coalesce } from './coalesce.js';
 import { createMemoryPrefs } from '../prefs.js';
 import { ASPECTS } from '../../../domain/frame.js';
 import { textColorOn } from '../../export/colors.js';
-import { layoutSlide, formatDtg, slideFileName, mapAreaRatio } from '../../export/slide-layout.js';
+import { layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../export/slide-layout.js';
+import { LEGEND_MARKS, LEGEND_TEXT_MAX } from '../../../domain/settings.js';
 import { withLayers, asShownOnMap } from '../layers-store.js';
 import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/paint-slide.js';
 import { buildKmz } from '../../exchange/kmz.js';
@@ -168,6 +169,16 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   northToggle.checked = northArrow;
   const larger = el('button', { attrs: { type: 'button' }, dataset: { frameLarger: '' }, text: 'Larger', on: { click: () => onScale(1.1) } });
   const smaller = el('button', { attrs: { type: 'button' }, dataset: { frameSmaller: '' }, text: 'Smaller', on: { click: () => onScale(1 / 1.1) } });
+  // D113: the legend's rows, to take out or add to. Kept with the project (settings.legend).
+  const legendRows = el('ul', { class: 'legend-rows', dataset: { legendRows: '' } });
+  const legendAdded = el('ul', { class: 'legend-rows', dataset: { legendAdded: '' } });
+  const legendText = el('input', { attrs: { type: 'text', name: 'legend-add-text', maxlength: String(LEGEND_TEXT_MAX), placeholder: 'e.g. Obstacle belt', 'aria-label': 'Text of the new legend row' } });
+  const MARK_NAMES = { line: 'Line', dashed: 'Dashed line', area: 'Area', point: 'Point' };
+  const legendMark = el('select', { attrs: { name: 'legend-add-mark', 'aria-label': 'Mark of the new legend row' } }, ...LEGEND_MARKS.map((m) => el('option', { attrs: { value: m }, text: MARK_NAMES[m] })));
+  const legendColor = el('input', { attrs: { type: 'color', name: 'legend-add-color', value: '#d0021b', 'aria-label': 'Colour of the new legend row' } });
+  const legendAdd = el('button', { attrs: { type: 'button' }, dataset: { legendAdd: '' }, text: 'Add to legend', on: { click: onLegendAdd } });
+  const legendReset = el('button', { attrs: { type: 'button' }, dataset: { legendReset: '' }, text: 'Show every row again', on: { click: () => saveLegend({ hidden: [], added: settings?.legend?.added ?? [] }) } });
+  const legendHint = el('p', { class: 'hint', dataset: { legendHint: '' } });
   const showToggle = el('input', { attrs: { type: 'checkbox', name: 'show-frame' }, on: { change: (e) => { showFrame = e.target.checked; prefs.set('showExportFrame', showFrame); drawOverlay(); } } });
 
   const markingText = el('input', { attrs: { name: 'marking-text', autocomplete: 'off', 'aria-describedby': 'marking-text-error' }, on: { input: renderMarkingPreview } });
@@ -205,6 +216,13 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('label', { class: 'check' }, northToggle, el('span', { text: 'Include a north arrow' })),
       el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
       el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
+    el('fieldset', { class: 'group', dataset: { legendEditor: '' } }, el('legend', { text: 'Legend' }),
+      legendHint,
+      legendRows,
+      el('div', { class: 'actions' }, legendReset),
+      el('p', { class: 'hint', text: 'Rows of your own, shown on every slide:' }),
+      legendAdded,
+      el('div', { class: 'legend-add' }, legendText, legendMark, legendColor, legendAdd)),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -231,6 +249,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     zoomTo.hidden = frame === null;
     larger.disabled = smaller.disabled = frame === null;
     showToggle.checked = showFrame;
+    renderLegend();
     const modelBearing = coa?.source?.bearing;
     rotationInput.value = frame ? String(frame.rotation ?? 0) : '';
     rotationInput.disabled = frame === null;
@@ -304,6 +323,35 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   /** A frame set again from the view stays turned as the frame in use is. */
   const keepTurn = (frame) => (frameInUse()?.rotation ? { ...frame, rotation: frameInUse().rotation } : frame);
 
+  // ---- the legend's rows (D113) ----
+  async function saveLegend(next) {
+    if (!settings) return;
+    report(await client.send('settings.update', { expectedRevision: settings.revision, legend: next.hidden.length || next.added.length ? next : null }));
+  }
+  function renderLegend() {
+    const custom = settings?.legend ?? { hidden: [], added: [] };
+    const out = new Set(custom.hidden);
+    const texts = coa ? legendRowTexts(withLayers(coa, layers?.get() ?? [])) : [];
+    legendHint.textContent = !coa ? 'Select a COA to see its legend rows.' : texts.length ? 'Untick a row to leave it out of the legend. A name left out is left out on every COA.' : 'This COA has no units or terrain to list.';
+    legendRows.replaceChildren(...texts.map((text) => {
+      const box = el('input', { attrs: { type: 'checkbox', name: 'legend-row', value: text }, on: { change: () => saveLegend({ hidden: box.checked ? custom.hidden.filter((t) => t !== text) : [...custom.hidden, text], added: custom.added }) } });
+      box.checked = !out.has(text);
+      return el('li', {}, el('label', { class: 'check' }, box, el('span', { text })));
+    }));
+    legendReset.hidden = custom.hidden.length === 0;
+    legendAdded.replaceChildren(...custom.added.map((row, i) => el('li', { class: 'legend-added-row' },
+      el('span', { class: `legend-mark legend-mark-${row.mark}`, attrs: { style: `--swatch: ${row.color}` } }),
+      el('span', { text: `${row.text} (${MARK_NAMES[row.mark].toLowerCase()})` }),
+      el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Remove ${row.text} from the legend` }, text: 'Remove', on: { click: () => saveLegend({ hidden: custom.hidden, added: custom.added.filter((_, n) => n !== i) }) } }))));
+  }
+  async function onLegendAdd() {
+    const text = legendText.value.trim();
+    if (!text) { legendText.focus(); return; }
+    const custom = settings?.legend ?? { hidden: [], added: [] };
+    await saveLegend({ hidden: custom.hidden, added: [...custom.added, { text, color: legendColor.value, mark: legendMark.value }] });
+    legendText.value = '';
+  }
+
   /** Save a change to the frame in use: the COA's own where it has one, else the shared frame. The overlay is redrawn either way. */
   async function saveFrame(next) {
     if (coa?.frame) report(await client.send('coa.update', { coaId: coa.id, frame: next }));
@@ -366,7 +414,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, basemap: basemapInUse(), northArrow,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, legendOptions: settings?.legend ?? null, basemap: basemapInUse(), northArrow,
     });
     const canvas = await paintSlide(slide, root.ownerDocument);
     const missing = Number(canvas.dataset.missingTiles ?? 0);

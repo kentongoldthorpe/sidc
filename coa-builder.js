@@ -3929,6 +3929,11 @@ Object.defineProperties(__exports, {
   "DEFAULT_MARKING": { get: () => DEFAULT_MARKING, enumerable: true },
   "DEFAULT_SETTINGS": { get: () => DEFAULT_SETTINGS, enumerable: true },
   "parseMarking": { get: () => parseMarking, enumerable: true },
+  "LEGEND_MARKS": { get: () => LEGEND_MARKS, enumerable: true },
+  "LEGEND_TEXT_MAX": { get: () => LEGEND_TEXT_MAX, enumerable: true },
+  "LEGEND_HIDDEN_MAX": { get: () => LEGEND_HIDDEN_MAX, enumerable: true },
+  "LEGEND_ADDED_MAX": { get: () => LEGEND_ADDED_MAX, enumerable: true },
+  "parseLegend": { get: () => parseLegend, enumerable: true },
   "checkSettingsChange": { get: () => checkSettingsChange, enumerable: true },
   "updateSettings": { get: () => updateSettings, enumerable: true },
 });
@@ -3959,18 +3964,51 @@ function parseMarking(raw, field = 'marking') {
   return problems.length ? { problems } : { value: { text, color: raw.color.toLowerCase() } };
 }
 
-/** Problems with a settings change { frame?, marking?, ao? } (frame and ao may be null to clear them). */
-function checkSettingsChange({ frame, marking, ao }) {
+const LEGEND_MARKS = Object.freeze(['line', 'dashed', 'area', 'point']);
+const LEGEND_TEXT_MAX = 60;
+const LEGEND_HIDDEN_MAX = 300;
+const LEGEND_ADDED_MAX = 30;
+
+/**
+ * The slide legend as customised (D113): { hidden: string[], added: { text, color, mark }[] }.
+ * hidden: the text of rows to leave out (a unit's name, a terrain class), whichever COA they are on.
+ * added: rows of your own, each a mark (line, dashed line, area or point) in a colour, and its text.
+ * @returns {{ value: object | null } | { problems: {field:string, reason:string}[] }}  value null: nothing customised
+ */
+function parseLegend(raw, field = 'legend') {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { problems: [{ field, reason: 'must be an object { hidden, added }' }] };
+  const problems = [];
+  for (const key of Object.keys(raw)) if (key !== 'hidden' && key !== 'added') problems.push({ field: `${field}.${key}`, reason: 'unknown field' });
+  const hidden = raw.hidden ?? [];
+  const added = raw.added ?? [];
+  if (!Array.isArray(hidden) || hidden.length > LEGEND_HIDDEN_MAX || hidden.some((t) => typeof t !== 'string' || !t.trim() || t.length > 200)) problems.push({ field: `${field}.hidden`, reason: `must be a list of at most ${LEGEND_HIDDEN_MAX} row texts` });
+  if (!Array.isArray(added) || added.length > LEGEND_ADDED_MAX) problems.push({ field: `${field}.added`, reason: `must be a list of at most ${LEGEND_ADDED_MAX} rows` });
+  else added.forEach((row, i) => {
+    const at = `${field}.added[${i}]`;
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) { problems.push({ field: at, reason: 'must be an object { text, color, mark }' }); return; }
+    if (typeof row.text !== 'string' || !row.text.trim() || row.text.trim().length > LEGEND_TEXT_MAX) problems.push({ field: `${at}.text`, reason: `must be 1 to ${LEGEND_TEXT_MAX} characters` });
+    if (typeof row.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(row.color)) problems.push({ field: `${at}.color`, reason: 'must be a colour like #007a33' });
+    if (!LEGEND_MARKS.includes(row.mark)) problems.push({ field: `${at}.mark`, reason: `must be one of ${LEGEND_MARKS.join(', ')}` });
+    for (const key of Object.keys(row)) if (!['text', 'color', 'mark'].includes(key)) problems.push({ field: `${at}.${key}`, reason: 'unknown field' });
+  });
+  if (problems.length) return { problems };
+  const value = { hidden: [...new Set(hidden.map((t) => t.trim()))], added: added.map((r) => ({ text: r.text.trim(), color: r.color.toLowerCase(), mark: r.mark })) };
+  return { value: value.hidden.length || value.added.length ? value : null };
+}
+
+/** Problems with a settings change { frame?, marking?, ao?, legend? } (frame, ao and legend may be null to clear them). */
+function checkSettingsChange({ frame, marking, ao, legend }) {
   return [
     ...(frame === undefined || frame === null ? [] : parseFrame(frame).problems ?? []),
     ...(marking === undefined ? [] : parseMarking(marking).problems ?? []),
     ...(ao === undefined || ao === null ? [] : parseAo(ao).problems),
+    ...(legend === undefined || legend === null ? [] : parseLegend(legend).problems ?? []),
   ];
 }
 
 /** Apply a change; unchanged values are ignored and give no events. */
-function updateSettings(settings, { frame, marking, ao }) {
-  const problems = checkSettingsChange({ frame, marking, ao });
+function updateSettings(settings, { frame, marking, ao, legend }) {
+  const problems = checkSettingsChange({ frame, marking, ao, legend });
   if (problems.length) return err(ErrorCode.VALIDATION_FAILED, 'The settings are not valid', { problems });
   const next = {};
   if (frame !== undefined) {
@@ -3985,10 +4023,15 @@ function updateSettings(settings, { frame, marking, ao }) {
     const value = ao === null ? null : parseAo(ao).value;
     if (!jsonEqual(value, settings.ao ?? null)) next.ao = value;
   }
+  if (legend !== undefined) {
+    const value = legend === null ? null : parseLegend(legend).value;
+    if (!jsonEqual(value, settings.legend ?? null)) next.legend = value;
+  }
   const changed = Object.keys(next);
   if (changed.length === 0) return ok({ settings, events: [] });
   const merged = { ...settings, ...next, revision: settings.revision + 1 };
   if (merged.ao === null) delete merged.ao; // no area of operations: no field
+  if (merged.legend === null) delete merged.legend; // the legend as it comes: no field
   const updated = deepFreeze(merged);
   return ok({ settings: updated, events: [{ type: 'settings.updated', v: 1, payload: { settings: updated, changed } }] });
 }
@@ -5868,7 +5911,7 @@ const { readThreatModel } = __require("src/domain/threat-model.js");
 const { readUnitTemplate } = __require("src/domain/unit-template.js");
 const { readForecast, readCriterion } = __require("src/domain/weather.js");
 const { headerFor } = __require("src/application/queries/export-header.js");
-const { DEFAULT_SETTINGS, checkSettingsChange } = __require("src/domain/settings.js");
+const { DEFAULT_SETTINGS, checkSettingsChange, parseLegend } = __require("src/domain/settings.js");
 const { parseAo } = __require("src/domain/area-of-operations.js");
 const { isObject } = __require("src/shared/values.js");
 const { ok, err } = __require("src/shared/result.js");
@@ -6028,12 +6071,12 @@ const exportProject = defineMessage({
     const eventRows = eventDocs.map(readEventMatrix).filter(Boolean)[0]?.rows ?? [];
     const coaIds = new Set(coas.map((c) => c.id));
     const knownVersions = known.filter((k) => coaIds.has(k.id) && k.snapshots?.length).map((k) => ({ coaId: k.id, snapshots: k.snapshots }));
-    const { frame, marking, ao } = settings.value ?? DEFAULT_SETTINGS;
+    const { frame, marking, ao, legend } = settings.value ?? DEFAULT_SETTINGS;
     const header = await headerFor({ settingsStore, allDocuments, projectId, clock }, PROJECT_FORMAT, PROJECT_FORMAT_VERSION);
     if (!header.ok) return header;
     return ok({
       format: PROJECT_FORMAT, version: PROJECT_FORMAT_VERSION, header: header.value, name: project.value.name, exportedAt: clock.now(),
-      settings: { frame: frame ?? null, marking, ...(ao ? { ao } : {}) },
+      settings: { frame: frame ?? null, marking, ...(ao ? { ao } : {}), ...(legend ? { legend } : {}) },
       coas: JSON.parse(JSON.stringify(coas)),
       systems: systems.map(readSystem).filter(Boolean),
       threatModels: models.map((m) => readThreatModel(m, systemsById(systems.map(readSystem).filter(Boolean)))).filter(Boolean),
@@ -6122,7 +6165,7 @@ function readProjectDocument(doc, { symbolRenderer, now }) {
     return { coaId: k.coaId, snapshots };
   });
   if (problems.length) return { problems };
-  return { problems: [], knownVersions, value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria, orbats, eventMatrix: events.value ?? [], gaps: gaps.value ?? [] } };
+  return { problems: [], knownVersions, value: { name: doc.name.trim(), settings: { frame: settings.frame ?? null, marking: settings.marking ?? DEFAULT_SETTINGS.marking, ...(settings.ao ? { ao: parseAo(settings.ao).value } : {}), ...(settings.legend && parseLegend(settings.legend).value ? { legend: parseLegend(settings.legend).value } : {}) }, coas, systems, threatModels, unitTemplates, weatherForecasts, weatherCriteria, orbats, eventMatrix: events.value ?? [], gaps: gaps.value ?? [] } };
 }
 
 /**
@@ -9469,12 +9512,12 @@ const { DEFAULT_SETTINGS, checkSettingsChange, updateSettings: applyChange } = _
 const { ok } = __require("src/shared/result.js");
 
 /**
- * settings.update { expectedRevision, frame?, marking?, ao? } → ok(Settings); ao: the area of operations (E6-6), null clears it
+ * settings.update { expectedRevision, frame?, marking?, ao?, legend? } → ok(Settings); ao: the area of operations (E6-6), null clears it
  * emits settings.updated { settings, changed } unless nothing changed.
  */
 const updateSettings = defineMessage({
   kind: 'command', type: 'settings.update', v: 1,
-  required: ['expectedRevision'], optional: ['frame', 'marking', 'ao'],
+  required: ['expectedRevision'], optional: ['frame', 'marking', 'ao', 'legend'],
   async handle({ payload: { expectedRevision, ...change }, ctx, ports: { settingsStore } }) {
     const problems = [
       ...(Number.isInteger(expectedRevision) && expectedRevision >= 0 ? [] : [{ field: 'expectedRevision', reason: 'must be an integer ≥ 0' }]),
@@ -11418,6 +11461,7 @@ Object.defineProperties(__exports, {
   "slideChrome": { get: () => slideChrome, enumerable: true },
   "mapAreaRatio": { get: () => mapAreaRatio, enumerable: true },
   "layoutSlide": { get: () => layoutSlide, enumerable: true },
+  "legendRowTexts": { get: () => legendRowTexts, enumerable: true },
 });
 // Slide layout: COA + frame + marking + DTG + rendered symbols → a display list of plain drawing
 // items in slide pixels. Pure (no DOM): the display list is the boundary to the painters (PNG now;
@@ -11641,13 +11685,14 @@ function mapAreaRatio(aspect) {
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
  *   legend: false leaves the legend box off the slide (D108).
+ *   legendOptions: { hidden, added } from the settings (D113): row texts to leave out, and rows of your own.
  *   northArrow: false leaves the north arrow off (D110). frame.rotation turns the map so that bearing is up.
  *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, basemap = null, northArrow = true }) {
+function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, legendOptions = null, basemap = null, northArrow = true }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -11756,9 +11801,13 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   const box = { w: 64 * k, h: 36 * k };
   const legendW = Math.round(W * 0.2);
   const maxRows = Math.max(1, Math.floor((map.h * 0.7 - head - inset) / rowH));
-  const shown = coa.symbols.length > maxRows ? maxRows - 1 : coa.symbols.length;
-  const terrain = terrainLegend(coa.graphics); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
-  const rows = shown + (shown < coa.symbols.length ? 1 : 0) + terrain.length;
+  const left = new Set(legendOptions?.hidden ?? []); // rows taken out in the Export section (D113)
+  const added = legendOptions?.added ?? [];
+  const listed = coa.symbols.map((unit, i) => ({ unit, sym: legendSymbols[i] })).filter(({ unit }) => !left.has(unit.label || unit.sidc));
+  const shown = listed.length > maxRows ? maxRows - 1 : listed.length;
+  const terrain = terrainLegend(coa.graphics).filter((t) => !left.has(t.text)); // drafted MCOO areas carry no label: the legend says what their colours are (D71)
+  const rows = shown + (shown < listed.length ? 1 : 0) + terrain.length + added.length;
+  if (rows === 0) { addNorthArrow(null); return done(); } // everything taken out: no empty box
   const legendH = head + rows * rowH + inset / 2;
   // Use the corner that hides the fewest units (top-right preferred when it is free).
   const right = map.x + map.w - legendW - inset;
@@ -11770,8 +11819,7 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   const legend = { x: lx, y: ly, w: legendW, h: legendH };
   items.push({ kind: 'rect', role: 'legend-area', x: legend.x, y: legend.y, w: legend.w, h: legend.h, fill: 'rgba(255, 255, 255, 0.88)', stroke: COLORS.border });
   items.push({ kind: 'text', role: 'legend-title', x: legend.x + inset, y: legend.y + head / 2, text: 'Legend', size: 24 * k, weight: 700, color: COLORS.text, align: 'left' });
-  coa.symbols.slice(0, shown).forEach((unit, i) => {
-    const sym = legendSymbols[i];
+  listed.slice(0, shown).forEach(({ unit, sym }, i) => {
     const y = legend.y + head + i * rowH;
     const scale = Math.min(box.w / sym.width, box.h / sym.height);
     const w = sym.width * scale;
@@ -11779,18 +11827,34 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
     items.push({ kind: 'image', role: 'legend-symbol', id: unit.id, x: legend.x + inset + (box.w - w) / 2, y: y + (box.h - h) / 2, w, h, svg: sym.svg });
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: `${unit.label || unit.sidc}${unit.hvt ? ' (HVT)' : ''}`, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legend.w - 2 * inset - box.w - 12 * k });
   });
-  if (shown < coa.symbols.length) {
-    items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${coa.symbols.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
+  if (shown < listed.length) {
+    items.push({ kind: 'text', role: 'legend-more', x: legend.x + inset, y: legend.y + head + shown * rowH + box.h / 2, text: `+${listed.length - shown} more`, size: 19 * k, weight: 400, color: COLORS.muted, align: 'left' });
   }
 
   terrain.forEach((t, i) => {
-    const y = legend.y + head + (rows - terrain.length + i) * rowH;
+    const y = legend.y + head + (rows - added.length - terrain.length + i) * rowH;
     items.push({ kind: 'rect', role: 'legend-terrain', x: legend.x + inset + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${t.color}99`, stroke: t.color });
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
   });
 
+  // Rows of your own (D113): a line, a dashed line, an area or a point in its colour.
+  added.forEach((row, i) => {
+    const y = legend.y + head + (rows - added.length + i) * rowH;
+    const x0 = legend.x + inset;
+    const mid = y + box.h / 2;
+    if (row.mark === 'area') items.push({ kind: 'rect', role: 'legend-added', x: x0 + (box.w - box.h) / 2, y, w: box.h, h: box.h, fill: `${row.color}55`, stroke: row.color });
+    else if (row.mark === 'point') items.push({ kind: 'path', role: 'legend-added', closed: true, color: row.color, width: 3 * k, dash: null, fill: `${row.color}55`, points: Array.from({ length: 20 }, (_, n) => ({ x: x0 + box.w / 2 + 10 * k * Math.cos((n / 20) * 2 * Math.PI), y: mid + 10 * k * Math.sin((n / 20) * 2 * Math.PI) })) });
+    else items.push({ kind: 'path', role: 'legend-added', closed: false, color: row.color, width: 4 * k, dash: row.mark === 'dashed' ? [12 * k, 7 * k] : null, fill: null, points: [{ x: x0, y: mid }, { x: x0 + box.w, y: mid }] });
+    items.push({ kind: 'text', role: 'legend-label', x: x0 + box.w + 12 * k, y: mid, text: row.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
+  });
+
   addNorthArrow(legend);
   return done();
+}
+
+/** The rows the legend would have for a COA, by their text: its units (each name once), then its terrain classes. For the Export section's list (D113). */
+function legendRowTexts(coa) {
+  return [...new Set([...coa.symbols.map((u) => u.label || u.sidc), ...terrainLegend(coa.graphics).map((t) => t.text)])];
 }
 });
 
@@ -23435,7 +23499,8 @@ const { coalesce } = __require("src/adapters/ui/views/coalesce.js");
 const { createMemoryPrefs } = __require("src/adapters/ui/prefs.js");
 const { ASPECTS } = __require("src/domain/frame.js");
 const { textColorOn } = __require("src/adapters/export/colors.js");
-const { layoutSlide, formatDtg, slideFileName, mapAreaRatio } = __require("src/adapters/export/slide-layout.js");
+const { layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } = __require("src/adapters/export/slide-layout.js");
+const { LEGEND_MARKS, LEGEND_TEXT_MAX } = __require("src/domain/settings.js");
 const { withLayers, asShownOnMap } = __require("src/adapters/ui/layers-store.js");
 const { paintSlide, canvasToPng, downloadBlob, svgToPng } = __require("src/adapters/export/paint-slide.js");
 const { buildKmz } = __require("src/adapters/exchange/kmz.js");
@@ -23597,6 +23662,16 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   northToggle.checked = northArrow;
   const larger = el('button', { attrs: { type: 'button' }, dataset: { frameLarger: '' }, text: 'Larger', on: { click: () => onScale(1.1) } });
   const smaller = el('button', { attrs: { type: 'button' }, dataset: { frameSmaller: '' }, text: 'Smaller', on: { click: () => onScale(1 / 1.1) } });
+  // D113: the legend's rows, to take out or add to. Kept with the project (settings.legend).
+  const legendRows = el('ul', { class: 'legend-rows', dataset: { legendRows: '' } });
+  const legendAdded = el('ul', { class: 'legend-rows', dataset: { legendAdded: '' } });
+  const legendText = el('input', { attrs: { type: 'text', name: 'legend-add-text', maxlength: String(LEGEND_TEXT_MAX), placeholder: 'e.g. Obstacle belt', 'aria-label': 'Text of the new legend row' } });
+  const MARK_NAMES = { line: 'Line', dashed: 'Dashed line', area: 'Area', point: 'Point' };
+  const legendMark = el('select', { attrs: { name: 'legend-add-mark', 'aria-label': 'Mark of the new legend row' } }, ...LEGEND_MARKS.map((m) => el('option', { attrs: { value: m }, text: MARK_NAMES[m] })));
+  const legendColor = el('input', { attrs: { type: 'color', name: 'legend-add-color', value: '#d0021b', 'aria-label': 'Colour of the new legend row' } });
+  const legendAdd = el('button', { attrs: { type: 'button' }, dataset: { legendAdd: '' }, text: 'Add to legend', on: { click: onLegendAdd } });
+  const legendReset = el('button', { attrs: { type: 'button' }, dataset: { legendReset: '' }, text: 'Show every row again', on: { click: () => saveLegend({ hidden: [], added: settings?.legend?.added ?? [] }) } });
+  const legendHint = el('p', { class: 'hint', dataset: { legendHint: '' } });
   const showToggle = el('input', { attrs: { type: 'checkbox', name: 'show-frame' }, on: { change: (e) => { showFrame = e.target.checked; prefs.set('showExportFrame', showFrame); drawOverlay(); } } });
 
   const markingText = el('input', { attrs: { name: 'marking-text', autocomplete: 'off', 'aria-describedby': 'marking-text-error' }, on: { input: renderMarkingPreview } });
@@ -23634,6 +23709,13 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
       el('label', { class: 'check' }, northToggle, el('span', { text: 'Include a north arrow' })),
       el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
       el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
+    el('fieldset', { class: 'group', dataset: { legendEditor: '' } }, el('legend', { text: 'Legend' }),
+      legendHint,
+      legendRows,
+      el('div', { class: 'actions' }, legendReset),
+      el('p', { class: 'hint', text: 'Rows of your own, shown on every slide:' }),
+      legendAdded,
+      el('div', { class: 'legend-add' }, legendText, legendMark, legendColor, legendAdd)),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -23660,6 +23742,7 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     zoomTo.hidden = frame === null;
     larger.disabled = smaller.disabled = frame === null;
     showToggle.checked = showFrame;
+    renderLegend();
     const modelBearing = coa?.source?.bearing;
     rotationInput.value = frame ? String(frame.rotation ?? 0) : '';
     rotationInput.disabled = frame === null;
@@ -23733,6 +23816,35 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   /** A frame set again from the view stays turned as the frame in use is. */
   const keepTurn = (frame) => (frameInUse()?.rotation ? { ...frame, rotation: frameInUse().rotation } : frame);
 
+  // ---- the legend's rows (D113) ----
+  async function saveLegend(next) {
+    if (!settings) return;
+    report(await client.send('settings.update', { expectedRevision: settings.revision, legend: next.hidden.length || next.added.length ? next : null }));
+  }
+  function renderLegend() {
+    const custom = settings?.legend ?? { hidden: [], added: [] };
+    const out = new Set(custom.hidden);
+    const texts = coa ? legendRowTexts(withLayers(coa, layers?.get() ?? [])) : [];
+    legendHint.textContent = !coa ? 'Select a COA to see its legend rows.' : texts.length ? 'Untick a row to leave it out of the legend. A name left out is left out on every COA.' : 'This COA has no units or terrain to list.';
+    legendRows.replaceChildren(...texts.map((text) => {
+      const box = el('input', { attrs: { type: 'checkbox', name: 'legend-row', value: text }, on: { change: () => saveLegend({ hidden: box.checked ? custom.hidden.filter((t) => t !== text) : [...custom.hidden, text], added: custom.added }) } });
+      box.checked = !out.has(text);
+      return el('li', {}, el('label', { class: 'check' }, box, el('span', { text })));
+    }));
+    legendReset.hidden = custom.hidden.length === 0;
+    legendAdded.replaceChildren(...custom.added.map((row, i) => el('li', { class: 'legend-added-row' },
+      el('span', { class: `legend-mark legend-mark-${row.mark}`, attrs: { style: `--swatch: ${row.color}` } }),
+      el('span', { text: `${row.text} (${MARK_NAMES[row.mark].toLowerCase()})` }),
+      el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Remove ${row.text} from the legend` }, text: 'Remove', on: { click: () => saveLegend({ hidden: custom.hidden, added: custom.added.filter((_, n) => n !== i) }) } }))));
+  }
+  async function onLegendAdd() {
+    const text = legendText.value.trim();
+    if (!text) { legendText.focus(); return; }
+    const custom = settings?.legend ?? { hidden: [], added: [] };
+    await saveLegend({ hidden: custom.hidden, added: [...custom.added, { text, color: legendColor.value, mark: legendMark.value }] });
+    legendText.value = '';
+  }
+
   /** Save a change to the frame in use: the COA's own where it has one, else the shared frame. The overlay is redrawn either way. */
   async function saveFrame(next) {
     if (coa?.frame) report(await client.send('coa.update', { coaId: coa.id, frame: next }));
@@ -23795,7 +23907,7 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, basemap: basemapInUse(), northArrow,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, legendOptions: settings?.legend ?? null, basemap: basemapInUse(), northArrow,
     });
     const canvas = await paintSlide(slide, root.ownerDocument);
     const missing = Number(canvas.dataset.missingTiles ?? 0);
