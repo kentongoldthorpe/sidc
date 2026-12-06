@@ -25,12 +25,28 @@ export const TASKS = Object.freeze({
   attackByFire: Object.freeze({ code: 'ABF', letter: '', name: 'Attack by fire', points: 'the firing position, then the target' }),
   supportByFire: Object.freeze({ code: 'SBF', letter: '', name: 'Support by fire', points: 'the firing position, then the target' }),
   ambush: Object.freeze({ code: 'AMB', letter: '', name: 'Ambush', points: 'the ambush position, then the kill zone' }),
+  // More effects and tasks (D115). Drawn to the standard's form in fixed proportions between two
+  // points; not checked against the manual or a renderer.
+  turn: Object.freeze({ code: 'TRN', letter: 'T', name: 'Turn', points: 'where the enemy comes from, then where he is turned to' }),
+  canalize: Object.freeze({ code: 'CNZ', letter: 'C', name: 'Canalize', points: 'the closed end, then the open end the enemy is led through' }),
+  contain: Object.freeze({ code: 'CNT', letter: 'C', name: 'Contain', points: 'the unit, then the enemy contained' }),
+  breach: Object.freeze({ code: 'BRH', letter: 'B', name: 'Breach', points: 'the near side, then the far side of the obstacle' }),
+  bypass: Object.freeze({ code: 'BYP', letter: 'B', name: 'Bypass', points: 'the near side, then the far side of what is bypassed' }),
+  clear: Object.freeze({ code: 'CLR', letter: 'C', name: 'Clear', points: 'the unit, then the line it clears to' }),
+  penetrate: Object.freeze({ code: 'PEN', letter: 'P', name: 'Penetrate', points: 'the unit, then the line it breaks through' }),
+  isolate: Object.freeze({ code: 'ISO', letter: 'I', name: 'Isolate', points: 'one side of the place, then the opposite side' }),
+  secure: Object.freeze({ code: 'SEC', letter: 'S', name: 'Secure', points: 'one side of the place, then the opposite side' }),
+  occupy: Object.freeze({ code: 'OCC', letter: 'O', name: 'Occupy', points: 'one side of the place, then the opposite side' }),
+  retain: Object.freeze({ code: 'RTN', letter: 'R', name: 'Retain', points: 'one side of the place, then the opposite side' }),
+  seize: Object.freeze({ code: 'SZE', letter: 'S', name: 'Seize', points: 'the unit, then what it seizes' }),
   // A position, not a task: an elongated oval, the unit's size marked on its front edge (D91).
   battlePosition: Object.freeze({ code: 'BP', letter: 'BP', name: 'Battle position', points: 'its left flank, then its right flank, as the defender faces his front' }),
 });
 export const TASK_KINDS = Object.freeze(Object.keys(TASKS));
 /** The size typed on a battle position (its annotation), when it reads as one: drawn, not written. */
 export const sizeTyped = (graphic) => (graphic.kind === 'battlePosition' || graphic.kind === 'mobilityCorridor') && Boolean(readCorridorSize(graphic.annotation));
+/** Tasks whose letter and name can be turned off together in Layers (D115): all but the battle position, which is a place. */
+export const hasTaskLabel = (kind) => isTask(kind) && kind !== 'battlePosition';
 export const isTask = (kind) => typeof kind === 'string' && Object.hasOwn(TASKS, kind);
 
 /** What is written on a task: its letter, then the name typed ("S 9-21", "CATK 4-21"). */
@@ -51,7 +67,62 @@ const arrow = (u0, v0, u1, v1) => [[[u0, v0], [u1, v1]], head(u1, v1, Math.sign(
 /** The foot of a firing position at u = 0, `half` wide each way: a bar whose ends turn back. */
 const foot = (half) => [[-0.1, -half - 0.1], [0, -half], [0, half], [-0.1, half + 0.1]];
 
+/** An open arrowhead whose tip is at `tip`, pointing along the direction (du, dv). */
+const headAt = ([u, v], [du, dv], size = HEAD) => {
+  const n = Math.hypot(du, dv) || 1;
+  const [a, b] = [du / n, dv / n];
+  return [[u - a * size + b * size * 0.6, v - b * size - a * size * 0.6], [u, v], [u - a * size - b * size * 0.6, v - b * size + a * size * 0.6]];
+};
+const deg = (d) => (d * Math.PI) / 180;
+/** An arc about (cu, cv) from one angle to another (degrees, anticlockwise positive), as a line. */
+const arc = (cu, cv, r, from, to, steps = 32) => Array.from({ length: steps + 1 }, (_, i) => { const t = deg(from + ((to - from) * i) / steps); return [cu + r * Math.cos(t), cv + r * Math.sin(t)]; });
+/** Short strokes across an arc at each angle: from the arc inwards (`way` −1) or outwards (1). */
+const teeth = (cu, cv, r, angles, way, size = 0.08) => angles.map((d) => [[cu + r * Math.cos(deg(d)), cv + r * Math.sin(deg(d))], [cu + (r + way * size) * Math.cos(deg(d)), cv + (r + way * size) * Math.sin(deg(d))]]);
+/** Three sides of a box, closed at the first point and open at the last; `ends` draws what is at each open end. */
+const bracket = (ends) => {
+  const h = 0.3;
+  return { lines: [[[1, h], [0, h], [0, -h], [1, -h]], ...ends(h)], text: [0.14, 0] };
+};
+/** A ring round a place whose opposite sides are the first and last point: it starts just past the last point and ends short of it. */
+const RING = Object.freeze({ c: [0.5, 0], r: 0.5, from: 20, to: 340 });
+const ringEnd = () => [RING.c[0] + RING.r * Math.cos(deg(RING.to)), RING.c[1] + RING.r * Math.sin(deg(RING.to))];
+const ringWay = () => [-Math.sin(deg(RING.to)), Math.cos(deg(RING.to))]; // the way the ring is going at its end
+const ring = (...more) => ({ lines: [arc(...RING.c, RING.r, RING.from, RING.to, 48), ...more], text: [0.5, 0.5] });
+
 const SHAPES = Object.freeze({
+  // A quarter turn: the enemy comes in at the first point and is turned towards the last; a bar across where he comes in.
+  turn: () => {
+    const r = Math.SQRT1_2;
+    return { lines: [arc(0.5, -0.5, r, 135, 45, 24), headAt([1, 0], [1, -1]), [[-0.09, 0.09], [0.09, -0.09]]], text: [0.5, r - 0.5] };
+  },
+  // The ends turn outwards and back: the enemy is led in between the sides.
+  canalize: () => bracket((h) => [[[1, h], [0.9, h + 0.1]], [[1, -h], [0.9, -h - 0.1]]]),
+  // The ends turn outwards and on: a gap opened through an obstacle.
+  breach: () => bracket((h) => [[[1, h], [1.1, h + 0.1]], [[1, -h], [1.1, -h - 0.1]]]),
+  // The ends are arrows: round it and on.
+  bypass: () => bracket((h) => [headAt([1, h], [1, 0]), headAt([1, -h], [1, 0])]),
+  // Three arrows to a bar: everything up to the line.
+  clear: () => ({ lines: [[[1, -0.3], [1, 0.3]], ...arrow(0, 0.2, 1, 0.2), ...arrow(0, 0, 1, 0), ...arrow(0, -0.2, 1, -0.2)], text: [0.45, 0] }),
+  // An arrow through to a bar.
+  penetrate: () => ({ lines: [...arrow(0, 0, 1, 0), [[1, -0.3], [1, 0.3]]], text: [0.45, 0] }),
+  // A stem to a half ring that cups the enemy, teeth pointing in at him.
+  contain: () => ({ lines: [[[0, 0], [0.4, 0]], arc(0.7, 0, 0.3, 90, 270, 24), ...teeth(0.7, 0, 0.3, [110, 145, 180, 215, 250], -1)], text: [0.2, 0] }),
+  // A ring with teeth pointing in, ending in an arrow.
+  isolate: () => ring(headAt(ringEnd(), ringWay()), ...teeth(...RING.c, RING.r, [60, 100, 140, 180, 220, 260, 300], -1)),
+  // A ring ending in an arrow.
+  secure: () => ring(headAt(ringEnd(), ringWay())),
+  // A ring ending in a cross.
+  occupy: () => {
+    const [u, v] = ringEnd(); const s = 0.06;
+    return ring([[u - s, v - s], [u + s, v + s]], [[u - s, v + s], [u + s, v - s]]);
+  },
+  // A ring with strokes pointing out.
+  retain: () => ring(...teeth(...RING.c, RING.r, [20, 60, 100, 140, 180, 220, 260, 300, 340], 1)),
+  // A small ring where the unit is, and an arc from it over to what is seized, ending in an arrow.
+  seize: () => {
+    const r = Math.SQRT1_2;
+    return { lines: [arc(0, 0, 0.08, 0, 360, 16), arc(0.5, -0.5, r, 135, 45, 24), headAt([1, 0], [1, -1])], text: [0.5, r - 0.5] };
+  },
   // A line between the flanks; towards each flank a lightning bolt ending in an arrow.
   security: () => {
     const bolt = [[0.5, 0], [0.8, -0.04], [0.7, 0.04], [1, 0]];
@@ -104,7 +175,7 @@ function battlePosition(size) {
   const marks = size ? sizeMarks(size.marks, 0.5, depth) : { lines: [], dots: [] };
   return { lines: [oval, ...marks.lines], dots: marks.dots, text: [0.5, 0] };
 }
-const SHAPE_OF = Object.freeze({ screen: 'security', guard: 'security', cover: 'security', block: 'block', fix: 'fix', disrupt: 'disrupt', delay: 'rearward', withdraw: 'rearward', attackByFire: 'attackByFire', supportByFire: 'supportByFire', ambush: 'ambush' });
+const SHAPE_OF = Object.freeze({ screen: 'security', guard: 'security', cover: 'security', block: 'block', fix: 'fix', disrupt: 'disrupt', delay: 'rearward', withdraw: 'rearward', attackByFire: 'attackByFire', supportByFire: 'supportByFire', ambush: 'ambush', ...Object.fromEntries(['turn', 'canalize', 'contain', 'breach', 'bypass', 'clear', 'penetrate', 'isolate', 'secure', 'occupy', 'retain', 'seize'].map((k) => [k, k])) });
 
 /** The point a `share` of the way along a path (by its length on a flat plane through its first point). */
 function partWay(points, share) {

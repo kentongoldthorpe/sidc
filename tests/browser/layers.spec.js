@@ -112,6 +112,24 @@ describe('labels by layer (D82)', () => {
     await waitFor(() => s.names().length === 3);
   });
 
+  it('turns the letters and names off on tactical tasks only, in the COA and in a layer; remembered (D115)', async () => {
+    const s = await setup();
+    const task = (kind, label) => ({ kind, side: 'hostile', label, points: [{ lat: 0.2, lng: 0.2 }, { lat: 0.6, lng: 0.2 }] });
+    await s.client.send('graphic.add', { coaId: s.coa.id, ...task('turn', '1') });
+    await s.client.send('graphic.add', { coaId: s.made[0].id, ...task('block', '2') });
+    await waitFor(() => s.names().length === 5);
+    assert.deepEqual(s.names(), ['B 2', 'PL COA', 'PL EVENT TEMP', 'PL OBSTACLES', 'T 1']);
+    const symbols = s.container.querySelectorAll('path').length;
+    const box = s.panel.querySelector('[name="task-labels"]');
+    assert.equal(box.checked, true);
+    s.set(box, false);
+    await waitFor(() => s.names().length === 3);
+    assert.deepEqual(s.names(), ['PL COA', 'PL EVENT TEMP', 'PL OBSTACLES']);
+    assert.equal(s.container.querySelectorAll('path').length, symbols, 'the symbols are still drawn');
+    cleanups.reverse().forEach((f) => f()); cleanups = [];
+    assert.equal(s.prefs.get('taskLabels', true), false);
+  });
+
   it('turns the names off for the selected COA: its units and its graphics, nothing removed; remembered', async () => {
     const s = await setup();
     await waitFor(() => /ALPHA-ONE/.test(s.unitText()) && s.names().length === 3);

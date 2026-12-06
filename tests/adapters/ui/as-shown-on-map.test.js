@@ -47,4 +47,10 @@ describe('a COA as the map shows it (D93)', () => {
     const none = asShownOnMap(COA, store({ partShown: (doc) => doc !== 'C' }));
     assert.deepEqual(none.coa.graphics.map((x) => x.id), ['L1:a', 'L2:b', 'zone', 'lane'], 'the zone grid has its own switch');
   });
+
+  it('marks tactical tasks when their letters are off (D115)', () => {
+    const coa = { ...COA, graphics: [g('own'), g('t', { kind: 'turn' }), g('bp', { kind: 'battlePosition' })] };
+    const off = asShownOnMap(coa, store({ labelOn: (x) => x.kind !== 'turn' }));
+    assert.deepEqual(off.coa.graphics.filter((x) => x.noLabel).map((x) => x.id), ['t']);
+  });
 });

@@ -80,7 +80,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     // Labels: above the middle of a line, in the middle of an area or ring. Hidden while the graphic
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
-    if (!selected && labelsOn()) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, graphic, MAP_SPACE, map.getContainer().ownerDocument));
+    if (!selected && labelsOn() && (weapon || layers?.labelOn?.(graphic) !== false)) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     // An avenue of approach's arrow and a mobility corridor's symbol (D87): clicked like the line itself.
@@ -208,7 +208,7 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     const wanted = new Map([...ranges, ...(layers ? layers.visibleGraphics(coa) : (coa?.graphics ?? []))].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
-      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn()]);
+      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn(), layers?.labelOn?.(graphic) !== false]);
       if (drawn.get(graphic.id)?.look === look) continue;
       if (drawn.has(graphic.id)) undraw(graphic.id);
       drawn.set(graphic.id, { look, ...addShape(graphic) });

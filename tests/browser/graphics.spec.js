@@ -348,8 +348,8 @@ describe('Lines & areas panel section', () => {
     [...panel.querySelectorAll('[data-graphic-item] button')].find((b) => b.textContent.includes('PL GOLD')).click();
     assert.equal(graphicSelection.get(), line.id);
     await waitFor(() => field(panel, 'graphic-label'));
-    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'wireObstacle', 'concertina', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
-    assert.equal(field(panel, 'graphic-kind').querySelector('optgroup[label="Tactical tasks and positions"]').children.length, 13);
+    assert.deepEqual([...field(panel, 'graphic-kind').options].map((o) => o.value), ['phaseLine', 'boundary', 'axisOfAdvance', 'route', 'line', 'avenueOfApproach', 'mobilityCorridor', 'wireObstacle', 'concertina', 'screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'turn', 'canalize', 'contain', 'breach', 'bypass', 'clear', 'penetrate', 'isolate', 'secure', 'occupy', 'retain', 'seize', 'battlePosition']);
+    assert.equal(field(panel, 'graphic-kind').querySelector('optgroup[label="Tactical tasks and positions"]').children.length, 25);
     choose(field(panel, 'graphic-kind'), 'boundary');
     field(panel, 'graphic-custom-color').click();
     field(panel, 'graphic-color').value = '#000000';

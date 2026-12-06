@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { destination, distance } from '../../src/domain/geodesy.js';
-import { TASKS, TASK_KINDS, isTask, taskText, taskSymbol } from '../../src/domain/tactical-task.js';
+import { TASKS, TASK_KINDS, isTask, hasTaskLabel, taskText, taskSymbol } from '../../src/domain/tactical-task.js';
 import { GRAPHIC_KINDS, graphicText, parseNewGraphic } from '../../src/domain/graphic.js';
 
 const A = { lat: 35, lng: -116 };
@@ -12,7 +12,7 @@ const north = (p) => distance({ lat: A.lat, lng: p.lng }, p) * Math.sign(p.lat -
 
 describe('tactical tasks (D88)', () => {
   it('are line kinds, each with a workbook code of its own', () => {
-    assert.deepEqual(TASK_KINDS, ['screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'battlePosition']);
+    assert.deepEqual(TASK_KINDS, ['screen', 'guard', 'cover', 'block', 'fix', 'disrupt', 'delay', 'withdraw', 'counterattack', 'attackByFire', 'supportByFire', 'ambush', 'turn', 'canalize', 'contain', 'breach', 'bypass', 'clear', 'penetrate', 'isolate', 'secure', 'occupy', 'retain', 'seize', 'battlePosition']);
     for (const kind of TASK_KINDS) assert.equal(GRAPHIC_KINDS[kind], 'line');
     assert.equal(new Set(TASK_KINDS.map((k) => TASKS[k].code)).size, TASK_KINDS.length);
     assert.equal(isTask('block'), true);
@@ -99,5 +99,29 @@ describe('tactical tasks (D88)', () => {
     assert.equal(taskSymbol('fix', [A]), null);
     assert.equal(taskSymbol('fix', [A, A]), null);
     assert.equal(taskSymbol('route', [A, B]), null);
+  });
+
+  it('draw turn and the other effects and tasks of D115', () => {
+    const turn = taskSymbol('turn', [A, B]);
+    assert.equal(turn.lines.length, 3, 'an arc, its arrowhead, a bar where the enemy comes in');
+    assert.ok(Math.abs(north(turn.lines[0].at(-1)) - 2000) < 1 && Math.abs(east(turn.lines[0].at(-1))) < 1, 'the arc ends at the last point');
+    assert.ok(Math.abs(north(turn.lines[0][0])) < 1, 'and starts at the first');
+    const side = Math.sign(east(turn.textAt));
+    assert.ok(side !== 0 && turn.lines[0].slice(1, -1).every((p) => Math.sign(east(p)) === side), 'bowing to one side');
+    assert.equal(taskText({ kind: 'turn', label: '' }), 'T');
+    assert.equal(taskText({ kind: 'canalize', label: '1' }), 'C 1');
+    assert.notDeepEqual(taskSymbol('breach', [A, B]).lines, taskSymbol('canalize', [A, B]).lines);
+    assert.notDeepEqual(taskSymbol('secure', [A, B]).lines, taskSymbol('occupy', [A, B]).lines);
+    assert.ok(taskSymbol('isolate', [A, B]).lines.length > taskSymbol('secure', [A, B]).lines.length, 'isolate has teeth');
+    assert.equal(taskSymbol('clear', [A, B]).lines.length, 7, 'a bar and three arrows');
+    const ring = taskSymbol('retain', [A, B]).lines[0];
+    for (const p of ring) assert.ok(Math.abs(Math.hypot(north(p) - 1000, east(p)) - 1000) < 2, 'a ring whose opposite sides are the two points');
+  });
+
+  it('say whose letter can be turned off: every task but a battle position', () => {
+    assert.equal(hasTaskLabel('block'), true);
+    assert.equal(hasTaskLabel('turn'), true);
+    assert.equal(hasTaskLabel('battlePosition'), false);
+    assert.equal(hasTaskLabel('route'), false);
   });
 });

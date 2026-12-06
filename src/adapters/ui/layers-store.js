@@ -1,6 +1,7 @@
 // The project's layers (Epic 8, D52): its own graphics (an event template, obstacles, boundaries),
 // kept as COA documents marked `layer` and drawn under every COA. This store holds them whole, for
 // the map, slides and printed overlays, and follows every change made to them.
+import { hasTaskLabel } from '../../domain/tactical-task.js';
 import { coalesce } from './views/coalesce.js';
 import { isGridGraphic } from '../../domain/zone-grid.js';
 import { partOf } from '../../domain/layer-parts.js';
@@ -30,6 +31,8 @@ export function createLayersStore({ client, prefs = null }) {
   let templateMasks = prefs?.get('templateMasks', true) !== false;
   let symbolScale = SYMBOL_SCALES.includes(prefs?.get('symbolScale', 100)) ? prefs.get('symbolScale', 100) : 100; // D107
   let aoLabel = prefs?.get('aoLabel', true) !== false;
+  // D115: the letter and name on tactical tasks (B, F, T…), on every COA and layer.
+  let taskLabels = prefs?.get('taskLabels', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
@@ -78,6 +81,11 @@ export function createLayersStore({ client, prefs = null }) {
     templateMasks: () => templateMasks,
     setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
+    /** Tactical tasks carry their letter and name (D115). */
+    taskLabels: () => taskLabels,
+    setTaskLabels(shown) { taskLabels = shown; prefs?.set('taskLabels', shown); notify(); },
+    /** Is this graphic's label drawn, where its layer's labels are on? */
+    labelOn: (graphic) => taskLabels || !hasTaskLabel(graphic.kind),
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
     /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
@@ -134,10 +142,11 @@ export function withLayers(coa, layers) {
 export function asShownOnMap(coa, store) {
   if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
   const quiet = (g) => ({ ...g, noLabel: true });
+  const tasksQuiet = (g) => (store.labelOn?.(g) === false ? quiet(g) : g); // D115
   const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
-    .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
+    .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? tasksQuiet : quiet));
   const labels = store.labelsFor(coa);
-  const own = visibleGraphics(coa, store).map(labels ? (g) => g : quiet);
+  const own = visibleGraphics(coa, store).map(labels ? tasksQuiet : quiet);
   const units = store.coaUnits?.() === false ? { symbols: [] } : {}; // D95: units off, and so their range rings
   return { coa: { ...coa, ...units, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
 }
