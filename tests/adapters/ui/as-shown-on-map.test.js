@@ -52,5 +52,8 @@ describe('a COA as the map shows it (D93)', () => {
     const coa = { ...COA, graphics: [g('own'), g('t', { kind: 'turn' }), g('bp', { kind: 'battlePosition' })] };
     const off = asShownOnMap(coa, store({ labelOn: (x) => x.kind !== 'turn' }));
     assert.deepEqual(off.coa.graphics.filter((x) => x.noLabel).map((x) => x.id), ['t']);
+    const named = asShownOnMap(coa, store({ labelOn: () => true, asLabelled: (x) => (x.kind === 'turn' ? { ...x, label: '' } : x) }));
+    assert.deepEqual(named.coa.graphics.filter((x) => ['own', 't', 'bp'].includes(x.id)).map((x) => x.label), ['own', '', 'bp'], 'a task without its name: the letter alone goes on the slide');
+    assert.equal(coa.graphics[1].label, 't');
   });
 });

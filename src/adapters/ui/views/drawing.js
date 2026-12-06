@@ -115,7 +115,7 @@ export function addLabel(L, group, layer, graphic, space, doc) {
   if (task) {
     const tips = [L.tooltip(options).setLatLng(space.toLatLng(task.textAt)).setContent(text).addTo(group)];
     // A screen's letter is written on its other arm too.
-    if (task.alsoAt) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
+    if (task.alsoAt && !graphic.noLetter) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
     return tips;
   }
   if (shape === 'circle') return [L.tooltip(options).setLatLng(space.toLatLng(space.above(graphic.center, graphic.radius))).setContent(text).addTo(group)];

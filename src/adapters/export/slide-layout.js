@@ -166,7 +166,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
     if (inMap(at)) labels.push({ kind: 'text', id: graphic.id, x: at.x, y: at.y, align: 'center', ...said });
-    if (task?.alsoAt) { // a screen's letter on its other arm
+    if (task?.alsoAt && !graphic.noLetter) { // a screen's letter on its other arm
       const other = toSlide(task.alsoAt.lat, task.alsoAt.lng);
       if (inMap(other)) labels.push({ kind: 'text', id: graphic.id, x: other.x, y: other.y, align: 'center', ...said, text: TASKS[graphic.kind].letter });
     }

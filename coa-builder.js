@@ -2014,7 +2014,7 @@ const isTask = (kind) => typeof kind === 'string' && Object.hasOwn(TASKS, kind);
 function taskText(graphic) {
   const { letter } = TASKS[graphic.kind];
   const label = graphic.label ?? '';
-  if (!letter) return label;
+  if (!letter || graphic.noLetter) return label; // noLetter: a way of looking (D115), never stored
   const upper = label.toUpperCase();
   return upper === letter || upper.startsWith(`${letter} `) ? label : [letter, label].filter(Boolean).join(' ');
 }
@@ -11812,7 +11812,7 @@ function graphicItems(graphic, toSlide, k, inMap, { weapon = false } = {}) {
         : shape === 'sector' ? (({ lat, lng }) => toSlide(lat, lng))(destination(graphic.center, graphic.bearing, graphic.radius * 0.66)) // along the centre line, clear of the weapon
         : { x: points.reduce((a, p) => a + p.x, 0) / points.length, y: points.reduce((a, p) => a + p.y, 0) / points.length };
     if (inMap(at)) labels.push({ kind: 'text', id: graphic.id, x: at.x, y: at.y, align: 'center', ...said });
-    if (task?.alsoAt) { // a screen's letter on its other arm
+    if (task?.alsoAt && !graphic.noLetter) { // a screen's letter on its other arm
       const other = toSlide(task.alsoAt.lat, task.alsoAt.lng);
       if (inMap(other)) labels.push({ kind: 'text', id: graphic.id, x: other.x, y: other.y, align: 'center', ...said, text: TASKS[graphic.kind].letter });
     }
@@ -14496,7 +14496,8 @@ function createLayersStore({ client, prefs = null }) {
   let symbolScale = SYMBOL_SCALES.includes(prefs?.get('symbolScale', 100)) ? prefs.get('symbolScale', 100) : 100; // D107
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   // D115: the letter and name on tactical tasks (B, F, T…), on every COA and layer.
-  let taskLabels = prefs?.get('taskLabels', true) !== false;
+  let taskLetters = prefs?.get('taskLetters', true) !== false;
+  let taskNames = prefs?.get('taskNames', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
@@ -14546,10 +14547,17 @@ function createLayersStore({ client, prefs = null }) {
     setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
     /** Tactical tasks carry their letter and name (D115). */
-    taskLabels: () => taskLabels,
-    setTaskLabels(shown) { taskLabels = shown; prefs?.set('taskLabels', shown); notify(); },
-    /** Is this graphic's label drawn, where its layer's labels are on? */
-    labelOn: (graphic) => taskLabels || !hasTaskLabel(graphic.kind),
+    taskLetters: () => taskLetters,
+    setTaskLetters(shown) { taskLetters = shown; prefs?.set('taskLetters', shown); notify(); },
+    taskNames: () => taskNames,
+    setTaskNames(shown) { taskNames = shown; prefs?.set('taskNames', shown); notify(); },
+    /** Is anything written on this graphic, where its layer's labels are on? */
+    labelOn: (graphic) => taskLetters || taskNames || !hasTaskLabel(graphic.kind),
+    /** A graphic as it is to be labelled: a task without its name, or without its letter, when those are off. */
+    asLabelled(graphic) {
+      if (!hasTaskLabel(graphic.kind) || (taskLetters && taskNames)) return graphic;
+      return { ...graphic, ...(taskNames ? {} : { label: '', annotation: undefined }), ...(taskLetters ? {} : { noLetter: true }) };
+    },
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
     /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
@@ -14606,7 +14614,7 @@ function withLayers(coa, layers) {
 function asShownOnMap(coa, store) {
   if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
   const quiet = (g) => ({ ...g, noLabel: true });
-  const tasksQuiet = (g) => (store.labelOn?.(g) === false ? quiet(g) : g); // D115
+  const tasksQuiet = (g) => (store.labelOn?.(g) === false ? quiet(g) : store.asLabelled?.(g) ?? g); // D115
   const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
     .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? tasksQuiet : quiet));
   const labels = store.labelsFor(coa);
@@ -15023,7 +15031,7 @@ function addLabel(L, group, layer, graphic, space, doc) {
   if (task) {
     const tips = [L.tooltip(options).setLatLng(space.toLatLng(task.textAt)).setContent(text).addTo(group)];
     // A screen's letter is written on its other arm too.
-    if (task.alsoAt) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
+    if (task.alsoAt && !graphic.noLetter) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
     return tips;
   }
   if (shape === 'circle') return [L.tooltip(options).setLatLng(space.toLatLng(space.above(graphic.center, graphic.radius))).setContent(text).addTo(group)];
@@ -24378,7 +24386,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     // Labels: above the middle of a line, in the middle of an area or ring. Hidden while the graphic
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
-    if (!selected && labelsOn() && (weapon || layers?.labelOn?.(graphic) !== false)) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, graphic, MAP_SPACE, map.getContainer().ownerDocument));
+    if (!selected && labelsOn() && (weapon || layers?.labelOn?.(graphic) !== false)) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, weapon ? graphic : layers?.asLabelled?.(graphic) ?? graphic, MAP_SPACE, map.getContainer().ownerDocument));
     if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     // An avenue of approach's arrow and a mobility corridor's symbol (D87): clicked like the line itself.
@@ -24506,7 +24514,7 @@ function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawe
     const wanted = new Map([...ranges, ...(layers ? layers.visibleGraphics(coa) : (coa?.graphics ?? []))].map((g) => [g.id, g]));
     for (const id of [...drawn.keys()]) if (!wanted.has(id)) undraw(id);
     for (const graphic of wanted.values()) {
-      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn(), layers?.labelOn?.(graphic) !== false]);
+      const look = JSON.stringify([graphic, graphic.id === graphicSelection.get(), drawing(), labelsOn(), layers?.labelOn?.(graphic) !== false, layers?.asLabelled?.(graphic) !== graphic && layers?.asLabelled?.(graphic)]);
       if (drawn.get(graphic.id)?.look === look) continue;
       if (drawn.has(graphic.id)) undraw(graphic.id);
       drawn.set(graphic.id, { look, ...addShape(graphic) });
@@ -25621,8 +25629,11 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   // D115: the letter and name on tactical tasks (block, turn, fix…), wherever they are drawn.
-  const taskLabels = el('input', { attrs: { type: 'checkbox', name: 'task-labels', 'aria-label': 'Show the letter and name on tactical tasks' }, on: { change: () => layers.setTaskLabels(taskLabels.checked) } });
-  const taskRow = el('label', { class: 'check', dataset: { taskLabels: '' } }, taskLabels, el('span', { text: 'Letters and names on tactical tasks (B, T, F, D…)' }));
+  const taskLetters = el('input', { attrs: { type: 'checkbox', name: 'task-letters', 'aria-label': 'Show the letter on tactical tasks' }, on: { change: () => layers.setTaskLetters(taskLetters.checked) } });
+  const taskNames = el('input', { attrs: { type: 'checkbox', name: 'task-names', 'aria-label': 'Show the name typed on tactical tasks' }, on: { change: () => layers.setTaskNames(taskNames.checked) } });
+  const taskRow = el('div', { dataset: { taskLabels: '' } },
+    el('label', { class: 'check' }, taskLetters, el('span', { text: 'Letters on tactical tasks (B, T, F, D…: part of the symbol)' })),
+    el('label', { class: 'check' }, taskNames, el('span', { text: 'Names on tactical tasks' })));
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
   const coaUnits = el('input', { attrs: { type: 'checkbox', name: 'coa-units', 'aria-label': 'Show the selected COA\'s units on the map' }, on: { change: () => layers.setCoaUnits(coaUnits.checked) } });
   // Symbol size (D107): the map, the threat model canvas and their slides follow it.
@@ -25670,7 +25681,8 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
-    taskLabels.checked = layers.taskLabels();
+    taskLetters.checked = layers.taskLetters();
+    taskNames.checked = layers.taskNames();
     coaGrid.checked = layers.zoneGrid();
     coaUnits.checked = layers.coaUnits();
     symbolScale.value = String(layers.symbolScale());
@@ -25780,7 +25792,7 @@ function mountLayersOnMap({ L, map, layers, selection }) {
         group.addLayer(layer);
         // An avenue of approach's arrow, a mobility corridor's symbol (D87).
         for (const part of symbolLayers(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85, weight: 2.5, className: `layer-symbol graphic-${g.kind}` })) group.addLayer(part);
-        if (layers.labelsShown(l.id) && layers.labelOn(g)) addLabel(L, group, layer, g, MAP_SPACE, doc);
+        if (layers.labelsShown(l.id) && layers.labelOn(g)) addLabel(L, group, layer, layers.asLabelled(g), MAP_SPACE, doc);
       }
     }
   }

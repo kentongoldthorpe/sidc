@@ -32,7 +32,8 @@ export function createLayersStore({ client, prefs = null }) {
   let symbolScale = SYMBOL_SCALES.includes(prefs?.get('symbolScale', 100)) ? prefs.get('symbolScale', 100) : 100; // D107
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   // D115: the letter and name on tactical tasks (B, F, T…), on every COA and layer.
-  let taskLabels = prefs?.get('taskLabels', true) !== false;
+  let taskLetters = prefs?.get('taskLetters', true) !== false;
+  let taskNames = prefs?.get('taskNames', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
@@ -82,10 +83,17 @@ export function createLayersStore({ client, prefs = null }) {
     setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */
     /** Tactical tasks carry their letter and name (D115). */
-    taskLabels: () => taskLabels,
-    setTaskLabels(shown) { taskLabels = shown; prefs?.set('taskLabels', shown); notify(); },
-    /** Is this graphic's label drawn, where its layer's labels are on? */
-    labelOn: (graphic) => taskLabels || !hasTaskLabel(graphic.kind),
+    taskLetters: () => taskLetters,
+    setTaskLetters(shown) { taskLetters = shown; prefs?.set('taskLetters', shown); notify(); },
+    taskNames: () => taskNames,
+    setTaskNames(shown) { taskNames = shown; prefs?.set('taskNames', shown); notify(); },
+    /** Is anything written on this graphic, where its layer's labels are on? */
+    labelOn: (graphic) => taskLetters || taskNames || !hasTaskLabel(graphic.kind),
+    /** A graphic as it is to be labelled: a task without its name, or without its letter, when those are off. */
+    asLabelled(graphic) {
+      if (!hasTaskLabel(graphic.kind) || (taskLetters && taskNames)) return graphic;
+      return { ...graphic, ...(taskNames ? {} : { label: '', annotation: undefined }), ...(taskLetters ? {} : { noLetter: true }) };
+    },
     aoLabel: () => aoLabel,
     setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
     /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
@@ -142,7 +150,7 @@ export function withLayers(coa, layers) {
 export function asShownOnMap(coa, store) {
   if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
   const quiet = (g) => ({ ...g, noLabel: true });
-  const tasksQuiet = (g) => (store.labelOn?.(g) === false ? quiet(g) : g); // D115
+  const tasksQuiet = (g) => (store.labelOn?.(g) === false ? quiet(g) : store.asLabelled?.(g) ?? g); // D115
   const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
     .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? tasksQuiet : quiet));
   const labels = store.labelsFor(coa);

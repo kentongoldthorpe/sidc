@@ -109,6 +109,7 @@ describe('tactical tasks (D88)', () => {
     const side = Math.sign(east(turn.textAt));
     assert.ok(side !== 0 && turn.lines[0].slice(1, -1).every((p) => Math.sign(east(p)) === side), 'bowing to one side');
     assert.equal(taskText({ kind: 'turn', label: '' }), 'T');
+    assert.equal(taskText({ kind: 'turn', label: '1', noLetter: true }), '1');
     assert.equal(taskText({ kind: 'canalize', label: '1' }), 'C 1');
     assert.notDeepEqual(taskSymbol('breach', [A, B]).lines, taskSymbol('canalize', [A, B]).lines);
     assert.notDeepEqual(taskSymbol('secure', [A, B]).lines, taskSymbol('occupy', [A, B]).lines);

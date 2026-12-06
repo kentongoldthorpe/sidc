@@ -305,7 +305,7 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Units to place** (D106): `views/unit-tray-view.js` (panel section `unit-tray`, Threat models workspace) lists an order of battle; a clicked unit is placed by the next canvas click (`canvas.picker`), into the cell found by `cellAt(grid, point)` in `src/domain/zone-grid.js` or at the point, via `store.saveTemplate`; then the next unplaced unit is armed.
 
-**Task letters** (D115): `layers-store.js` holds `taskLabels` (pref) and answers `labelOn(graphic)`; `graphics-layer.js` and the layer drawing in `layers-view.js` ask it before `addLabel`, and `asShownOnMap` marks such graphics `noLabel` for slides. `hasTaskLabel(kind)` in `tactical-task.js` says which kinds it covers.
+**Task letters** (D115): `layers-store.js` holds `taskLetters` and `taskNames` (prefs) and answers `labelOn(graphic)` (anything written?) and `asLabelled(graphic)` (the graphic without its name, or marked `noLetter`; never stored); `graphics-layer.js` and the layer drawing in `layers-view.js` ask it before `addLabel`, and `asShownOnMap` marks such graphics `noLabel` for slides. `hasTaskLabel(kind)` in `tactical-task.js` says which kinds it covers.
 
 **Folding groups** (D114): `collapsible-groups.js`, mounted once on the panel by `mount-ui.js`, makes every `fieldset > legend` a fold toggle. It watches the panel (child list and text; it writes only attributes, so it cannot loop), so views need no change and a redrawn group is folded as it was left. State: pref `foldedGroups` (`section:legend text` → folded); `GROUPS_FOLDED_AT_START` lists the groups folded until first opened. Folding is CSS only (`fieldset[data-folded="true"] > :not(legend)` hidden).
 

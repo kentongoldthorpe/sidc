@@ -29,8 +29,11 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   const coaLabels = el('input', { attrs: { type: 'checkbox', name: 'coa-labels', 'aria-label': 'Show the names of the selected COA\'s units and graphics on the map' }, on: { change: () => layers.setCoaLabels(coaLabels.checked) } });
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   // D115: the letter and name on tactical tasks (block, turn, fix…), wherever they are drawn.
-  const taskLabels = el('input', { attrs: { type: 'checkbox', name: 'task-labels', 'aria-label': 'Show the letter and name on tactical tasks' }, on: { change: () => layers.setTaskLabels(taskLabels.checked) } });
-  const taskRow = el('label', { class: 'check', dataset: { taskLabels: '' } }, taskLabels, el('span', { text: 'Letters and names on tactical tasks (B, T, F, D…)' }));
+  const taskLetters = el('input', { attrs: { type: 'checkbox', name: 'task-letters', 'aria-label': 'Show the letter on tactical tasks' }, on: { change: () => layers.setTaskLetters(taskLetters.checked) } });
+  const taskNames = el('input', { attrs: { type: 'checkbox', name: 'task-names', 'aria-label': 'Show the name typed on tactical tasks' }, on: { change: () => layers.setTaskNames(taskNames.checked) } });
+  const taskRow = el('div', { dataset: { taskLabels: '' } },
+    el('label', { class: 'check' }, taskLetters, el('span', { text: 'Letters on tactical tasks (B, T, F, D…: part of the symbol)' })),
+    el('label', { class: 'check' }, taskNames, el('span', { text: 'Names on tactical tasks' })));
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
   const coaUnits = el('input', { attrs: { type: 'checkbox', name: 'coa-units', 'aria-label': 'Show the selected COA\'s units on the map' }, on: { change: () => layers.setCoaUnits(coaUnits.checked) } });
   // Symbol size (D107): the map, the threat model canvas and their slides follow it.
@@ -78,7 +81,8 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   function render() {
     const all = layers.get();
     coaLabels.checked = layers.coaLabels();
-    taskLabels.checked = layers.taskLabels();
+    taskLetters.checked = layers.taskLetters();
+    taskNames.checked = layers.taskNames();
     coaGrid.checked = layers.zoneGrid();
     coaUnits.checked = layers.coaUnits();
     symbolScale.value = String(layers.symbolScale());
@@ -188,7 +192,7 @@ export function mountLayersOnMap({ L, map, layers, selection }) {
         group.addLayer(layer);
         // An avenue of approach's arrow, a mobility corridor's symbol (D87).
         for (const part of symbolLayers(L, g, MAP_SPACE, { pane: 'project-layers', interactive: false, opacity: 0.85, weight: 2.5, className: `layer-symbol graphic-${g.kind}` })) group.addLayer(part);
-        if (layers.labelsShown(l.id) && layers.labelOn(g)) addLabel(L, group, layer, g, MAP_SPACE, doc);
+        if (layers.labelsShown(l.id) && layers.labelOn(g)) addLabel(L, group, layer, layers.asLabelled(g), MAP_SPACE, doc);
       }
     }
   }

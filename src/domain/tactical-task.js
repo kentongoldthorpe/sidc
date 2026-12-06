@@ -53,7 +53,7 @@ export const isTask = (kind) => typeof kind === 'string' && Object.hasOwn(TASKS,
 export function taskText(graphic) {
   const { letter } = TASKS[graphic.kind];
   const label = graphic.label ?? '';
-  if (!letter) return label;
+  if (!letter || graphic.noLetter) return label; // noLetter: a way of looking (D115), never stored
   const upper = label.toUpperCase();
   return upper === letter || upper.startsWith(`${letter} `) ? label : [letter, label].filter(Boolean).join(' ');
 }
