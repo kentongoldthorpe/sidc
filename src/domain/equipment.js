@@ -26,6 +26,33 @@ export function readEquipmentText(text) {
 
 const key = (name) => String(name ?? '').trim().toLowerCase();
 
+/**
+ * Attach equipment to another unit (D105): `count` of the item named `name` leaves the unit `fromId`
+ * and joins the unit `toId` (added to what it has of that name). Units are anything with an id and
+ * details.equipment (an order of battle's, a threat model's, a COA's).
+ * @returns {{ ok: true, units: object[], moved: { name: string, count: number } } | { ok: false, reason: string }}
+ */
+export function moveEquipment(units, fromId, toId, name, count) {
+  const from = units.find((u) => u.id === fromId);
+  const to = units.find((u) => u.id === toId);
+  if (!from || !to) return { ok: false, reason: 'that unit is no longer there' };
+  if (fromId === toId) return { ok: false, reason: 'choose another unit to attach it to' };
+  const item = (from.details?.equipment ?? []).find((e) => key(e.name) === key(name));
+  if (!item) return { ok: false, reason: `${from.label || 'the unit'} has no ${name}` };
+  if (!Number.isInteger(count) || count < 1 || count > item.count) return { ok: false, reason: `the number must be from 1 to ${item.count}` };
+  const withEquipment = (u, equipment) => {
+    const { equipment: _old, ...rest } = u.details ?? {};
+    const details = { ...rest, ...(equipment.length ? { equipment } : {}) };
+    const { details: _d, ...unit } = u;
+    return Object.keys(details).length ? { ...unit, details } : unit;
+  };
+  const left = from.details.equipment.flatMap((e) => (e === item ? (e.count > count ? [{ ...e, count: e.count - count }] : []) : [e]));
+  return {
+    ok: true, moved: { name: item.name, count },
+    units: units.map((u) => (u.id === fromId ? withEquipment(u, left) : u.id === toId ? withEquipment(u, mergeEquipment(u.details?.equipment, [{ name: item.name, count }])) : u)),
+  };
+}
+
 // Strength (D81): an order of battle at 45% has every unit's own equipment at 45%, line by line,
 // rounded to the nearest whole number and never below 1 (3 → 1, 14 → 6, 2 → 1; 0 stays 0). No unit
 // and no kind of equipment disappears, so the result is close to the percentage, not exactly it.

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **See a unit's equipment and attach it to another unit** (D105): in the Threat models workspace, click a unit; its editor now has an *Equipment* list: each item with its count and the range ring it brings (or "No range ring: not in Systems"). Beside each item: how many, *Attach to…* (the other units of the template) and *Attach*. That many leave this unit and join the other, and the ring moves with them. It is saved at once.
 - **Equipment lists typed with commas are read**: in an equipment cell, a comma straight after a count now separates items as a semicolon does (`ZSL-08 x6, QW-18 x6`). Before, the whole list became one item and only one of its range rings was drawn. A comma inside a name (`MTR, PLL-05 (120mm) x3`) is still part of the name.
 - **Order of battle chart to PowerPoint** (D104): *Export chart (PowerPoint)*, beside *Export chart (PNG)*, saves the chart as one `.pptx` slide made of separate objects: each unit's symbol is its own picture (SVG, so it stays sharp at any size), each name a text box, each connecting line a line. Move, resize, delete or regroup them in PowerPoint. A PNG of each symbol is stored beside its SVG for versions of PowerPoint older than 2016.
 - **Sheets: move a row up or down**: *Move up* and *Move down* (Alt+Up, Alt+Down) swap the selected row with its neighbour, to change the order of rows without retyping them.

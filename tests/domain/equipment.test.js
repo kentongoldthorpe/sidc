@@ -1,7 +1,7 @@
 // Equipment and the order-of-battle roll-up (D55).
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { equipmentText, readEquipmentText, mergeEquipment, orbatTree, rollUp, coaStrength } from '../../src/domain/equipment.js';
+import { equipmentText, readEquipmentText, mergeEquipment, moveEquipment, orbatTree, rollUp, coaStrength } from '../../src/domain/equipment.js';
 
 const eq = (text) => readEquipmentText(text);
 const unit = (label, higher, text) => ({ label, modifiers: higher ? { higherFormation: higher } : {}, details: text ? { equipment: eq(text) } : {} });
@@ -96,5 +96,36 @@ describe('matching COA units to their order of battle (D62)', async () => {
     assert.equal(m.matched.get('s1').orbat.name, '21 BDE');
     assert.equal(m.matched.has('s2'), false);
     assert.equal(matchOrbatUnits([{ id: 's1', label: '2-21', orbatRef: 'x1' }], [orbat, other]).ambiguous.length, 0, 'a ref settles it');
+  });
+});
+
+describe('attaching equipment to another unit (D105)', () => {
+  const units = [
+    { id: 'a', label: '5/3 WPN', details: { equipment: [{ name: 'ZSL-08', count: 6 }, { name: 'QW-18', count: 6 }], note: 'kept' } },
+    { id: 'b', label: '1', details: { equipment: [{ name: 'qw-18', count: 2 }] } },
+    { id: 'c', label: '2' },
+  ];
+  it('moves some of an item: the count leaves one unit and joins the other (added to what it has)', () => {
+    const r = moveEquipment(units, 'a', 'b', 'QW-18', 2);
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.moved, { name: 'QW-18', count: 2 });
+    assert.deepEqual(r.units[0].details.equipment, [{ name: 'ZSL-08', count: 6 }, { name: 'QW-18', count: 4 }]);
+    assert.deepEqual(r.units[1].details.equipment, [{ name: 'qw-18', count: 4 }]);
+    assert.equal(r.units[2], units[2]);
+    assert.deepEqual(units[0].details.equipment[1], { name: 'QW-18', count: 6 }, 'the units given are not changed');
+  });
+  it('moves all of it: the item is gone from the first unit; a unit with none gets its first', () => {
+    const r = moveEquipment(units, 'a', 'c', 'qw-18', 6);
+    assert.deepEqual(r.units[0].details, { note: 'kept', equipment: [{ name: 'ZSL-08', count: 6 }] });
+    assert.deepEqual(r.units[2].details, { equipment: [{ name: 'QW-18', count: 6 }] });
+    const all = moveEquipment(units, 'b', 'c', 'QW-18', 2);
+    assert.equal('details' in all.units[1], false, 'nothing left: no empty list');
+  });
+  it('refuses what cannot be done, saying why', () => {
+    assert.match(moveEquipment(units, 'a', 'a', 'QW-18', 1).reason, /another unit/);
+    assert.match(moveEquipment(units, 'a', 'b', 'PF-98', 1).reason, /has no PF-98/);
+    assert.match(moveEquipment(units, 'a', 'b', 'QW-18', 7).reason, /from 1 to 6/);
+    assert.match(moveEquipment(units, 'a', 'b', 'QW-18', 0).reason, /from 1 to 6/);
+    assert.match(moveEquipment(units, 'a', 'x', 'QW-18', 1).reason, /no longer there/);
   });
 });

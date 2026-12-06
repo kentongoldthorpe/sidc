@@ -112,6 +112,35 @@ describe('template canvas (metres, no terrain)', () => {
     assert.ok(canvasEl.querySelectorAll('.template-grid-line').length > 4);
   });
 
+  it('a selected unit lists its equipment with the ring each item brings; Attach moves some to another unit (D105)', async () => {
+    const t = await setup();
+    await t.setFormation({ units: [
+      { sidc: INF, label: 'WPN', x: 0, y: 0, details: { equipment: [{ name: 'SA-15', count: 6 }, { name: 'Truck', count: 2 }] } },
+      { sidc: INF, label: '1 CO', x: 1000, y: 0 },
+    ], graphics: [] });
+    await waitFor(() => t.store.get()?.formation.units.length === 2);
+    const [wpn, co] = t.store.get().formation.units;
+    t.unitSelection.set(wpn.id);
+    await waitFor(() => t.panel.querySelectorAll('[data-equipment-item]').length === 2);
+    assert.deepEqual(texts(t.panel, '[data-equipment-item] .system-name'), ['SA-15 ×6', 'Truck ×2']);
+    assert.deepEqual(texts(t.panel, '[data-equipment-item] .system-meta'), ['Air defence · 12 km · all round', 'No range ring: not in Systems']);
+    const row = t.panel.querySelector('[data-equipment-item="SA-15"]');
+    button(row, 'Attach').click();
+    await waitFor(() => /Choose the unit/.test(t.panel.textContent));
+    assert.deepEqual([...field(row, 'equipment-to').options].map((o) => o.textContent), ['Attach to…', '1 CO']);
+    field(row, 'equipment-count').value = '2';
+    choose(field(row, 'equipment-to'), co.id);
+    button(row, 'Attach').click();
+    await waitFor(async () => (await t.stored()).formation.units[1].details?.equipment?.length === 1);
+    const units = (await t.stored()).formation.units;
+    assert.deepEqual(units[0].details.equipment, [{ name: 'SA-15', count: 4 }, { name: 'Truck', count: 2 }]);
+    assert.deepEqual(units[1].details.equipment, [{ name: 'SA-15', count: 2 }]);
+    await waitFor(() => /Attached 2 SA-15 to 1 CO\./.test(t.panel.textContent));
+    await waitFor(() => texts(t.panel, '[data-equipment-item] .system-name')[0] === 'SA-15 ×4');
+    t.unitSelection.set(co.id);
+    await waitFor(() => texts(t.panel, '[data-equipment-item] .system-name').join() === 'SA-15 ×2');
+  });
+
   it('places units to scale: 1000 m apart is the scale\'s pixels apart, east is right and attack is up', async () => {
     const { canvasEl, canvas, setFormation } = await setup();
     await setFormation({ units: [{ id: 'a', sidc: INF, x: 0, y: 0 }, { id: 'b', sidc: INF, x: 1000, y: 0 }, { id: 'c', sidc: INF, x: 0, y: 1000 }], graphics: [] });

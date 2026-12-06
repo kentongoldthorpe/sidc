@@ -6,7 +6,9 @@ import { el, describeError } from './dom.js';
 import { mountSymbolPicker } from './symbol-picker.js';
 import { GRAPHIC_KINDS, shapeOf } from '../../../domain/graphic.js';
 import { KIND_NAMES } from './graphics-view.js';
-import { mountWeaponsEditor } from './weapons-editor.js';
+import { mountWeaponsEditor, describeWeapon } from './weapons-editor.js';
+import { moveEquipment } from '../../../domain/equipment.js';
+import { matchSystem } from '../../../domain/catalogue.js';
 
 const DEFAULT_SIDC = '10061000001211000000'; // hostile infantry: a threat model's units are the threat's
 const FIELD_NAMES = Object.freeze({ sidc: 'SIDC', label: 'Label', x: 'Across (x)', y: 'Along (y)', facing: 'Facing', weapons: 'Weapons', hvt: 'HVT', end: 'End position' });
@@ -46,6 +48,8 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
   root.replaceChildren(el('div', { class: 'template-editor' }, empty, content));
 
   const say = (text) => { status.textContent = text; };
+  let systems = []; // the catalogue (D63): which range ring an item of equipment brings
+  const loadSystems = async () => { const r = await client.ask('system.list'); if (!destroyed && r.ok) { systems = r.value; if (editing?.unitId) { const u = store.template()?.units.find((x) => x.id === editing.unitId); if (u) editing.sync(u); } } };
 
   function render(model) {
     empty.hidden = model !== null;
@@ -106,6 +110,38 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
       ['sidc', 'label', 'hvt', 'weapons'].forEach((k) => touched.add(k));
     });
     const errors = el('ul', { class: 'import-problems' });
+    // Equipment (D105): what the unit holds, the range ring each item brings, and attaching it to another unit.
+    const equipmentBox = el('fieldset', { class: 'group', attrs: { hidden: true }, dataset: { unitEquipment: '' } });
+    function showEquipment(u) {
+      const list = u.details?.equipment ?? [];
+      const others = (store.template()?.units ?? []).filter((x) => x.id !== u.id);
+      equipmentBox.hidden = !list.length;
+      if (!list.length) { equipmentBox.replaceChildren(); return; }
+      equipmentBox.replaceChildren(el('legend', { text: 'Equipment' }),
+        el('ul', { class: 'graphic-items' }, ...list.map((item) => {
+          const system = matchSystem(item.name, systems);
+          const count = el('input', { attrs: { type: 'number', name: 'equipment-count', min: 1, max: item.count, value: item.count, 'aria-label': `How many ${item.name} to attach` } });
+          const to = el('select', { attrs: { name: 'equipment-to', 'aria-label': `Attach ${item.name} to` } },
+            el('option', { attrs: { value: '' }, text: 'Attach to…' }), ...others.map((x) => el('option', { attrs: { value: x.id }, text: x.label || '(no name)' })));
+          const go = el('button', { attrs: { type: 'button' }, text: 'Attach', on: { click: () => attach(u, item, Number(count.value), to.value) } });
+          return el('li', { dataset: { equipmentItem: item.name } },
+            el('div', { class: 'system-select' }, el('span', { class: 'system-name', text: `${item.name} ×${item.count}` }),
+              el('span', { class: 'system-meta', text: system ? describeWeapon(system) : 'No range ring: not in Systems' })),
+            others.length ? el('div', { class: 'row equipment-attach' }, count, to, go) : null);
+        })),
+        el('p', { class: 'hint', text: 'Attach moves that many to the unit chosen, with their range ring. It is saved at once.' }));
+    }
+    async function attach(u, item, count, toId) {
+      if (!toId) { errors.replaceChildren(el('li', { text: 'Choose the unit to attach it to.' })); return; }
+      let outcome = null;
+      const result = await store.saveTemplate((t) => { outcome = moveEquipment(t.units, u.id, toId, item.name, count); return outcome.ok ? { ...t, units: outcome.units } : t; });
+      if (destroyed) return;
+      if (!outcome?.ok) { errors.replaceChildren(el('li', { text: `Equipment: ${outcome?.reason ?? 'could not be moved'}.` })); return; }
+      if (!result.ok) { errors.replaceChildren(el('li', { text: describeError(result.error) })); return; }
+      errors.replaceChildren();
+      const target = store.template()?.units.find((x) => x.id === toId);
+      say(`Attached ${outcome.moved.count} ${outcome.moved.name} to ${target?.label || 'the unit'}.`);
+    }
 
     const showSidc = (value) => symbol.set(value);
 
@@ -117,6 +153,7 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
       if (!touched.has('facing')) facing.value = String(u.facing);
       if (!touched.has('hvt')) hvt.checked = u.hvt;
       if (!touched.has('weapons')) weaponsEditor.set(u.weapons ?? []);
+      showEquipment(u);
       if (!touched.has('end')) { endX.value = u.end ? String(u.end.x) : ''; endY.value = u.end ? String(u.end.y) : ''; }
     }
 
@@ -181,6 +218,7 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
           el('button', { class: 'link', attrs: { type: 'button' }, text: 'No movement', on: { click: clearEnd } }))) : null,
       field('Facing (°, 0 = direction of attack)', facing),
       weaponsEditor.element,
+      equipmentBox,
       el('label', { class: 'check' }, hvt, el('span', { text: 'High-value target (HVT)' })),
       errors,
       el('div', { class: 'actions' },
@@ -249,10 +287,11 @@ export function mountTemplateEditorView({ client, root, store, unitSelection, ca
     store.subscribe((model, { switched }) => { if (switched) { closeEditor(); closeGraphicEditor(); unitSelection.set(null); } render(model); }),
     unitSelection.subscribe((id) => { if (id === null) { if (editing?.unitId) closeEditor(); render(store.get()); } else if (editing?.unitId !== id) openEditor(id); }),
     canvas.drawer.subscribe((request) => { drawButton.textContent = request ? 'Cancel drawing' : 'Draw'; }),
+    client.subscribe('system.*', () => { loadSystems(); }),
   ];
 
   return {
-    ready: store.ready.then(() => { showDrawAnnotation(); render(store.get()); }),
+    ready: Promise.all([store.ready, loadSystems()]).then(() => { showDrawAnnotation(); render(store.get()); }),
     destroy() { destroyed = true; offs.forEach((off) => off()); },
   };
 }
