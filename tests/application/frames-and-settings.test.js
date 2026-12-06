@@ -21,6 +21,23 @@ describe('settings.get', () => {
   });
 });
 
+describe('a turned frame (D110)', () => {
+  it('keeps the bearing at the top of the slide on the shared frame and on a COA\'s own; 0 means north up and is not stored', async () => {
+    const { h, coa } = await withCoa();
+    const shared = okValue(await h.dispatch('settings.update', { expectedRevision: 0, frame: { ...FRAME, rotation: 135 } }));
+    assert.deepEqual(shared.frame, { ...FRAME, rotation: 135 });
+    const own = okValue(await h.dispatch('coa.update', { coaId: coa.id, expectedRevision: coa.revision, frame: { ...FRAME, rotation: 0 } }));
+    assert.deepEqual(own.frame, FRAME);
+  });
+
+  it('refuses a bearing that is not 0 to less than 360', async () => {
+    const h = createHarness();
+    for (const rotation of [360, -1, '90']) {
+      assert.deepEqual(problemFields(errorOf(await h.dispatch('settings.update', { expectedRevision: 0, frame: { ...FRAME, rotation } }), 'VALIDATION_FAILED')), ['frame.rotation']);
+    }
+  });
+});
+
 describe('settings.update', () => {
   it('saves the shared frame, bumps the revision and publishes settings.updated', async () => {
     const h = createHarness();

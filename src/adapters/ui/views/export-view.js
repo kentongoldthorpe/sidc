@@ -29,15 +29,21 @@ const MARKING_PRESETS = Object.freeze([
 
 const round = (n, places) => Math.round(n * 10 ** places) / 10 ** places;
 
-/** Geographic bounds of a frame, using the map's projection (Web Mercator) at zoom 0. */
-export function frameBounds(L, map, frame) {
+/** The frame's corners on the ground: top left, top right, bottom right, bottom left of the slide (turned by its rotation, D110). */
+export function frameCorners(map, frame) {
   const centre = map.project([frame.center.lat, frame.center.lng], 0);
   const halfWidth = (frame.width / 360) * 256 / 2;
   const halfHeight = halfWidth / mapAreaRatio(frame.aspect); // the slide's map area: what you frame is what you get
-  return L.latLngBounds(
-    map.unproject([centre.x - halfWidth, centre.y + halfHeight], 0),
-    map.unproject([centre.x + halfWidth, centre.y - halfHeight], 0),
-  );
+  const turn = ((frame.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return [[-halfWidth, -halfHeight], [halfWidth, -halfHeight], [halfWidth, halfHeight], [-halfWidth, halfHeight]]
+    .map(([sx, sy]) => map.unproject([centre.x + sx * cos - sy * sin, centre.y + sx * sin + sy * cos], 0));
+}
+
+/** Geographic bounds of a frame, using the map's projection (Web Mercator) at zoom 0. */
+export function frameBounds(L, map, frame) {
+  return L.latLngBounds(frameCorners(map, frame));
 }
 
 /** The largest frame of `aspect` that fits inside the map's current view. */
@@ -130,6 +136,13 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   const downloadAll = el('button', { attrs: { type: 'button' }, text: 'Download all COAs', on: { click: onDownloadAll } });
   const useOwnFrames = el('input', { attrs: { type: 'checkbox', name: 'use-own-frames' } });
   const exportStatus = el('p', { class: 'status', attrs: { role: 'status' } });
+  // D110: the bearing at the top of the slide; a placed threat model gives its own.
+  const rotationInput = el('input', { attrs: { type: 'number', name: 'frame-rotation', min: '0', max: '359', step: '1', inputmode: 'numeric' }, on: { change: () => onRotation(Number(rotationInput.value)) } });
+  const followModel = el('button', { attrs: { type: 'button' }, dataset: { frameFollow: '' }, text: 'Turn to the threat model', on: { click: onFollowModel } });
+  const northUp = el('button', { attrs: { type: 'button' }, dataset: { frameNorthUp: '' }, text: 'North up', on: { click: () => onRotation(0) } });
+  let northArrow = prefs.get('slidesNorthArrow', true) !== false;
+  const northToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-north-arrow' }, on: { change: (e) => { northArrow = e.target.checked; prefs.set('slidesNorthArrow', northArrow); } } });
+  northToggle.checked = northArrow;
   const showToggle = el('input', { attrs: { type: 'checkbox', name: 'show-frame' }, on: { change: (e) => { showFrame = e.target.checked; prefs.set('showExportFrame', showFrame); drawOverlay(); } } });
 
   const markingText = el('input', { attrs: { name: 'marking-text', autocomplete: 'off', 'aria-describedby': 'marking-text-error' }, on: { input: renderMarkingPreview } });
@@ -144,6 +157,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('div', { class: 'segmented', attrs: { 'aria-label': 'Slide shape' } }, ...aspectRadios.map((r) => segment(r, r.value))),
       status,
       el('div', { class: 'actions' }, setShared, setOwn, useShared, zoomTo, frameAo),
+      el('label', { class: 'field' }, el('span', { text: 'Top of the slide is (degrees true; 0 is north)' }), rotationInput),
+      el('div', { class: 'actions' }, followModel, northUp),
       el('label', { class: 'check' }, showToggle, el('span', { text: 'Show frame on map' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Classification marking' }),
       el('label', { class: 'field' }, el('span', { text: 'Banner text' }), markingText),
@@ -160,6 +175,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
       el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' })),
       el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' })),
+      el('label', { class: 'check' }, northToggle, el('span', { text: 'Include a north arrow' })),
       el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
       el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
@@ -179,13 +195,21 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     const frame = frameInUse();
     const aspect = frame?.aspect ?? preferredAspect;
     aspectRadios.forEach((r) => { r.checked = r.value === aspect; });
-    status.textContent = coa?.frame ? 'This COA has its own frame.'
-      : settings?.frame ? 'Using the shared frame.'
+    const turned = frame?.rotation ? ` Turned: ${frame.rotation}° is up.` : '';
+    status.textContent = coa?.frame ? `This COA has its own frame.${turned}`
+      : settings?.frame ? `Using the shared frame.${turned}`
         : 'No frame yet: pan and zoom the map to the area for your slides, then set the shared frame.';
     setOwn.disabled = coa === null;
     useShared.hidden = !coa?.frame;
     zoomTo.hidden = frame === null;
     showToggle.checked = showFrame;
+    const modelBearing = coa?.source?.bearing;
+    rotationInput.value = frame ? String(frame.rotation ?? 0) : '';
+    rotationInput.disabled = frame === null;
+    northUp.hidden = !frame?.rotation;
+    followModel.hidden = !Number.isFinite(modelBearing);
+    followModel.disabled = frame === null;
+    if (Number.isFinite(modelBearing)) followModel.title = `This COA was placed from a threat model along ${Math.round(modelBearing)}°: that direction goes to the top, as on the threat model canvas. The COA gets its own frame.`;
     drawOverlay();
   }
 
@@ -196,13 +220,14 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     overlay = null;
     const frame = frameInUse();
     if (!frame || !showFrame || destroyed) return;
-    const b = frameBounds(L, map, frame);
-    const ring = [b.getSouthWest(), b.getNorthWest(), b.getNorthEast(), b.getSouthEast()];
+    const ring = frameCorners(map, frame);
     const world = [[-85, -540], [85, -540], [85, 540], [-85, 540]];
     overlay = L.layerGroup([
       L.polygon([world, ring], { className: 'export-frame-shade', stroke: false, fillColor: '#000', fillOpacity: 0.28, interactive: false }),
       // noClip: keep the outline exact when part of it is off-screen (Leaflet clips paths by default).
-      L.rectangle(b, { className: 'export-frame', weight: 2, dashArray: '6 4', fill: false, interactive: false, noClip: true }),
+      L.polygon(ring, { className: 'export-frame', weight: 2, dashArray: '6 4', fill: false, interactive: false, noClip: true }),
+      // A turned frame shows which edge is the top of the slide.
+      ...(frame.rotation ? [L.polyline([ring[0], ring[1]], { className: 'export-frame export-frame-top', weight: 5, interactive: false, noClip: true })] : []),
     ]).addTo(map);
   }
 
@@ -232,8 +257,32 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     else report(await client.send('settings.update', { expectedRevision: settings.revision, frame: { ...settings.frame, aspect } }));
   }
 
+  /** A frame set again from the view stays turned as the frame in use is. */
+  const keepTurn = (frame) => (frameInUse()?.rotation ? { ...frame, rotation: frameInUse().rotation } : frame);
+
+  /** Turn the frame in use (the COA's own, or the shared one) so `degrees` true is at the top. */
+  async function onRotation(degrees) {
+    const frame = frameInUse();
+    if (!frame) return;
+    if (!Number.isFinite(degrees)) { render(); return; }
+    const rotation = ((Math.round(degrees) % 360) + 360) % 360;
+    const { rotation: _was, ...rest } = frame;
+    const next = rotation ? { ...rest, rotation } : rest;
+    if (coa?.frame) report(await client.send('coa.update', { coaId: coa.id, frame: next }));
+    else report(await client.send('settings.update', { expectedRevision: settings.revision, frame: next }));
+  }
+
+  /** The placed threat model's direction to the top, as its canvas shows it. Only this COA turns: it gets its own frame. */
+  async function onFollowModel() {
+    const frame = frameInUse();
+    if (!coa || !frame || !Number.isFinite(coa.source?.bearing)) return;
+    const rotation = ((Math.round(coa.source.bearing) % 360) + 360) % 360;
+    const { rotation: _was, ...rest } = frame;
+    report(await client.send('coa.update', { coaId: coa.id, frame: rotation ? { ...rest, rotation } : rest }));
+  }
+
   async function onSetShared() {
-    report(await client.send('settings.update', { expectedRevision: settings.revision, frame: frameFromView(map, preferredAspect) }));
+    report(await client.send('settings.update', { expectedRevision: settings.revision, frame: keepTurn(frameFromView(map, preferredAspect)) }));
   }
 
   async function onFrameAo() {
@@ -244,7 +293,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   }
 
   async function onSetOwn() {
-    if (coa) report(await client.send('coa.update', { coaId: coa.id, frame: frameFromView(map, preferredAspect) }));
+    if (coa) report(await client.send('coa.update', { coaId: coa.id, frame: keepTurn(frameFromView(map, preferredAspect)) }));
   }
 
   /** Render one COA as a PNG slide with `frame`. @returns {Promise<{ ok: true, png: Blob, fileName: string } | { ok: false, message: string }>} */
@@ -266,7 +315,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, basemap: basemapInUse(),
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, basemap: basemapInUse(), northArrow,
     });
     const canvas = await paintSlide(slide, root.ownerDocument);
     const missing = Number(canvas.dataset.missingTiles ?? 0);

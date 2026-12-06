@@ -214,12 +214,13 @@ export function mapAreaRatio(aspect) {
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
  *   legend: false leaves the legend box off the slide (D108).
+ *   northArrow: false leaves the north arrow off (D110). frame.rotation turns the map so that bearing is up.
  *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, basemap = null }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true, basemap = null, northArrow = true }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -232,33 +233,45 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   const cy = mercY(frame.center.lat, world);
   const mapCx = map.x + map.w / 2;
   const mapCy = map.y + map.h / 2;
+  // D110: the frame turned so that its bearing is up; everything on the map turns about the centre, text and symbols stay upright.
+  const turn = ((frame.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
   const toSlide = (lat, lng) => {
     let dx = mercX(lng, world) - cx;
     if (dx > world / 2) dx -= world; else if (dx < -world / 2) dx += world; // across the date line
-    return { x: mapCx + dx, y: mapCy + (mercY(lat, world) - cy) };
+    const dy = mercY(lat, world) - cy;
+    return turn ? { x: mapCx + dx * cos + dy * sin, y: mapCy - dx * sin + dy * cos } : { x: mapCx + dx, y: mapCy + dy };
   };
+  const reach = turn ? Math.hypot(map.w, map.h) / 2 : 0; // a turned map shows ground out to its corners
 
   items.push({ kind: 'rect', role: 'map-area', x: map.x, y: map.y, w: map.w, h: map.h, fill: COLORS.map });
   items.push({ kind: 'clip-start', x: map.x, y: map.y, w: map.w, h: map.h });
   if (basemap) { // D109: the topographic map or imagery, as tiles; the painter leaves out any that do not load
-    for (const tile of tilesFor({ world, cx, cy, box: map, template: basemap.template, maxZoom: basemap.maxZoom })) items.push({ kind: 'image', role: 'basemap', ...tile });
+    const box = turn ? { x: mapCx - reach, y: mapCy - reach, w: 2 * reach, h: 2 * reach } : map;
+    // Turned tiles overlap by a pixel, or their slanted edges would show as hairlines.
+    for (const tile of tilesFor({ world, cx, cy, box, template: basemap.template, maxZoom: basemap.maxZoom })) items.push({ kind: 'image', role: 'basemap', ...tile, ...(turn ? { w: tile.w + 1, h: tile.h + 1, rotate: -turn, about: { x: mapCx, y: mapCy } } : {}) });
   }
 
   // Grid: lines and edge labels (only labels that fit inside the map: no half-cut "117.10°V").
   const step = GRID_STEPS.find((g) => g >= (360 / world) * GRID_SPACING_PX) ?? 30;
-  const west = lngAt(cx - map.w / 2, world);
-  const east = lngAt(cx + map.w / 2, world);
-  const north = latAt(cy - map.h / 2, world);
-  const south = latAt(cy + map.h / 2, world);
+  const west = lngAt(cx - (reach || map.w / 2), world);
+  const east = lngAt(cx + (reach || map.w / 2), world);
+  const north = latAt(cy - (reach || map.h / 2), world);
+  const south = latAt(cy + (reach || map.h / 2), world);
   const labelSize = 16 * k;
   const fits = (x, y, text) => x + text.length * labelSize * 0.62 <= map.x + map.w && y - labelSize / 2 >= map.y;
-  for (const lng of linesBetween(west, east, step)) {
+  if (turn && !basemap) { // slanted lines, no edge labels: the north arrow says which way they run
+    for (const lng of linesBetween(west, east, step)) { const a = toSlide(north, lng); const b = toSlide(south, lng); items.push({ kind: 'line', role: 'grid', x1: a.x, y1: a.y, x2: b.x, y2: b.y, color: COLORS.grid, width: 1 }); }
+    for (const lat of linesBetween(south, north, step)) { const a = toSlide(lat, west); const b = toSlide(lat, east); items.push({ kind: 'line', role: 'grid', x1: a.x, y1: a.y, x2: b.x, y2: b.y, color: COLORS.grid, width: 1 }); }
+  }
+  for (const lng of turn ? [] : linesBetween(west, east, step)) {
     const { x } = toSlide(frame.center.lat, lng);
     if (!basemap) items.push({ kind: 'line', role: 'grid', x1: x, y1: map.y, x2: x, y2: map.y + map.h, color: COLORS.grid, width: 1 });
     const label = { x: x + 4 * k, y: map.y + map.h - 10 * k, text: degrees(wrapLng(lng), step, 'E', 'W') };
     if (fits(label.x, label.y, label.text)) items.push({ kind: 'text', role: 'grid-label', ...label, size: labelSize, weight: 400, color: basemap ? COLORS.text : COLORS.muted, align: 'left', ...(basemap ? { halo: '#ffffff' } : {}) });
   }
-  for (const lat of linesBetween(south, north, step)) {
+  for (const lat of turn ? [] : linesBetween(south, north, step)) {
     const { y } = toSlide(lat, frame.center.lng);
     if (!basemap) items.push({ kind: 'line', role: 'grid', x1: map.x, y1: y, x2: map.x + map.w, y2: y, color: COLORS.grid, width: 1 });
     const label = { x: map.x + 6 * k, y: y - 10 * k, text: degrees(lat, step, 'N', 'S') };
@@ -289,8 +302,25 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   if (basemap?.credit) items.push({ kind: 'text', role: 'basemap-credit', x: map.x + map.w - 8 * k, y: map.y + map.h - 12 * k, text: basemap.credit, size: 14 * k, weight: 400, color: COLORS.text, align: 'right', halo: '#ffffff' });
   items.push({ kind: 'clip-end' });
 
+  /** D110: an arrow to true north in a top corner of the map (the left one, unless the legend is there). */
+  const addNorthArrow = (legendBox) => {
+    if (!northArrow) return;
+    const r = 44 * k;
+    const pad = 16 * k;
+    const leftTaken = legendBox && legendBox.x < map.x + map.w / 2 && legendBox.y < map.y + map.h / 2;
+    const c = { x: leftTaken ? map.x + map.w - pad - r : map.x + pad + r, y: map.y + pad + r };
+    const n = { x: -sin, y: -cos }; // north on the slide
+    const side = { x: -n.y, y: n.x };
+    const at = (along, across = 0) => ({ x: c.x + n.x * along + side.x * across, y: c.y + n.y * along + side.y * across });
+    items.push({ kind: 'path', role: 'north-arrow-area', closed: true, color: COLORS.border, width: 1, dash: null, fill: 'rgba(255, 255, 255, 0.88)',
+      points: Array.from({ length: 36 }, (_, i) => ({ x: c.x + r * Math.cos((i / 36) * 2 * Math.PI), y: c.y + r * Math.sin((i / 36) * 2 * Math.PI) })) });
+    items.push({ kind: 'path', role: 'north-arrow', closed: true, color: COLORS.text, width: 1, dash: null, fill: COLORS.text,
+      points: [at(r * 0.45), at(-r * 0.75, r * 0.32), at(-r * 0.5), at(-r * 0.75, -r * 0.32)], bearing: frame.rotation ?? 0 });
+    const label = at(r * 0.7);
+    items.push({ kind: 'text', role: 'north-label', x: label.x, y: label.y, text: 'N', size: 20 * k, weight: 700, color: COLORS.text, align: 'center' });
+  };
   const done = () => ({ width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items });
-  if (!withLegend) return done(); // D108: the export can leave the legend off
+  if (!withLegend) { addNorthArrow(null); return done(); } // D108: the export can leave the legend off
 
   // ---- legend: a see-through box over a corner of the map ----
   const rowH = 46 * k;
@@ -332,5 +362,6 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
   });
 
+  addNorthArrow(legend);
   return done();
 }

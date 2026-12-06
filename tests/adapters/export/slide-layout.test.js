@@ -135,6 +135,55 @@ describe('map area', () => {
   });
 });
 
+describe('a turned frame and the north arrow (D110)', () => {
+  const east = { ...COA, symbols: [unit('C', 34.1, -117.3), unit('E', 34.1, -117.25)] }; // E is due east of the centre
+  const at = (s, id) => { const u = byRole(s, 'unit').find((i) => i.id === id); return { x: u.x + SYMBOL.anchor.x, y: u.y + SYMBOL.anchor.y }; };
+
+  it('puts the frame\'s bearing at the top: with 90 up, a unit to the east is straight above the centre, as far as it was to the right', () => {
+    const flat = slide({ coa: east });
+    const turned = slide({ coa: east, frame: { ...FRAME, rotation: 90 } });
+    const right = at(flat, 'E').x - at(flat, 'C').x;
+    assert.ok(right > 100);
+    assert.ok(Math.abs(at(turned, 'E').x - at(turned, 'C').x) < 0.001);
+    assert.ok(Math.abs((at(turned, 'C').y - at(turned, 'E').y) - right) < 0.001);
+    assert.deepEqual(at(turned, 'C'), at(flat, 'C'), 'it turns about the centre');
+  });
+
+  it('has a north arrow in the top-left corner pointing up, or along north on a turned map; it can be left off', () => {
+    const tip = (s) => one(s, 'north-arrow').points[0];
+    const centre = (s) => { const pts = one(s, 'north-arrow-area').points; return { x: pts.reduce((a, p) => a + p.x, 0) / pts.length, y: pts.reduce((a, p) => a + p.y, 0) / pts.length }; };
+    const flat = slide();
+    const map = one(flat, 'map-area');
+    assert.ok(centre(flat).x < map.x + map.w / 4 && centre(flat).y < map.y + map.h / 4);
+    assert.ok(Math.abs(tip(flat).x - centre(flat).x) < 0.001 && tip(flat).y < centre(flat).y, 'up');
+    assert.equal(one(flat, 'north-label').text, 'N');
+    const turned = slide({ frame: { ...FRAME, rotation: 90 } }); // east is up, so north is to the left
+    assert.ok(Math.abs(tip(turned).y - centre(turned).y) < 0.001 && tip(turned).x < centre(turned).x, 'left');
+    assert.equal(byRole(slide({ northArrow: false }), 'north-arrow').length, 0);
+    assert.equal(byRole(slide({ legend: false }), 'north-arrow').length, 1);
+  });
+
+  it('moves to the top-right corner when the legend takes the top-left', () => {
+    const crowd = { ...COA, symbols: [unit('A', 34.1, -117.3), unit('R', 34.19, -117.12)] }; // a unit under the top-right corner
+    const s = slide({ coa: crowd });
+    const legend = one(s, 'legend-area');
+    const map = one(s, 'map-area');
+    if (legend.x < map.x + map.w / 2 && legend.y < map.y + map.h / 2) assert.ok(one(s, 'north-arrow-area').points[0].x > map.x + map.w / 2);
+    else assert.ok(one(s, 'north-arrow-area').points[0].x < map.x + map.w / 2);
+  });
+
+  it('turns the grid lines and drops their edge labels; background tiles turn about the centre and cover the corners', () => {
+    const turned = slide({ frame: { ...FRAME, rotation: 30 } });
+    assert.ok(byRole(turned, 'grid').length > 0 && byRole(turned, 'grid').every((l) => l.x1 !== l.x2 && l.y1 !== l.y2), 'slanted');
+    assert.equal(byRole(turned, 'grid-label').length, 0);
+    const map = one(turned, 'map-area');
+    const tiles = byRole(slide({ frame: { ...FRAME, rotation: 30 }, basemap: { template: 't/{z}/{x}/{y}', maxZoom: 19, credit: '' } }), 'basemap');
+    assert.ok(tiles.every((t) => Math.abs(t.rotate + Math.PI / 6) < 1e-9 && t.about.x === map.x + map.w / 2 && t.about.y === map.y + map.h / 2));
+    const reach = Math.hypot(map.w, map.h) / 2;
+    assert.ok(Math.min(...tiles.map((t) => t.x)) <= map.x + map.w / 2 - reach && Math.max(...tiles.map((t) => t.y + t.h)) >= map.y + map.h / 2 + reach);
+  });
+});
+
 describe('background map (D109)', () => {
   it('draws the map\'s tiles under everything else on the map, without grid lines, and credits the source', () => {
     const plain = slide();

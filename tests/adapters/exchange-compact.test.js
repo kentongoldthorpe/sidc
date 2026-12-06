@@ -27,6 +27,11 @@ function bigContent(n = 100) {
 }
 
 describe('the compact encoding', () => {
+  it('carries a turned frame (D110)', () => {
+    const content = { name: 'COA 1', description: '', frame: { aspect: '16:9', center: { lat: 34, lng: -117 }, width: 0.5, rotation: 250 }, symbols: [], graphics: [] };
+    assert.deepEqual(decodeCompact(encodeCompact(content)), content);
+  });
+
   it('round-trips a real sync package exactly, and the tree hashes stay equal', async () => {
     const h = createHarness();
     const coa = okValue(await h.dispatch('coa.create', { name: 'COA 1' }));

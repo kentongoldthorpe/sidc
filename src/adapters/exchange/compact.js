@@ -52,6 +52,8 @@ export const KEYS = Object.freeze([
   'reinforcedReduced',
   // D62
   'orbatRef',
+  // D110
+  'rotation',
 ]);
 const INDEX = new Map(KEYS.map((k, i) => [k, i]));
 

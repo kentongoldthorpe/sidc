@@ -157,6 +157,48 @@ describe('export frame', () => {
     assert.equal(second.panel.querySelector('[name="slides-background"]').value, 'usgsTopo');
   });
 
+  it('turns the frame: a bearing typed goes to the top of the slide, the outline on the map turns, North up puts it back (D110)', async () => {
+    const { panel, container, settings } = await mountExport();
+    button(panel, 'Set shared frame from current view').click();
+    await waitFor(() => frameEl(container));
+    const flat = frameEl(container).getBoundingClientRect();
+    const input = panel.querySelector('[name="frame-rotation"]');
+    await waitFor(() => input.value === '0', { message: 'the input shows 0' });
+    assert.equal(panel.querySelector('[data-frame-north-up]').hidden, true);
+    type(input, '90'); input.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(async () => (await settings()).frame.rotation === 90, { message: 'saved 90' });
+    // Turned a quarter: the outline is as tall as it was wide.
+    await waitFor(() => Math.abs(frameEl(container).getBoundingClientRect().height - flat.width) < 3, { message: 'the outline turned' });
+    assert.ok(container.querySelector('.export-frame-top'), 'the top edge is marked');
+    assert.match(panel.querySelector('[data-frame-status]').textContent, /90° is up/);
+    // Setting the frame again from the view keeps the turn.
+    const before = (await settings()).revision;
+    map.panBy([120, 0], { animate: false });
+    button(panel, 'Set shared frame from current view').click();
+    await waitFor(async () => (await settings()).revision > before, { message: 'set again' });
+    assert.equal((await settings()).frame.rotation, 90);
+    panel.querySelector('[data-frame-north-up]').click();
+    await waitFor(async () => (await settings()).frame.rotation === undefined, { message: 'north up saved' });
+    await waitFor(() => !container.querySelector('.export-frame-top'));
+  });
+
+  it('"Turn to the threat model" gives a placed COA its own frame with the model\'s direction at the top; other COAs are not offered it', async () => {
+    const t = await mountExport();
+    assert.equal(t.panel.querySelector('[data-frame-follow]').hidden, true, 'not placed from a model');
+    button(t.panel, 'Set shared frame from current view').click();
+    await waitFor(async () => (await t.settings()).frame);
+    const model = (await t.client.send('threat-model.create', { name: 'Defense' })).value;
+    await t.client.send('threat-model.set-template', { modelId: model.id, expectedRevision: 1, target: 'formation', template: { units: [{ id: 'u1', sidc: '10061000001211000000', label: 'A', x: 0, y: 0 }], graphics: [] } });
+    const placed = (await t.client.send('threat-coa.place', { modelId: model.id, play: 'formation', anchor: { lat: 34, lng: -117 }, bearing: 250, positions: 'start' })).value;
+    t.selection.set(placed.id);
+    const follow = t.panel.querySelector('[data-frame-follow]');
+    await waitFor(() => !follow.hidden);
+    follow.click();
+    await waitFor(async () => (await t.client.ask('coa.get', { coaId: placed.id })).value.frame?.rotation === 250);
+    assert.equal((await t.settings()).frame.rotation, undefined, 'the shared frame is not turned');
+    assert.equal(t.panel.querySelector('[name="slides-north-arrow"]').checked, true);
+  });
+
   it('removes its overlay and stops listening on destroy', async () => {
     const { panel, container, other } = await mountExport();
     button(panel, 'Set shared frame from current view').click();

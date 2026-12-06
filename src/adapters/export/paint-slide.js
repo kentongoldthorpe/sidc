@@ -86,7 +86,14 @@ export async function paintSlide(slide, doc = document) {
         const image = item.href ? tiles.get(item.href) : images.get(item.svg);
         if (image) {
           ctx.globalAlpha = item.alpha ?? 1; // a faded start position (template slides)
+          if (item.rotate) { // a background tile of a turned map (D110)
+            ctx.save();
+            ctx.translate(item.about.x, item.about.y);
+            ctx.rotate(item.rotate);
+            ctx.translate(-item.about.x, -item.about.y);
+          }
           ctx.drawImage(image, item.x, item.y, item.w, item.h);
+          if (item.rotate) ctx.restore();
           ctx.globalAlpha = 1;
         }
         break;

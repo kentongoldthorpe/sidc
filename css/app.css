@@ -712,3 +712,6 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 /* Symbol size (D107) */
 .symbol-scale { gap: var(--space-2); }
 .symbol-scale select { width: auto; min-height: 0; padding: 1px 4px; }
+
+/* D110: the top edge of a turned export frame */
+.export-frame-top { stroke-dasharray: none; }

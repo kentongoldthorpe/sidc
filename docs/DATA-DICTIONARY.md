@@ -66,7 +66,7 @@ One per project. Carried in: the project file.
 | Field | Type | Notes |
 |---|---|---|
 | `revision` | integer | |
-| `frame` | object or null | The shared slide frame `{ aspect: 16:9 \| 4:3 \| 5:4, center: { lat, lng }, width (degrees of longitude) }` |
+| `frame` | object or null | The shared slide frame `{ aspect: 16:9 \| 4:3 \| 5:4, center: { lat, lng }, width (degrees of longitude), rotation? (true bearing at the top of the slide, more than 0 and less than 360; absent is north up, D110) }` |
 | `marking` | object | `{ text (≤ 80), color: #rrggbb }`: the classification banner |
 | `ao` | object | Optional: the area of operations (E6-6) `{ name (≤ 60), points: 3–200 positions }`, a polygon; items outside it are flagged, never refused |
 

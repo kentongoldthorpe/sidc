@@ -64,6 +64,22 @@ describe('painting a slide', () => {
     assert.ok((await canvasToPng(canvas)).size > 0);
   });
 
+  it('draws a turned background tile turned about its pivot (D110)', async () => {
+    const tile = document.createElement('canvas');
+    tile.width = 8; tile.height = 8;
+    const c = tile.getContext('2d'); c.fillStyle = '#0000ff'; c.fillRect(0, 0, 8, 8);
+    // A tile to the right of the pivot, turned a quarter anticlockwise, lands above it.
+    const canvas = await paintSlide({
+      width: 200, height: 200,
+      items: [
+        { kind: 'rect', role: 'map-area', x: 0, y: 0, w: 200, h: 200, fill: '#ffffff' },
+        { kind: 'image', role: 'basemap', href: tile.toDataURL('image/png'), x: 120, y: 80, w: 40, h: 40, rotate: -Math.PI / 2, about: { x: 100, y: 100 } },
+      ],
+    });
+    assert.equal(hex(pixel(canvas, 100, 60)), '#0000ff', 'above the pivot');
+    assert.equal(hex(pixel(canvas, 140, 100)), '#ffffff', 'not where it would be unturned');
+  });
+
   it('clips units to the map area', async () => {
     const canvas = await paintSlide(slide);
     assert.equal(hex(pixel(canvas, 245, 110)), '#ff0000', 'inside part drawn');
