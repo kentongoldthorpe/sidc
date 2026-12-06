@@ -243,7 +243,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     const shown = asOnMap && layers ? asShownOnMap(organised, layers) : { coa: whole, view: {} };
     const target = shown.coa;
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
-    const size = Math.round(SLIDE_SYMBOL_SIZE * k);
+    const size = Math.max(10, Math.min(200, Math.round(SLIDE_SYMBOL_SIZE * k * ((layers?.symbolScale?.() ?? 100) / 100)))); // D107: as large as chosen in Map layers
     const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.

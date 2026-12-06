@@ -9,13 +9,13 @@ import { describeError } from './dom.js';
 const SYMBOL_SIZE = 40; // on a 1080-pixel-high slide
 
 /** @returns {Promise<{ ok: true, fileName: string } | { ok: false, message: string }>} */
-export async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true }) {
+export async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true, symbolScale = 100 }) {
   const shown = playOf(model, play);
   if (!shown) return { ok: false, message: 'That play no longer exists.' };
   const settings = await client.ask('settings.get');
   if (!settings.ok) return { ok: false, message: describeError(settings.error) };
   const aspect = settings.value.frame?.aspect ?? '16:9';
-  const size = Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080));
+  const size = Math.max(10, Math.min(200, Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080) * (symbolScale / 100)))); // D107
   // Units as task-organised (D60), with the rings their equipment brings (D63).
   const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
   const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;

@@ -135,15 +135,16 @@ export function weaponRanges(units, positionOf = (u) => u.position) {
 /**
  * Symbol icons from the app's renderer, fetched once per look and shared by everything drawn with
  * this cache. `labelMask` (here, or for one symbol) puts a white box behind the label (D97).
- * @returns {(symbol: { sidc, label?, modifiers? }, look?: { labelMask?: boolean }) => Promise<{ html, iconSize, iconAnchor } | null>}
+ * @returns {(symbol: { sidc, label?, modifiers? }, look?: { labelMask?: boolean, scale?: number }) => Promise<{ html, iconSize, iconAnchor } | null>}
  */
 export function createIconCache(client, size, { labelMask = false } = {}) {
   const cache = new Map();
   return (symbol, look = {}) => {
     const masked = look.labelMask ?? labelMask;
-    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}, masked]);
+    const drawn = Math.max(10, Math.min(200, Math.round((size * (look.scale ?? 100)) / 100))); // D107: larger or smaller by choice
+    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}, masked, drawn]);
     if (!cache.has(key)) {
-      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size, ...(masked ? { labelMask: true } : {}) })
+      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size: drawn, ...(masked ? { labelMask: true } : {}) })
         .then((r) => (r.ok ? { html: r.value.svg, iconSize: [Math.round(r.value.width), Math.round(r.value.height)], iconAnchor: [Math.round(r.value.anchor.x), Math.round(r.value.anchor.y)] } : null)));
     }
     return cache.get(key);

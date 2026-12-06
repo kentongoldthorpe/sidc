@@ -8,6 +8,7 @@
 // The zone grid (D59): its cells outlined, zones and lanes named; a click on a cell selects it
 // (cellSelection, shared with the Zone grid panel); units in cells are placed by the grid, not dragged.
 import { templateAsShown } from '../../../domain/task-org.js';
+import { SYMBOL_SCALES } from '../layers-store.js';
 import { createPicker } from '../map-picker.js';
 import { createDrawer } from '../map-drawer.js';
 import { mountDrawTool } from './draw-tool.js';
@@ -109,10 +110,14 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     };
     const labelsBox = check('template-labels', 'Labels', () => layers.templateLabels(), (v) => layers.setTemplateLabels(v));
     const masksBox = check('template-masks', 'White behind labels', () => layers.templateMasks(), (v) => layers.setTemplateMasks(v));
-    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); };
+    // Symbol size (D107): the same choice as the map's.
+    const sizePick = el('select', { attrs: { name: 'symbol-scale', 'aria-label': 'Symbol size' }, on: { change: () => layers.setSymbolScale(Number(sizePick.value)) } },
+      ...SYMBOL_SCALES.map((n) => el('option', { attrs: { value: String(n) }, text: `${n}%` })));
+    const sizeLabel = el('label', { class: 'check symbol-scale' }, el('span', { text: 'Symbol size' }), sizePick);
+    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); sizePick.value = String(layers.symbolScale()); };
     syncLook();
     offLook = layers.subscribe(syncLook);
-    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label);
+    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label, sizeLabel);
     const control = L.control({ position: 'bottomleft' });
     control.onAdd = () => { toggles.element.classList.add('on-canvas'); L.DomEvent.disableClickPropagation(toggles.element); return toggles.element; };
     control.addTo(map);
@@ -187,7 +192,7 @@ export function mountTemplateCanvas({ client, L, container, store, unitSelection
     const shownUnits = orbatList ? templateAsShown(formation, orbatList.get(), { systems: orbatList.systems() }).units : formation.units;
     // Labels and the white box behind them can be switched off (D98); the symbol and its (+)/(-) stay.
     const labelsOn = layers?.templateLabels() ?? true;
-    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true) };
+    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true), scale: layers?.symbolScale?.() ?? 100 };
     const icons = await Promise.all(shownUnits.map((u) => iconFor(labelsOn ? u : bare(u), look)));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();

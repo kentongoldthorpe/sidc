@@ -13,6 +13,9 @@ const rangeGroup = (role) => (RANGE_GROUPS.includes(role) ? role : 'other');
  * @param {{ client: object, prefs?: { get(key, fallback): any, set(key, value): void } }} options
  *   prefs: which layers this browser hides on the map (a view preference, not part of the work)
  */
+/** The sizes unit symbols can be drawn at, in percent of the usual size (D107). */
+export const SYMBOL_SCALES = Object.freeze([75, 100, 125, 150, 200, 250]);
+
 export function createLayersStore({ client, prefs = null }) {
   let layers = [];
   let destroyed = false;
@@ -25,6 +28,7 @@ export function createLayersStore({ client, prefs = null }) {
   // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
   let templateLabels = prefs?.get('templateLabels', true) !== false;
   let templateMasks = prefs?.get('templateMasks', true) !== false;
+  let symbolScale = SYMBOL_SCALES.includes(prefs?.get('symbolScale', 100)) ? prefs.get('symbolScale', 100) : 100; // D107
   let aoLabel = prefs?.get('aoLabel', true) !== false;
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
@@ -68,6 +72,9 @@ export function createLayersStore({ client, prefs = null }) {
     /** Threat model canvas and slide (D98): unit labels drawn, and the white box behind each label. */
     templateLabels: () => templateLabels,
     setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
+    /** How large unit symbols are drawn, as a percentage of the usual size (D107): the map, the threat model canvas and their slides. */
+    symbolScale: () => symbolScale,
+    setSymbolScale(percent) { if (!SYMBOL_SCALES.includes(percent) || percent === symbolScale) return; symbolScale = percent; prefs?.set('symbolScale', percent); notify(); },
     templateMasks: () => templateMasks,
     setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
     /** The area of operations' name drawn on its outline. */

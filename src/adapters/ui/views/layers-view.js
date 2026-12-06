@@ -3,6 +3,7 @@
 // Lines & areas. Each can be hidden on this map, and kept off slides and printed overlays.
 // The layers are drawn on the map by mountLayersOnMap, below the selected COA's own graphics.
 import { el, describeError } from './dom.js';
+import { SYMBOL_SCALES } from '../layers-store.js';
 import { MAP_SPACE, shapeLayer, symbolLayers, addLabel } from './drawing.js';
 import { rangeToggles } from './range-toggles.js';
 import { KIND_NAMES } from './graphics-view.js';
@@ -29,6 +30,10 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
   const coaUnits = el('input', { attrs: { type: 'checkbox', name: 'coa-units', 'aria-label': 'Show the selected COA\'s units on the map' }, on: { change: () => layers.setCoaUnits(coaUnits.checked) } });
+  // Symbol size (D107): the map, the threat model canvas and their slides follow it.
+  const symbolScale = el('select', { attrs: { name: 'symbol-scale', 'aria-label': 'Symbol size' }, on: { change: () => layers.setSymbolScale(Number(symbolScale.value)) } },
+    ...SYMBOL_SCALES.map((n) => el('option', { attrs: { value: String(n) }, text: `${n}%` })));
+  const scaleRow = el('label', { class: 'check symbol-scale', dataset: { symbolScale: '' } }, el('span', { text: 'Symbol size (map and slides)' }), symbolScale);
   const unitsRow = el('label', { class: 'check', dataset: { coaUnits: '' } }, coaUnits, el('span', { text: 'Units on the selected COA (and their range rings)' }));
   const coaGrid = el('input', { attrs: { type: 'checkbox', name: 'coa-grid', 'aria-label': 'Show the selected COA\'s zone grid on the map' }, on: { change: () => layers.setZoneGrid(coaGrid.checked) } });
   const gridRow = el('label', { class: 'check', dataset: { coaGrid: '' } }, coaGrid, el('span', { text: 'Zone grid on the selected COA (its zones and lane lines)' }));
@@ -61,7 +66,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'Everything drawn on the map, and what of it is shown. Switching something off removes nothing; PNG slides follow these choices.' }),
     el('fieldset', { class: 'group', dataset: { coaBlock: '' } }, coaLegend,
-      unitsRow, coaRow, gridRow, el('p', { class: 'hint', text: 'Range rings, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, coaParts),
+      unitsRow, scaleRow, coaRow, gridRow, el('p', { class: 'hint', text: 'Range rings, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, coaParts),
     el('fieldset', { class: 'group', dataset: { layersBlock: '' } }, el('legend', { text: 'Project layers (under every COA)' }),
       el('p', { class: 'hint', text: 'Select a layer to draw in it. Each layer is split into parts by what is in it; untick a part to hide just that.' }),
       alert, list, form),
@@ -72,6 +77,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
     coaLabels.checked = layers.coaLabels();
     coaGrid.checked = layers.zoneGrid();
     coaUnits.checked = layers.coaUnits();
+    symbolScale.value = String(layers.symbolScale());
     aoLabel.checked = layers.aoLabel();
     const coa = activeCoa?.get() ?? null;
     const own = coa && !coa.layer ? coa : null;

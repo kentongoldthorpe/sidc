@@ -305,6 +305,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Units to place** (D106): `views/unit-tray-view.js` (panel section `unit-tray`, Threat models workspace) lists an order of battle; a clicked unit is placed by the next canvas click (`canvas.picker`), into the cell found by `cellAt(grid, point)` in `src/domain/zone-grid.js` or at the point, via `store.saveTemplate`; then the next unplaced unit is armed.
 
+**Symbol size** (D107): `layers-store.js` holds `symbolScale` (pref, `SYMBOL_SCALES`); set from `layers-view.js` or the `template-canvas.js` bar; read by `map-view.js`, `template-canvas.js` (through `createIconCache`'s `look.scale` in `drawing.js`), `export-view.js` and `template-slide-export.js`.
+
 **Attaching equipment** (D105): `moveEquipment` in `src/domain/equipment.js` moves a count of one equipment item from one unit to another (pure; units are anything with `id` and `details.equipment`). The threat model unit editor lists a unit's equipment with the range ring each item brings and calls it through `store.saveTemplate`.
 
 **PowerPoint export** (D104): `src/adapters/export/pptx.js` `slidePptx(slide, { pngOf })` writes a slide display list as a one-slide `.pptx` of separate objects (pictures holding SVG with a PNG fallback, text boxes, lines, freeforms). Pure apart from the `pngOf` callback, which the view supplies (`svgToPng` on a canvas). Used by `views/orbat-chart-export.js` (`format: 'pptx'`).

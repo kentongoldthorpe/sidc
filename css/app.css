@@ -708,3 +708,7 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .unit-tray .tray-row { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); text-align: left; min-height: 28px; }
 .unit-tray .tray-row.is-armed { background: var(--color-selected); box-shadow: inset 3px 0 0 var(--color-accent); }
 .unit-tray .tray-row.is-placed { opacity: 0.55; }
+
+/* Symbol size (D107) */
+.symbol-scale { gap: var(--space-2); }
+.symbol-scale select { width: auto; min-height: 0; padding: 1px 4px; }

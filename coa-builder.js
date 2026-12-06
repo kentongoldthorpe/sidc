@@ -13951,6 +13951,201 @@ function createThreatModelStore({ client, modelSelection, playSelection = create
 }
 });
 
+__define("src/domain/layer-parts.js", function (__exports) {
+Object.defineProperties(__exports, {
+  "GRID_PART": { get: () => GRID_PART, enumerable: true },
+  "partOf": { get: () => partOf, enumerable: true },
+  "layerParts": { get: () => layerParts, enumerable: true },
+});
+// The parts of a layer or COA (D95): its graphics grouped by what they are, so each group can be
+// shown or hidden on its own. Nothing is stored: a part is worked out from the graphics themselves.
+// A line or area the terrain draft made is grouped by its class (restricted terrain, water, roads);
+// everything else by its kind (mobility corridors, NAIs, phase lines). A placed threat model's zone
+// grid is one part.
+const { GRAPHIC_KINDS } = __require("src/domain/graphic.js");
+const { DRAFT_CLASSES, draftedClass } = __require("src/domain/terrain.js");
+const { isGridGraphic } = __require("src/domain/zone-grid.js");
+
+const GRID_PART = 'grid';
+const ORDER = [...DRAFT_CLASSES.map((c) => `draft:${c.id}`), ...Object.keys(GRAPHIC_KINDS).map((k) => `kind:${k}`), GRID_PART];
+
+/** The id of the part a graphic belongs to: `draft:<class>`, `grid`, or `kind:<kind>`. */
+function partOf(graphic) {
+  if (isGridGraphic(graphic)) return GRID_PART;
+  const drafted = draftedClass(graphic);
+  return drafted ? `draft:${drafted.id}` : `kind:${graphic.kind}`;
+}
+
+/**
+ * @param {object[]} graphics
+ * @returns {{ id: string, kind: string|null, draft: string|null, count: number }[]} in a fixed order:
+ *   the terrain draft's classes, then the kinds as the app lists them, then the zone grid
+ */
+function layerParts(graphics = []) {
+  const counts = new Map();
+  for (const g of graphics) counts.set(partOf(g), (counts.get(partOf(g)) ?? 0) + 1);
+  return [...counts.keys()].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((id) => ({
+    id, count: counts.get(id),
+    kind: id.startsWith('kind:') ? id.slice(5) : null,
+    draft: id.startsWith('draft:') ? id.slice(6) : null,
+  }));
+}
+});
+
+__define("src/adapters/ui/layers-store.js", function (__exports) {
+Object.defineProperties(__exports, {
+  "RANGE_GROUPS": { get: () => RANGE_GROUPS, enumerable: true },
+  "SYMBOL_SCALES": { get: () => SYMBOL_SCALES, enumerable: true },
+  "createLayersStore": { get: () => createLayersStore, enumerable: true },
+  "visibleGraphics": { get: () => visibleGraphics, enumerable: true },
+  "withLayers": { get: () => withLayers, enumerable: true },
+  "asShownOnMap": { get: () => asShownOnMap, enumerable: true },
+});
+// The project's layers (Epic 8, D52): its own graphics (an event template, obstacles, boundaries),
+// kept as COA documents marked `layer` and drawn under every COA. This store holds them whole, for
+// the map, slides and printed overlays, and follows every change made to them.
+const { coalesce } = __require("src/adapters/ui/views/coalesce.js");
+const { isGridGraphic } = __require("src/domain/zone-grid.js");
+const { partOf } = __require("src/domain/layer-parts.js");
+
+/** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
+const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
+const rangeGroup = (role) => (RANGE_GROUPS.includes(role) ? role : 'other');
+
+/**
+ * @param {{ client: object, prefs?: { get(key, fallback): any, set(key, value): void } }} options
+ *   prefs: which layers this browser hides on the map (a view preference, not part of the work)
+ */
+/** The sizes unit symbols can be drawn at, in percent of the usual size (D107). */
+const SYMBOL_SCALES = Object.freeze([75, 100, 125, 150, 200, 250]);
+
+function createLayersStore({ client, prefs = null }) {
+  let layers = [];
+  let destroyed = false;
+  const listeners = new Set();
+  const hidden = new Set(prefs?.get('hiddenLayers', []) ?? []);
+  // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
+  const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
+  let coaLabels = prefs?.get('mapLabels', true) !== false;
+  let coaUnits = prefs?.get('coaUnits', true) !== false; // D95: the selected COA's units drawn
+  // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
+  let templateLabels = prefs?.get('templateLabels', true) !== false;
+  let templateMasks = prefs?.get('templateMasks', true) !== false;
+  let symbolScale = SYMBOL_SCALES.includes(prefs?.get('symbolScale', 100)) ? prefs.get('symbolScale', 100) : 100; // D107
+  let aoLabel = prefs?.get('aoLabel', true) !== false;
+  let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
+  const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
+  const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
+  const notify = () => listeners.forEach((fn) => fn(layers));
+
+  const refresh = coalesce(async () => {
+    const listed = await client.ask('coa.list', {});
+    if (destroyed || !listed.ok) return;
+    const ids = listed.value.filter((s) => s.layer).map((s) => s.id);
+    const loaded = await Promise.all(ids.map((coaId) => client.ask('coa.get', { coaId })));
+    if (destroyed) return;
+    layers = loaded.filter((r) => r.ok).map((r) => r.value).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    notify();
+  });
+  const offs = ['coa.*', 'graphic.*', 'symbol.*', 'project.*'].map((pattern) => client.subscribe(pattern, () => { refresh(); }));
+
+  return {
+    ready: refresh(),
+    get: () => layers,
+    /** Shown on this map (a per-browser choice). */
+    isShown: (id) => !hidden.has(id),
+    setShown(id, shown) {
+      if (shown) hidden.delete(id); else hidden.add(id);
+      prefs?.set('hiddenLayers', [...hidden]);
+      notify();
+    },
+    /** Names drawn for this layer on the map. */
+    labelsShown: (id) => !unlabelled.has(id),
+    setLabels(id, shown) {
+      if (shown) unlabelled.delete(id); else unlabelled.add(id);
+      prefs?.set('unlabelledLayers', [...unlabelled]);
+      notify();
+    },
+    /** Names drawn for the selected COA's own units and graphics. */
+    coaLabels: () => coaLabels,
+    setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
+    /** The selected COA's units drawn, with their range rings (D95). Off: a picture of the ground and graphics alone. */
+    coaUnits: () => coaUnits,
+    setCoaUnits(shown) { coaUnits = shown; prefs?.set('coaUnits', shown); notify(); },
+    /** Threat model canvas and slide (D98): unit labels drawn, and the white box behind each label. */
+    templateLabels: () => templateLabels,
+    setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
+    /** How large unit symbols are drawn, as a percentage of the usual size (D107): the map, the threat model canvas and their slides. */
+    symbolScale: () => symbolScale,
+    setSymbolScale(percent) { if (!SYMBOL_SCALES.includes(percent) || percent === symbolScale) return; symbolScale = percent; prefs?.set('symbolScale', percent); notify(); },
+    templateMasks: () => templateMasks,
+    setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
+    /** The area of operations' name drawn on its outline. */
+    aoLabel: () => aoLabel,
+    setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
+    /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
+    zoneGrid: () => zoneGrid,
+    setZoneGrid(shown) { zoneGrid = shown; prefs?.set('zoneGrid', shown); notify(); },
+    /** Weapon ranges of this role drawn (D84), on the map and the threat-model canvas. */
+    rangeShown: (role) => !hiddenRanges.has(rangeGroup(role)),
+    setRangeShown(group, shown) {
+      if (shown) hiddenRanges.delete(rangeGroup(group)); else hiddenRanges.add(rangeGroup(group));
+      prefs?.set('hiddenRanges', [...hiddenRanges]);
+      notify();
+    },
+    /** A part of a layer or COA drawn (D95): its graphics of one class or kind. */
+    partShown: (docId, partId) => !hiddenParts.has(`${docId}|${partId}`),
+    setPartShown(docId, partId, shown) {
+      if (shown) hiddenParts.delete(`${docId}|${partId}`); else hiddenParts.add(`${docId}|${partId}`);
+      prefs?.set('hiddenParts', [...hiddenParts]);
+      notify();
+    },
+    /** The graphics of a layer or COA that are drawn: its parts that are on, its zone grid if that is on. */
+    visibleGraphics(doc) { return visibleGraphics(doc, this); },
+    /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
+    labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
+    refresh,
+    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    destroy() { destroyed = true; offs.forEach((off) => off()); listeners.clear(); },
+  };
+}
+
+/** The graphics of a layer or COA that are drawn: its parts that are on (D95), its zone grid if that is on (D89). */
+function visibleGraphics(doc, store) {
+  return (doc?.graphics ?? []).filter((g) => (isGridGraphic(g) ? store.zoneGrid() : store.partShown(doc.id, partOf(g))));
+}
+
+/**
+ * A COA with the graphics of the layers that go on slides and overlays underneath its own (their ids
+ * prefixed, so they never clash). A layer itself gets the others, not itself.
+ */
+function withLayers(coa, layers) {
+  if (!coa) return coa;
+  const under = layers.filter((l) => l.layer?.slides !== false && l.id !== coa.id)
+    .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })));
+  return under.length ? { ...coa, graphics: [...under, ...coa.graphics] } : coa;
+}
+
+/**
+ * A COA as the map shows it now (D93), for a slide: under it the layers that go on slides and are
+ * shown on the map, each with only its parts that are on (D95); its zone grid only if that is on; graphics whose names are off marked `noLabel`.
+ * @param {object} coa
+ * @param {object} store the layers store
+ * @returns {{ coa: object, view: { unitLabels: boolean, rangeShown: (role: string) => boolean } }}
+ *   view: whether units carry their text, and which weapon ranges are drawn
+ */
+function asShownOnMap(coa, store) {
+  if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
+  const quiet = (g) => ({ ...g, noLabel: true });
+  const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
+    .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
+  const labels = store.labelsFor(coa);
+  const own = visibleGraphics(coa, store).map(labels ? (g) => g : quiet);
+  const units = store.coaUnits?.() === false ? { symbols: [] } : {}; // D95: units off, and so their range rings
+  return { coa: { ...coa, ...units, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
+}
+});
+
 __define("src/adapters/ui/views/draw-tool.js", function (__exports) {
 Object.defineProperties(__exports, {
   "mountDrawTool": { get: () => mountDrawTool, enumerable: true },
@@ -14378,15 +14573,16 @@ function weaponRanges(units, positionOf = (u) => u.position) {
 /**
  * Symbol icons from the app's renderer, fetched once per look and shared by everything drawn with
  * this cache. `labelMask` (here, or for one symbol) puts a white box behind the label (D97).
- * @returns {(symbol: { sidc, label?, modifiers? }, look?: { labelMask?: boolean }) => Promise<{ html, iconSize, iconAnchor } | null>}
+ * @returns {(symbol: { sidc, label?, modifiers? }, look?: { labelMask?: boolean, scale?: number }) => Promise<{ html, iconSize, iconAnchor } | null>}
  */
 function createIconCache(client, size, { labelMask = false } = {}) {
   const cache = new Map();
   return (symbol, look = {}) => {
     const masked = look.labelMask ?? labelMask;
-    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}, masked]);
+    const drawn = Math.max(10, Math.min(200, Math.round((size * (look.scale ?? 100)) / 100))); // D107: larger or smaller by choice
+    const key = JSON.stringify([symbol.sidc, symbol.label ?? '', symbol.modifiers ?? {}, masked, drawn]);
     if (!cache.has(key)) {
-      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size, ...(masked ? { labelMask: true } : {}) })
+      cache.set(key, client.ask('symbol.preview', { sidc: symbol.sidc, label: symbol.label ?? '', modifiers: symbol.modifiers ?? {}, size: drawn, ...(masked ? { labelMask: true } : {}) })
         .then((r) => (r.ok ? { html: r.value.svg, iconSize: [Math.round(r.value.width), Math.round(r.value.height)], iconAnchor: [Math.round(r.value.anchor.x), Math.round(r.value.anchor.y)] } : null)));
     }
     return cache.get(key);
@@ -14752,193 +14948,6 @@ function mountSnapControl({ L, map, settings, templateGrid = false, position = '
 }
 });
 
-__define("src/domain/layer-parts.js", function (__exports) {
-Object.defineProperties(__exports, {
-  "GRID_PART": { get: () => GRID_PART, enumerable: true },
-  "partOf": { get: () => partOf, enumerable: true },
-  "layerParts": { get: () => layerParts, enumerable: true },
-});
-// The parts of a layer or COA (D95): its graphics grouped by what they are, so each group can be
-// shown or hidden on its own. Nothing is stored: a part is worked out from the graphics themselves.
-// A line or area the terrain draft made is grouped by its class (restricted terrain, water, roads);
-// everything else by its kind (mobility corridors, NAIs, phase lines). A placed threat model's zone
-// grid is one part.
-const { GRAPHIC_KINDS } = __require("src/domain/graphic.js");
-const { DRAFT_CLASSES, draftedClass } = __require("src/domain/terrain.js");
-const { isGridGraphic } = __require("src/domain/zone-grid.js");
-
-const GRID_PART = 'grid';
-const ORDER = [...DRAFT_CLASSES.map((c) => `draft:${c.id}`), ...Object.keys(GRAPHIC_KINDS).map((k) => `kind:${k}`), GRID_PART];
-
-/** The id of the part a graphic belongs to: `draft:<class>`, `grid`, or `kind:<kind>`. */
-function partOf(graphic) {
-  if (isGridGraphic(graphic)) return GRID_PART;
-  const drafted = draftedClass(graphic);
-  return drafted ? `draft:${drafted.id}` : `kind:${graphic.kind}`;
-}
-
-/**
- * @param {object[]} graphics
- * @returns {{ id: string, kind: string|null, draft: string|null, count: number }[]} in a fixed order:
- *   the terrain draft's classes, then the kinds as the app lists them, then the zone grid
- */
-function layerParts(graphics = []) {
-  const counts = new Map();
-  for (const g of graphics) counts.set(partOf(g), (counts.get(partOf(g)) ?? 0) + 1);
-  return [...counts.keys()].sort((a, b) => ORDER.indexOf(a) - ORDER.indexOf(b)).map((id) => ({
-    id, count: counts.get(id),
-    kind: id.startsWith('kind:') ? id.slice(5) : null,
-    draft: id.startsWith('draft:') ? id.slice(6) : null,
-  }));
-}
-});
-
-__define("src/adapters/ui/layers-store.js", function (__exports) {
-Object.defineProperties(__exports, {
-  "RANGE_GROUPS": { get: () => RANGE_GROUPS, enumerable: true },
-  "createLayersStore": { get: () => createLayersStore, enumerable: true },
-  "visibleGraphics": { get: () => visibleGraphics, enumerable: true },
-  "withLayers": { get: () => withLayers, enumerable: true },
-  "asShownOnMap": { get: () => asShownOnMap, enumerable: true },
-});
-// The project's layers (Epic 8, D52): its own graphics (an event template, obstacles, boundaries),
-// kept as COA documents marked `layer` and drawn under every COA. This store holds them whole, for
-// the map, slides and printed overlays, and follows every change made to them.
-const { coalesce } = __require("src/adapters/ui/views/coalesce.js");
-const { isGridGraphic } = __require("src/domain/zone-grid.js");
-const { partOf } = __require("src/domain/layer-parts.js");
-
-/** The types of fires a range ring can be switched by (D84); a sensor's range goes with `other`. */
-const RANGE_GROUPS = Object.freeze(['airDefence', 'indirect', 'direct', 'other']);
-const rangeGroup = (role) => (RANGE_GROUPS.includes(role) ? role : 'other');
-
-/**
- * @param {{ client: object, prefs?: { get(key, fallback): any, set(key, value): void } }} options
- *   prefs: which layers this browser hides on the map (a view preference, not part of the work)
- */
-function createLayersStore({ client, prefs = null }) {
-  let layers = [];
-  let destroyed = false;
-  const listeners = new Set();
-  const hidden = new Set(prefs?.get('hiddenLayers', []) ?? []);
-  // Labels (D82): per layer, and for the selected COA's own units and graphics. A way of looking, kept per browser.
-  const unlabelled = new Set(prefs?.get('unlabelledLayers', []) ?? []);
-  let coaLabels = prefs?.get('mapLabels', true) !== false;
-  let coaUnits = prefs?.get('coaUnits', true) !== false; // D95: the selected COA's units drawn
-  // D98: on the threat model canvas and its slide, unit labels drawn, and the white box behind them.
-  let templateLabels = prefs?.get('templateLabels', true) !== false;
-  let templateMasks = prefs?.get('templateMasks', true) !== false;
-  let aoLabel = prefs?.get('aoLabel', true) !== false;
-  let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
-  const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
-  const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
-  const notify = () => listeners.forEach((fn) => fn(layers));
-
-  const refresh = coalesce(async () => {
-    const listed = await client.ask('coa.list', {});
-    if (destroyed || !listed.ok) return;
-    const ids = listed.value.filter((s) => s.layer).map((s) => s.id);
-    const loaded = await Promise.all(ids.map((coaId) => client.ask('coa.get', { coaId })));
-    if (destroyed) return;
-    layers = loaded.filter((r) => r.ok).map((r) => r.value).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
-    notify();
-  });
-  const offs = ['coa.*', 'graphic.*', 'symbol.*', 'project.*'].map((pattern) => client.subscribe(pattern, () => { refresh(); }));
-
-  return {
-    ready: refresh(),
-    get: () => layers,
-    /** Shown on this map (a per-browser choice). */
-    isShown: (id) => !hidden.has(id),
-    setShown(id, shown) {
-      if (shown) hidden.delete(id); else hidden.add(id);
-      prefs?.set('hiddenLayers', [...hidden]);
-      notify();
-    },
-    /** Names drawn for this layer on the map. */
-    labelsShown: (id) => !unlabelled.has(id),
-    setLabels(id, shown) {
-      if (shown) unlabelled.delete(id); else unlabelled.add(id);
-      prefs?.set('unlabelledLayers', [...unlabelled]);
-      notify();
-    },
-    /** Names drawn for the selected COA's own units and graphics. */
-    coaLabels: () => coaLabels,
-    setCoaLabels(shown) { coaLabels = shown; prefs?.set('mapLabels', shown); notify(); },
-    /** The selected COA's units drawn, with their range rings (D95). Off: a picture of the ground and graphics alone. */
-    coaUnits: () => coaUnits,
-    setCoaUnits(shown) { coaUnits = shown; prefs?.set('coaUnits', shown); notify(); },
-    /** Threat model canvas and slide (D98): unit labels drawn, and the white box behind each label. */
-    templateLabels: () => templateLabels,
-    setTemplateLabels(shown) { templateLabels = shown; prefs?.set('templateLabels', shown); notify(); },
-    templateMasks: () => templateMasks,
-    setTemplateMasks(shown) { templateMasks = shown; prefs?.set('templateMasks', shown); notify(); },
-    /** The area of operations' name drawn on its outline. */
-    aoLabel: () => aoLabel,
-    setAoLabel(shown) { aoLabel = shown; prefs?.set('aoLabel', shown); notify(); },
-    /** The selected COA's zone grid drawn: its zones and the lines between its lanes (D89). */
-    zoneGrid: () => zoneGrid,
-    setZoneGrid(shown) { zoneGrid = shown; prefs?.set('zoneGrid', shown); notify(); },
-    /** Weapon ranges of this role drawn (D84), on the map and the threat-model canvas. */
-    rangeShown: (role) => !hiddenRanges.has(rangeGroup(role)),
-    setRangeShown(group, shown) {
-      if (shown) hiddenRanges.delete(rangeGroup(group)); else hiddenRanges.add(rangeGroup(group));
-      prefs?.set('hiddenRanges', [...hiddenRanges]);
-      notify();
-    },
-    /** A part of a layer or COA drawn (D95): its graphics of one class or kind. */
-    partShown: (docId, partId) => !hiddenParts.has(`${docId}|${partId}`),
-    setPartShown(docId, partId, shown) {
-      if (shown) hiddenParts.delete(`${docId}|${partId}`); else hiddenParts.add(`${docId}|${partId}`);
-      prefs?.set('hiddenParts', [...hiddenParts]);
-      notify();
-    },
-    /** The graphics of a layer or COA that are drawn: its parts that are on, its zone grid if that is on. */
-    visibleGraphics(doc) { return visibleGraphics(doc, this); },
-    /** Names drawn for what is being edited: a layer by its own choice, a COA by the COA's. */
-    labelsFor: (coa) => (coa?.layer ? !unlabelled.has(coa.id) : coaLabels),
-    refresh,
-    subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
-    destroy() { destroyed = true; offs.forEach((off) => off()); listeners.clear(); },
-  };
-}
-
-/** The graphics of a layer or COA that are drawn: its parts that are on (D95), its zone grid if that is on (D89). */
-function visibleGraphics(doc, store) {
-  return (doc?.graphics ?? []).filter((g) => (isGridGraphic(g) ? store.zoneGrid() : store.partShown(doc.id, partOf(g))));
-}
-
-/**
- * A COA with the graphics of the layers that go on slides and overlays underneath its own (their ids
- * prefixed, so they never clash). A layer itself gets the others, not itself.
- */
-function withLayers(coa, layers) {
-  if (!coa) return coa;
-  const under = layers.filter((l) => l.layer?.slides !== false && l.id !== coa.id)
-    .flatMap((l) => l.graphics.map((g) => ({ ...g, id: `${l.id}:${g.id}` })));
-  return under.length ? { ...coa, graphics: [...under, ...coa.graphics] } : coa;
-}
-
-/**
- * A COA as the map shows it now (D93), for a slide: under it the layers that go on slides and are
- * shown on the map, each with only its parts that are on (D95); its zone grid only if that is on; graphics whose names are off marked `noLabel`.
- * @param {object} coa
- * @param {object} store the layers store
- * @returns {{ coa: object, view: { unitLabels: boolean, rangeShown: (role: string) => boolean } }}
- *   view: whether units carry their text, and which weapon ranges are drawn
- */
-function asShownOnMap(coa, store) {
-  if (!coa) return { coa, view: { unitLabels: true, rangeShown: () => true } };
-  const quiet = (g) => ({ ...g, noLabel: true });
-  const under = store.get().filter((l) => l.layer?.slides !== false && l.id !== coa.id && store.isShown(l.id))
-    .flatMap((l) => visibleGraphics(l, store).map((g) => ({ ...g, id: `${l.id}:${g.id}` })).map(store.labelsShown(l.id) ? (g) => g : quiet));
-  const labels = store.labelsFor(coa);
-  const own = visibleGraphics(coa, store).map(labels ? (g) => g : quiet);
-  const units = store.coaUnits?.() === false ? { symbols: [] } : {}; // D95: units off, and so their range rings
-  return { coa: { ...coa, ...units, graphics: [...under, ...own] }, view: { unitLabels: labels, rangeShown: (role) => store.rangeShown(role) } };
-}
-});
-
 __define("src/adapters/ui/views/range-toggles.js", function (__exports) {
 Object.defineProperties(__exports, {
   "rangeToggles": { get: () => rangeToggles, enumerable: true },
@@ -14985,6 +14994,7 @@ Object.defineProperties(__exports, {
 // The zone grid (D59): its cells outlined, zones and lanes named; a click on a cell selects it
 // (cellSelection, shared with the Zone grid panel); units in cells are placed by the grid, not dragged.
 const { templateAsShown } = __require("src/domain/task-org.js");
+const { SYMBOL_SCALES } = __require("src/adapters/ui/layers-store.js");
 const { createPicker } = __require("src/adapters/ui/map-picker.js");
 const { createDrawer } = __require("src/adapters/ui/map-drawer.js");
 const { mountDrawTool } = __require("src/adapters/ui/views/draw-tool.js");
@@ -15086,10 +15096,14 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
     };
     const labelsBox = check('template-labels', 'Labels', () => layers.templateLabels(), (v) => layers.setTemplateLabels(v));
     const masksBox = check('template-masks', 'White behind labels', () => layers.templateMasks(), (v) => layers.setTemplateMasks(v));
-    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); };
+    // Symbol size (D107): the same choice as the map's.
+    const sizePick = el('select', { attrs: { name: 'symbol-scale', 'aria-label': 'Symbol size' }, on: { change: () => layers.setSymbolScale(Number(sizePick.value)) } },
+      ...SYMBOL_SCALES.map((n) => el('option', { attrs: { value: String(n) }, text: `${n}%` })));
+    const sizeLabel = el('label', { class: 'check symbol-scale' }, el('span', { text: 'Symbol size' }), sizePick);
+    const syncLook = () => { labelsBox.sync(); masksBox.sync(); masksBox.box.disabled = !layers.templateLabels(); sizePick.value = String(layers.symbolScale()); };
     syncLook();
     offLook = layers.subscribe(syncLook);
-    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label);
+    toggles.element.append(el('span', { class: 'range-toggles-gap', attrs: { 'aria-hidden': 'true' } }), labelsBox.label, masksBox.label, sizeLabel);
     const control = L.control({ position: 'bottomleft' });
     control.onAdd = () => { toggles.element.classList.add('on-canvas'); L.DomEvent.disableClickPropagation(toggles.element); return toggles.element; };
     control.addTo(map);
@@ -15164,7 +15178,7 @@ function mountTemplateCanvas({ client, L, container, store, unitSelection, snapS
     const shownUnits = orbatList ? templateAsShown(formation, orbatList.get(), { systems: orbatList.systems() }).units : formation.units;
     // Labels and the white box behind them can be switched off (D98); the symbol and its (+)/(-) stay.
     const labelsOn = layers?.templateLabels() ?? true;
-    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true) };
+    const look = { labelMask: labelsOn && (layers?.templateMasks() ?? true), scale: layers?.symbolScale?.() ?? 100 };
     const icons = await Promise.all(shownUnits.map((u) => iconFor(labelsOn ? u : bare(u), look)));
     if (destroyed || seq !== renderSeq) return;
     units.clearLayers();
@@ -21126,13 +21140,13 @@ const { describeError } = __require("src/adapters/ui/views/dom.js");
 const SYMBOL_SIZE = 40; // on a 1080-pixel-high slide
 
 /** @returns {Promise<{ ok: true, fileName: string } | { ok: false, message: string }>} */
-async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true }) {
+async function exportTemplateSlide({ client, model, play, saveFile, doc, now = () => new Date().toISOString(), gridStep = 'auto', rangeShown = () => true, labels = true, labelMask = true, symbolScale = 100 }) {
   const shown = playOf(model, play);
   if (!shown) return { ok: false, message: 'That play no longer exists.' };
   const settings = await client.ask('settings.get');
   if (!settings.ok) return { ok: false, message: describeError(settings.error) };
   const aspect = settings.value.frame?.aspect ?? '16:9';
-  const size = Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080));
+  const size = Math.max(10, Math.min(200, Math.round(SYMBOL_SIZE * ((aspect === '16:9' ? 1080 : 1200) / 1080) * (symbolScale / 100)))); // D107
   // Units as task-organised (D60), with the rings their equipment brings (D63).
   const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
   const template = orbats.ok ? templateAsShown(shown.template, orbats.value, { systems: systems.ok ? systems.value : [] }) : shown.template;
@@ -21205,7 +21219,7 @@ function mountThreatCoasView({ client, root, store, onPlace = null, saveFile = n
     if (!model) return;
     slideButton.disabled = true;
     slideStatus.textContent = 'Making the slide…';
-    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks() } : {}) });
+    const result = await exportTemplateSlide({ client, model: store.shownModel?.() ?? model, play: playSelection.get(), saveFile, doc: root.ownerDocument, gridStep: gridStep(), ...(layers ? { rangeShown: (role) => layers.rangeShown(role), labels: layers.templateLabels(), labelMask: layers.templateMasks(), symbolScale: layers.symbolScale?.() ?? 100 } : {}) });
     if (destroyed) return;
     slideButton.disabled = false;
     slideStatus.textContent = result.ok ? `Exported ${result.fileName}` : result.message;
@@ -22240,12 +22254,13 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
 
   // ---- markers ----
   const iconFor = createIconCache(client, SYMBOL_SIZE); // renderer SVG (milsymbol escapes label and modifier text)
-  const iconOptionsFor = async (symbol) => { const icon = await iconFor(labelsOn ? symbol : { sidc: symbol.sidc }); return icon ? { ...icon, className: 'unit-marker' } : null; };
+  let symbolScale = 100; // D107, from the Map layers section
+  const iconOptionsFor = async (symbol) => { const icon = await iconFor(labelsOn ? symbol : { sidc: symbol.sidc }, { scale: symbolScale }); return icon ? { ...icon, className: 'unit-marker' } : null; };
 
   // Markers are kept between renders (H-5): a change rebuilds only the markers whose symbol looks
   // different, and moves the ones whose position changed. id → { marker, look, symbol, coaId }
   const markers = new Map();
-  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true, labelsOn]);
+  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true, labelsOn, symbolScale]);
 
   function addMarker(coaId, symbol, iconOptions) {
     const entry = { coaId, symbol, look: lookOf(symbol) };
@@ -22325,6 +22340,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
     coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     unitsOn = layers ? layers.coaUnits() : true;
+    symbolScale = layers?.symbolScale?.() ?? 100;
     if (!unitsOn) coa = { ...coa, symbols: [] };
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
     if (destroyed || seq !== showSeq) return;
@@ -22379,7 +22395,7 @@ function mountMapView({ client, L, map, selection, symbolSelection = createSelec
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
-    ...(layers ? [layers.subscribe(() => { if (store.get() && (layers.labelsFor(store.get()) !== labelsOn || layers.coaUnits() !== unitsOn)) apply(store.get()); })] : []),
+    ...(layers ? [layers.subscribe(() => { if (store.get() && (layers.labelsFor(store.get()) !== labelsOn || layers.coaUnits() !== unitsOn || (layers.symbolScale?.() ?? 100) !== symbolScale)) apply(store.get()); })] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];
@@ -23416,7 +23432,7 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     const shown = asOnMap && layers ? asShownOnMap(organised, layers) : { coa: whole, view: {} };
     const target = shown.coa;
     const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
-    const size = Math.round(SLIDE_SYMBOL_SIZE * k);
+    const size = Math.max(10, Math.min(200, Math.round(SLIDE_SYMBOL_SIZE * k * ((layers?.symbolScale?.() ?? 100) / 100)))); // D107: as large as chosen in Map layers
     const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.
@@ -24913,6 +24929,7 @@ Object.defineProperties(__exports, {
 // Lines & areas. Each can be hidden on this map, and kept off slides and printed overlays.
 // The layers are drawn on the map by mountLayersOnMap, below the selected COA's own graphics.
 const { el, describeError } = __require("src/adapters/ui/views/dom.js");
+const { SYMBOL_SCALES } = __require("src/adapters/ui/layers-store.js");
 const { MAP_SPACE, shapeLayer, symbolLayers, addLabel } = __require("src/adapters/ui/views/drawing.js");
 const { rangeToggles } = __require("src/adapters/ui/views/range-toggles.js");
 const { KIND_NAMES } = __require("src/adapters/ui/views/graphics-view.js");
@@ -24939,6 +24956,10 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   const aoLabel = el('input', { attrs: { type: 'checkbox', name: 'ao-label', 'aria-label': 'Show the name of the area of operations on the map' }, on: { change: () => layers.setAoLabel(aoLabel.checked) } });
   const aoRow = el('label', { class: 'check', dataset: { aoLabel: '' } }, aoLabel, el('span', { text: 'Label on the area of operations' }));
   const coaUnits = el('input', { attrs: { type: 'checkbox', name: 'coa-units', 'aria-label': 'Show the selected COA\'s units on the map' }, on: { change: () => layers.setCoaUnits(coaUnits.checked) } });
+  // Symbol size (D107): the map, the threat model canvas and their slides follow it.
+  const symbolScale = el('select', { attrs: { name: 'symbol-scale', 'aria-label': 'Symbol size' }, on: { change: () => layers.setSymbolScale(Number(symbolScale.value)) } },
+    ...SYMBOL_SCALES.map((n) => el('option', { attrs: { value: String(n) }, text: `${n}%` })));
+  const scaleRow = el('label', { class: 'check symbol-scale', dataset: { symbolScale: '' } }, el('span', { text: 'Symbol size (map and slides)' }), symbolScale);
   const unitsRow = el('label', { class: 'check', dataset: { coaUnits: '' } }, coaUnits, el('span', { text: 'Units on the selected COA (and their range rings)' }));
   const coaGrid = el('input', { attrs: { type: 'checkbox', name: 'coa-grid', 'aria-label': 'Show the selected COA\'s zone grid on the map' }, on: { change: () => layers.setZoneGrid(coaGrid.checked) } });
   const gridRow = el('label', { class: 'check', dataset: { coaGrid: '' } }, coaGrid, el('span', { text: 'Zone grid on the selected COA (its zones and lane lines)' }));
@@ -24971,7 +24992,7 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
   root.replaceChildren(el('div', { class: 'stack' },
     el('p', { class: 'hint', text: 'Everything drawn on the map, and what of it is shown. Switching something off removes nothing; PNG slides follow these choices.' }),
     el('fieldset', { class: 'group', dataset: { coaBlock: '' } }, coaLegend,
-      unitsRow, coaRow, gridRow, el('p', { class: 'hint', text: 'Range rings, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, coaParts),
+      unitsRow, scaleRow, coaRow, gridRow, el('p', { class: 'hint', text: 'Range rings, by type of fires (here and on the threat-model canvas):' }), rangeToggles({ layers }).element, coaParts),
     el('fieldset', { class: 'group', dataset: { layersBlock: '' } }, el('legend', { text: 'Project layers (under every COA)' }),
       el('p', { class: 'hint', text: 'Select a layer to draw in it. Each layer is split into parts by what is in it; untick a part to hide just that.' }),
       alert, list, form),
@@ -24982,6 +25003,7 @@ function mountLayersView({ client, root, layers, selection, summary = null, onZo
     coaLabels.checked = layers.coaLabels();
     coaGrid.checked = layers.zoneGrid();
     coaUnits.checked = layers.coaUnits();
+    symbolScale.value = String(layers.symbolScale());
     aoLabel.checked = layers.aoLabel();
     const coa = activeCoa?.get() ?? null;
     const own = coa && !coa.layer ? coa : null;

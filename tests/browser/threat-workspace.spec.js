@@ -141,6 +141,19 @@ describe('template canvas (metres, no terrain)', () => {
     await waitFor(() => texts(t.panel, '[data-equipment-item] .system-name').join() === 'SA-15 ×2');
   });
 
+  it('Symbol size on the canvas makes its units larger (D107)', async () => {
+    const t = await setup();
+    await t.setFormation({ units: [{ sidc: INF, label: 'A', x: 0, y: 0 }], graphics: [] });
+    await waitFor(() => t.canvasEl.querySelector('.template-unit svg'));
+    const width = () => Number(t.canvasEl.querySelector('.template-unit svg').getAttribute('width'));
+    const usual = width();
+    const pick = t.canvasEl.querySelector('[name="symbol-scale"]');
+    assert.deepEqual([...pick.options].map((o) => o.value), ['75', '100', '125', '150', '200', '250']);
+    choose(pick, '150');
+    await waitFor(() => width() > usual * 1.3, { message: 'half as large again' });
+    assert.equal(t.layers.symbolScale(), 150);
+  });
+
   it('places units to scale: 1000 m apart is the scale\'s pixels apart, east is right and attack is up', async () => {
     const { canvasEl, canvas, setFormation } = await setup();
     await setFormation({ units: [{ id: 'a', sidc: INF, x: 0, y: 0 }, { id: 'b', sidc: INF, x: 1000, y: 0 }, { id: 'c', sidc: INF, x: 0, y: 1000 }], graphics: [] });

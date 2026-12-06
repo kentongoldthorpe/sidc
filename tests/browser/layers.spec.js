@@ -83,6 +83,22 @@ describe('labels by layer (D82)', () => {
     await waitFor(() => grid() === 7);
   });
 
+  it('Symbol size makes the map\'s unit symbols larger or smaller, and is remembered (D107)', async () => {
+    const prefs = createMemoryPrefs();
+    const t = await setup(prefs);
+    const width = () => Number(t.container.querySelector('.unit-marker svg').getAttribute('width'));
+    await waitFor(() => t.container.querySelector('.unit-marker svg'));
+    const pick = t.panel.querySelector('[name="symbol-scale"]');
+    assert.equal(pick.value, '100');
+    const usual = width();
+    pick.value = '200'; pick.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => width() > usual * 1.8, { message: 'twice the size' });
+    assert.ok(width() < usual * 2.2);
+    assert.equal(prefs.get('symbolScale', 100), 200);
+    pick.value = '75'; pick.dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => width() < usual);
+  });
+
   it('turns the names off for one layer and leaves the others, and the graphics stay', async () => {
     const s = await setup();
     await waitFor(() => s.names().length === 3);

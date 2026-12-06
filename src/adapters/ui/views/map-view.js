@@ -87,12 +87,13 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
 
   // ---- markers ----
   const iconFor = createIconCache(client, SYMBOL_SIZE); // renderer SVG (milsymbol escapes label and modifier text)
-  const iconOptionsFor = async (symbol) => { const icon = await iconFor(labelsOn ? symbol : { sidc: symbol.sidc }); return icon ? { ...icon, className: 'unit-marker' } : null; };
+  let symbolScale = 100; // D107, from the Map layers section
+  const iconOptionsFor = async (symbol) => { const icon = await iconFor(labelsOn ? symbol : { sidc: symbol.sidc }, { scale: symbolScale }); return icon ? { ...icon, className: 'unit-marker' } : null; };
 
   // Markers are kept between renders (H-5): a change rebuilds only the markers whose symbol looks
   // different, and moves the ones whose position changed. id → { marker, look, symbol, coaId }
   const markers = new Map();
-  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true, labelsOn]);
+  const lookOf = (symbol) => JSON.stringify([symbol.sidc, symbol.label, symbol.modifiers, symbol.hvt === true, symbol.link?.moved === true, labelsOn, symbolScale]);
 
   function addMarker(coaId, symbol, iconOptions) {
     const entry = { coaId, symbol, look: lookOf(symbol) };
@@ -172,6 +173,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     // As task-organised (D60): (-), (+), (±), or the headquarters when everything under it is placed.
     coa = orbatList ? coaAsShown(coa, orbatList.get(), { systems: orbatList.systems() }) : coa;
     unitsOn = layers ? layers.coaUnits() : true;
+    symbolScale = layers?.symbolScale?.() ?? 100;
     if (!unitsOn) coa = { ...coa, symbols: [] };
     const icons = await Promise.all(coa.symbols.map(iconOptionsFor));
     if (destroyed || seq !== showSeq) return;
@@ -226,7 +228,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   const unsubscribes = [
     store.subscribe(apply),
     ...(orbatList ? [orbatList.subscribe(() => apply(store.get()))] : []),
-    ...(layers ? [layers.subscribe(() => { if (store.get() && (layers.labelsFor(store.get()) !== labelsOn || layers.coaUnits() !== unitsOn)) apply(store.get()); })] : []),
+    ...(layers ? [layers.subscribe(() => { if (store.get() && (layers.labelsFor(store.get()) !== labelsOn || layers.coaUnits() !== unitsOn || (layers.symbolScale?.() ?? 100) !== symbolScale)) apply(store.get()); })] : []),
     symbolSelection.subscribe(markSelected),
     picker.subscribe((active) => { map.getContainer().classList.toggle('is-picking', active); showPickHint(active); }),
   ];
