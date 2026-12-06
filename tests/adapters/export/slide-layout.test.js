@@ -514,6 +514,21 @@ describe('unit extras on the slide (D28)', () => {
   });
 });
 
+describe('shaded relief under a see-through map background (D117)', () => {
+  it('draws the relief tiles first, then the map over them at its opacity', () => {
+    const s = slide({ basemap: { template: 'https://tiles.example/{z}/{x}/{y}.png', maxZoom: 19, credit: 'x', opacity: 0.6, under: { template: 'https://relief.example/{z}/{x}/{y}', maxZoom: 16 } } });
+    const relief = byRole(s, 'basemap-relief');
+    const tiles = byRole(s, 'basemap');
+    assert.ok(relief.length > 0 && tiles.length > 0);
+    assert.ok(relief.every((t) => t.href.startsWith('https://relief.example/') && t.alpha === undefined));
+    assert.ok(tiles.every((t) => t.alpha === 0.6));
+    assert.ok(s.items.findLastIndex((i) => i.role === 'basemap-relief') < s.items.findIndex((i) => i.role === 'basemap'));
+    const solid = slide({ basemap: { template: 'https://tiles.example/{z}/{x}/{y}.png', maxZoom: 19, credit: 'x' } });
+    assert.equal(byRole(solid, 'basemap-relief').length, 0);
+    assert.ok(byRole(solid, 'basemap').every((t) => t.alpha === undefined));
+  });
+});
+
 describe('the grid on a map slide (D116)', () => {
   it('is latitude and longitude unless asked otherwise', () => {
     const s = slide();

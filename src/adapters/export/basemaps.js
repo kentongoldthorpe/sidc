@@ -7,6 +7,29 @@ export const BASEMAPS = Object.freeze({
   usgsImagery: Object.freeze({ label: 'Imagery', template: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, credit: 'USGS The National Map' }),
 });
 
+/** Shaded relief (D117): drawn under whichever base map is chosen, which is then made part see-through over it. United States only. */
+export const RELIEF = Object.freeze({ label: 'Shaded relief', template: 'https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}', maxZoom: 16, credit: 'USGS The National Map' });
+/** How solid the base map is drawn, per cent. */
+export const BASE_OPACITIES = Object.freeze([20, 30, 40, 50, 60, 70, 80, 90, 100]);
+export const baseOpacityOf = (value) => (BASE_OPACITIES.includes(Number(value)) ? Number(value) : 100);
+/**
+ * A slide's background from the choices made (D109, D117).
+ * @param {string | null} key  a BASEMAPS key, or anything else for none (the plain grid)
+ * @param {{ relief?: boolean, opacity?: number }} [look]  relief underneath; how solid the base map is (per cent)
+ * @returns {object | null}  { template, maxZoom, credit, opacity?, under? } for layoutSlide; relief alone when there is no base map
+ */
+export function backgroundOf(key, { relief = false, opacity = 100 } = {}) {
+  const base = Object.hasOwn(BASEMAPS, key ?? '') ? BASEMAPS[key] : null;
+  if (!base) return relief ? { template: RELIEF.template, maxZoom: RELIEF.maxZoom, credit: RELIEF.credit } : null;
+  const alpha = baseOpacityOf(opacity) / 100;
+  return {
+    template: base.template, maxZoom: base.maxZoom,
+    credit: relief && base.credit !== RELIEF.credit ? `${base.credit} · ${RELIEF.credit}` : base.credit,
+    ...(alpha < 1 ? { opacity: alpha } : {}),
+    ...(relief ? { under: { template: RELIEF.template, maxZoom: RELIEF.maxZoom } } : {}),
+  };
+}
+
 export const tileUrl = (template, z, x, y) => template.replace('{z}', z).replace('{x}', x).replace('{y}', y);
 
 /**

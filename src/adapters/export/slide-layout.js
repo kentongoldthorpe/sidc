@@ -290,6 +290,7 @@ function mgrsGridItems({ box, world, lat, center, toSlide, map, k, basemap }) {
  *   northArrow: false leaves the north arrow off (D110). frame.rotation turns the map so that bearing is up.
  *   grid: 'latlng' (lines of latitude and longitude, the default), 'mgrs' (the MGRS grid at the closest spacing that stays readable,
  *     its lines numbered along the bottom and left edges, D116) or 'none'.
+ *   basemap: { template, maxZoom, credit, opacity?, under? } (opacity 0–1: how solid; under: { template, maxZoom } drawn beneath it, D117)
  *   basemap: { template, maxZoom, credit } draws that map's tiles under everything, in place of the grid lines (D109).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
@@ -325,7 +326,10 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   if (basemap) { // D109: the topographic map or imagery, as tiles; the painter leaves out any that do not load
     const box = turn ? { x: mapCx - reach, y: mapCy - reach, w: 2 * reach, h: 2 * reach } : map;
     // Turned tiles overlap by a pixel, or their slanted edges would show as hairlines.
-    for (const tile of tilesFor({ world, cx, cy, box, template: basemap.template, maxZoom: basemap.maxZoom })) items.push({ kind: 'image', role: 'basemap', ...tile, ...(turn ? { w: tile.w + 1, h: tile.h + 1, rotate: -turn, about: { x: mapCx, y: mapCy } } : {}) });
+    const turned = (tile) => (turn ? { w: tile.w + 1, h: tile.h + 1, rotate: -turn, about: { x: mapCx, y: mapCy } } : {});
+    // D117: shaded relief underneath, the map over it part see-through.
+    if (basemap.under) for (const tile of tilesFor({ world, cx, cy, box, template: basemap.under.template, maxZoom: basemap.under.maxZoom })) items.push({ kind: 'image', role: 'basemap-relief', ...tile, ...turned(tile) });
+    for (const tile of tilesFor({ world, cx, cy, box, template: basemap.template, maxZoom: basemap.maxZoom })) items.push({ kind: 'image', role: 'basemap', ...tile, ...(basemap.opacity < 1 ? { alpha: basemap.opacity } : {}), ...(turn ? { w: tile.w + 1, h: tile.h + 1, rotate: -turn, about: { x: mapCx, y: mapCy } } : {}) });
   }
 
   // Grid: lines and edge labels (only labels that fit inside the map: no half-cut "117.10°V").

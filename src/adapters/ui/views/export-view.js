@@ -1,6 +1,6 @@
 // Export view (driving adapter): the slide frame (shared, or a COA's own), its aspect ratio, the
 // classification marking, and the frame drawn on the map with the outside shaded.
-import { BASEMAPS } from '../../export/basemaps.js';
+import { BASEMAPS, backgroundOf } from '../../export/basemaps.js';
 import { el, describeError } from './dom.js';
 import { coalesce } from './coalesce.js';
 import { createMemoryPrefs } from '../prefs.js';
@@ -149,7 +149,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   const gridPick = el('select', { attrs: { name: 'slides-grid' }, on: { change: (e) => { slideGrid = e.target.value; prefs.set('slidesGrid', slideGrid); } } },
     ...Object.entries(SLIDE_GRIDS).map(([key, label]) => el('option', { attrs: { value: key }, text: label })));
   gridPick.value = slideGrid;
-  const basemapInUse = () => BASEMAPS[background === 'map' ? prefs.get('baseLayer', 'grid') : background] ?? null;
+  // D117: the map's shaded relief and base map opacity go on the slide with any map background.
+  const basemapInUse = () => (background === 'plain' ? null : backgroundOf(background === 'map' ? prefs.get('baseLayer', 'grid') : background, { relief: prefs.get('reliefUnder', false) === true, opacity: prefs.get('baseOpacity', 100) }));
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -221,7 +222,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       el('label', { class: 'check' }, northToggle, el('span', { text: 'Include a north arrow' })),
       el('label', { class: 'field' }, el('span', { text: 'Grid' }), gridPick),
       el('label', { class: 'field' }, el('span', { text: 'Map background' }), backgroundPick),
-      el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States.' })),
+      el('p', { class: 'hint', text: 'OSM, USGS topo and Imagery need the internet; the USGS ones cover the United States. Shaded relief and base map opacity are as set under Base map in Layers.' })),
     el('fieldset', { class: 'group', dataset: { legendEditor: '' } }, el('legend', { text: 'Legend' }),
       legendHint,
       legendRows,

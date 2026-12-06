@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASEMAPS, tileUrl, tilesFor } from '../../../src/adapters/export/basemaps.js';
+import { BASEMAPS, RELIEF, backgroundOf, baseOpacityOf, tileUrl, tilesFor } from '../../../src/adapters/export/basemaps.js';
 
 describe('background map tiles (D109)', () => {
   it('names a tile the way each service wants it: OSM z/x/y, USGS z/y/x', () => {
@@ -30,5 +30,28 @@ describe('background map tiles (D109)', () => {
     const small = 256 * 4; // zoom 2: four tiles across the world, the box runs off the left edge
     const xs = tilesFor({ world: small, cx: 100, cy: 512, box, template: '{z}/{x}/{y}' }).map((t) => Number(t.href.split('/')[1]));
     assert.ok(xs.includes(3) && xs.includes(0) && xs.every((x) => x >= 0 && x <= 3));
+  });
+});
+
+describe('shaded relief and base map opacity (D117)', () => {
+  it('reads an opacity, falling back to solid', () => {
+    assert.equal(baseOpacityOf(60), 60);
+    assert.equal(baseOpacityOf('40'), 40);
+    assert.equal(baseOpacityOf(55), 100);
+    assert.equal(baseOpacityOf(undefined), 100);
+  });
+
+  it('makes a slide background from the choices', () => {
+    assert.equal(backgroundOf('grid'), null);
+    assert.equal(backgroundOf('toString'), null);
+    assert.deepEqual(backgroundOf('usgsImagery'), { template: BASEMAPS.usgsImagery.template, maxZoom: 16, credit: BASEMAPS.usgsImagery.credit });
+    const both = backgroundOf('usgsImagery', { relief: true, opacity: 60 });
+    assert.equal(both.opacity, 0.6);
+    assert.deepEqual(both.under, { template: RELIEF.template, maxZoom: RELIEF.maxZoom });
+    assert.equal(both.credit, BASEMAPS.usgsImagery.credit, 'one credit when both are the same service');
+    assert.match(backgroundOf('osm', { relief: true }).credit, /OpenStreetMap.*USGS/);
+    assert.equal(backgroundOf('osm', { opacity: 100 }).opacity, undefined);
+    assert.deepEqual(backgroundOf('grid', { relief: true, opacity: 50 }), { template: RELIEF.template, maxZoom: RELIEF.maxZoom, credit: RELIEF.credit }, 'no base map: the relief is the background, solid');
+    assert.match(tileUrl(RELIEF.template, 6, 10, 24), /USGSShadedReliefOnly\/MapServer\/tile\/6\/24\/10$/);
   });
 });

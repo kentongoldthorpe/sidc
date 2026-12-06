@@ -1,6 +1,6 @@
 // Map view (driving adapter): base layers, the selected COA's units as milsymbol markers, and
 // drag-to-move. Talks to the app only through the app client; redraws from coa.* / symbol.* events.
-import { BASEMAPS } from '../../export/basemaps.js';
+import { BASEMAPS, RELIEF, BASE_OPACITIES, baseOpacityOf } from '../../export/basemaps.js';
 import { coaAsShown } from '../../../domain/task-org.js';
 import { createGridLayer } from './grid-layer.js';
 import { createMgrsLayer } from './mgrs-layer.js';
@@ -38,7 +38,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
   const grid = createGridLayer(L, { lineColor: cssVar('--color-border', '#a9ada3'), labelColor: cssVar('--color-text-muted', '#5b6157') });
   // OpenStreetMap, and the USGS National Map's base maps (public domain; United States only): the topographic map, and imagery.
   // The same list gives slides their background (D109).
-  const tiles = (key) => L.tileLayer(BASEMAPS[key].template, { ...(BASEMAPS[key].maxZoom < 19 ? { maxNativeZoom: BASEMAPS[key].maxZoom } : {}), maxZoom: 19, attribution: key === 'osm' ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' : BASEMAPS[key].credit });
+  const tiles = (key) => L.tileLayer(BASEMAPS[key].template, { ...(BASEMAPS[key].maxZoom < 19 ? { maxNativeZoom: BASEMAPS[key].maxZoom } : {}), maxZoom: 19, zIndex: 2, attribution: key === 'osm' ? '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' : BASEMAPS[key].credit });
   const baseLayers = { grid: { label: 'Grid', layer: grid }, ...Object.fromEntries(Object.keys(BASEMAPS).map((key) => [key, { label: BASEMAPS[key].label, layer: tiles(key) }])) };
   let base = prefs.get('baseLayer', 'grid') in baseLayers ? prefs.get('baseLayer', 'grid') : 'grid';
   const useBase = (key) => {
@@ -49,6 +49,21 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     prefs.set('baseLayer', key);
   };
   useBase(base);
+  // D117: shaded relief under the base map, and how solid the base map is over it. Slides follow both.
+  const relief = L.tileLayer(RELIEF.template, { maxNativeZoom: RELIEF.maxZoom, maxZoom: 19, zIndex: 1, className: 'relief-tiles', attribution: RELIEF.credit });
+  const setRelief = (on) => {
+    if (on) map.addLayer(relief); else map.removeLayer(relief);
+    prefs.set('reliefUnder', on);
+  };
+  const reliefOn = prefs.get('reliefUnder', false) === true;
+  setRelief(reliefOn);
+  let baseOpacity = baseOpacityOf(prefs.get('baseOpacity', 100));
+  const setBaseOpacity = (percent) => {
+    baseOpacity = baseOpacityOf(percent);
+    for (const key of Object.keys(BASEMAPS)) baseLayers[key].layer.setOpacity(baseOpacity / 100);
+    prefs.set('baseOpacity', baseOpacity);
+  };
+  setBaseOpacity(baseOpacity);
   const setTranslucent = (on) => {
     map.getContainer().classList.toggle('units-translucent', on);
     prefs.set('translucentUnits', on);
@@ -72,6 +87,13 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
           el('input', { attrs: { type: 'radio', name: 'base-layer', value: key, checked: key === base }, on: { change: () => useBase(key) } }),
           el('span', { text: label })))),
       el('p', { class: 'hint', text: 'The grid works offline. OSM (OpenStreetMap), the USGS topographic map and USGS imagery need the internet; the USGS ones cover the United States. Offline, Terrain can shade the relief from an elevation file.' }),
+      el('label', { class: 'check' },
+        el('input', { attrs: { type: 'checkbox', name: 'relief-under', checked: reliefOn }, on: { change: (e) => setRelief(e.target.checked) } }),
+        el('span', { text: 'Shaded relief underneath (USGS; United States, needs the internet)' })),
+      el('label', { class: 'field' }, el('span', { text: 'Base map opacity (OSM, topo, imagery)' }),
+        el('select', { attrs: { name: 'base-opacity' }, on: { change: (e) => setBaseOpacity(e.target.value) } },
+          ...BASE_OPACITIES.map((n) => el('option', { attrs: { value: String(n), ...(n === baseOpacity ? { selected: '' } : {}) }, text: `${n}%` })))),
+      el('p', { class: 'hint', text: 'Lower the opacity to let the relief show through the imagery or map, or just to fade the base map under your symbols. Slides with a map background follow both.' }),
       el('label', { class: 'check' },
         el('input', { attrs: { type: 'checkbox', name: 'mgrs-grid', checked: mgrsOn }, on: { change: (e) => setMgrs(e.target.checked) } }),
         el('span', { text: 'MGRS grid (over either base map)' })),
@@ -242,7 +264,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
       map.off('click', onMapClick);
       document.removeEventListener('keydown', onKeydown);
       map.getContainer().classList.remove('is-picking', 'units-translucent');
-      [units, ...Object.values(baseLayers).map((b) => b.layer), mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
+      [units, relief, ...Object.values(baseLayers).map((b) => b.layer), mgrsGrid.layer].forEach((layer) => map.removeLayer(layer));
       layersRoot?.replaceChildren();
     },
   };

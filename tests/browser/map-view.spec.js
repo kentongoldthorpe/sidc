@@ -50,6 +50,28 @@ async function settleMap() {
 
 
 describe('map view', () => {
+  it('offers shaded relief underneath and a base map opacity, off and solid until chosen; remembered (D117)', async () => {
+    const { container, layersRoot, prefs } = await mountMap();
+    const relief = layersRoot.querySelector('[name="relief-under"]');
+    const opacity = layersRoot.querySelector('[name="base-opacity"]');
+    assert.equal(relief.checked, false);
+    assert.equal(opacity.value, '100');
+    assert.equal(container.querySelector('.relief-tiles'), null, 'relief tiles must not load unless chosen');
+    relief.checked = true; relief.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.ok(container.querySelector('.relief-tiles'), 'the relief layer is on the map');
+    opacity.value = '60'; opacity.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(prefs.get('reliefUnder'), true);
+    assert.equal(prefs.get('baseOpacity'), 60);
+    const osm = [...layersRoot.querySelectorAll('input[type="radio"]')].find((r) => r.value === 'osm');
+    osm.checked = true; osm.dispatchEvent(new Event('change', { bubbles: true }));
+    const panes = [...container.querySelectorAll('.leaflet-tile-pane .leaflet-layer')];
+    const base = panes.find((p) => !p.classList.contains('relief-tiles') && p.style.opacity === '0.6');
+    assert.ok(base, 'the base map is drawn at 60%');
+    assert.ok(Number(container.querySelector('.relief-tiles').style.zIndex) < Number(base.style.zIndex), 'over the relief');
+    relief.checked = false; relief.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(container.querySelector('.relief-tiles'), null);
+  });
+
   it('shows the offline grid by default and offers OpenStreetMap, in the panel, without loading it', async () => {
     const { container, layersRoot } = await mountMap();
     await waitFor(() => container.querySelectorAll('canvas.leaflet-tile').length > 0, { message: 'no grid tiles' });

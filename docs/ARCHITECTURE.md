@@ -305,6 +305,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Units to place** (D106): `views/unit-tray-view.js` (panel section `unit-tray`, Threat models workspace) lists an order of battle; a clicked unit is placed by the next canvas click (`canvas.picker`), into the cell found by `cellAt(grid, point)` in `src/domain/zone-grid.js` or at the point, via `store.saveTemplate`; then the next unplaced unit is armed.
 
+**Shaded relief and base map opacity** (D117): `basemaps.js` (`RELIEF`, `BASE_OPACITIES`, `backgroundOf`); `map-view.js` adds the relief tile layer under the base and sets the base tile layers' opacity (prefs `reliefUnder`, `baseOpacity`); `export-view.js` builds the slide's `basemap` with `backgroundOf`, and `slide-layout.js` emits `basemap-relief` tiles under `basemap` tiles carrying `alpha`.
+
 **Slide grid** (D116): `slide-layout.js` takes `grid` (`SLIDE_GRIDS`: `latlng`, `mgrs`, `none`); `mgrsGridItems` turns `domain/mgrs.js`'s `mgrsGridLines` into `grid-mgrs` paths, `grid-label` numbers and `grid-square` names. `export-view.js` holds the choice (pref `slidesGrid`, select `slides-grid`).
 
 **Task letters** (D115): `layers-store.js` holds `taskLetters` and `taskNames` (prefs) and answers `labelOn(graphic)` (anything written?) and `asLabelled(graphic)` (the graphic without its name, or marked `noLetter`; never stored); `graphics-layer.js` and the layer drawing in `layers-view.js` ask it before `addLabel`, and `asShownOnMap` marks such graphics `noLabel` for slides. `hasTaskLabel(kind)` in `tactical-task.js` says which kinds it covers.
