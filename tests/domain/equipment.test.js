@@ -16,6 +16,11 @@ const BN = [
 const BDE = [unit('21 BDE', '', ''), ...BN];
 
 describe('equipment text', () => {
+  it('a comma after a count separates items too; a comma inside a name does not', () => {
+    assert.deepEqual(eq('ZSL-08 x6, QW-18 x6, QLZ-04 x6, PF-98 x6'), [{ name: 'ZSL-08', count: 6 }, { name: 'QW-18', count: 6 }, { name: 'QLZ-04', count: 6 }, { name: 'PF-98', count: 6 }]);
+    assert.deepEqual(eq('MTR, PLL-05 (120mm) x3; APC, ZSL-08 x2'), [{ name: 'MTR, PLL-05 (120mm)', count: 3 }, { name: 'APC, ZSL-08', count: 2 }]);
+    assert.deepEqual(eq('MTR, PLL-05 x3, APC, ZSL-08'), [{ name: 'MTR, PLL-05', count: 3 }, { name: 'APC, ZSL-08', count: 1 }]);
+  });
   it('reads and writes "NAME xN; …"', () => {
     assert.deepEqual(eq('ZBL-08 IFV x14; QW-18 ×6;  Hunter SHH100 ;'), [{ name: 'ZBL-08 IFV', count: 14 }, { name: 'QW-18', count: 6 }, { name: 'Hunter SHH100', count: 1 }]);
     assert.equal(equipmentText(eq('ZBL-08 IFV x14; QW-18 x6')), 'ZBL-08 IFV x14; QW-18 x6');

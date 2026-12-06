@@ -8,13 +8,17 @@
 // one counts for itself). Put the battalion alone: it counts all its companies. Put one company too:
 // the battalion's total drops by that company's.
 //
-//   equipment text: "ZBL-08 IFV x14; QW-18 x6" (name, then x or × and a count; no count: 1)
+//   equipment text: "ZBL-08 IFV x14; QW-18 x6" (name, then x or × and a count; no count: 1; a comma after a count separates too)
 
 export const equipmentText = (list = []) => list.map((e) => `${e.name} x${e.count}`).join('; ');
 
-/** "ZBL-08 IFV x14; QW-18 x6" → [{ name, count }]. Blank → []. */
+/**
+ * "ZBL-08 IFV x14; QW-18 x6" → [{ name, count }]. Blank → [].
+ * A comma straight after a count also ends an item ("ZSL-08 x6, QW-18 x6"): people type lists that way.
+ * A comma inside a name ("MTR, PLL-05 (120mm) x3") does not.
+ */
 export function readEquipmentText(text) {
-  return String(text ?? '').split(';').map((s) => s.trim()).filter(Boolean).map((part) => {
+  return String(text ?? '').replace(/([x×]\s*\d+)\s*,/gi, '$1;').split(';').map((s) => s.trim()).filter(Boolean).map((part) => {
     const m = /^(.*?)\s*[x×]\s*(\d+)$/i.exec(part);
     return m && m[1].trim() ? { name: m[1].trim(), count: Number(m[2]) } : { name: part, count: 1 };
   });
