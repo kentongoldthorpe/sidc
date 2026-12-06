@@ -3,6 +3,7 @@
 // Views talk to the application only through the app client and share UI state: which COA is
 // active (`selection`), which unit is being edited (`symbolSelection`), which line/area is selected
 // (`graphicSelection`), "Pick on map" (`picker`) and "Draw on map" (`drawer`).
+import { mountCollapsibleGroups } from './collapsible-groups.js';
 import { describeError } from './views/dom.js';
 import { createSelection } from './selection.js';
 import { createPicker } from './map-picker.js';
@@ -95,6 +96,10 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   };
   setPanelOpen(!isNarrow());
   listen(panelToggle, 'click', () => setPanelOpen(panelToggle.getAttribute('aria-expanded') !== 'true'));
+
+  // ---- groups inside a section fold away too (D114) ----
+  const groups = mountCollapsibleGroups({ root: panel, prefs: uiPrefs });
+  cleanups.push(() => groups.destroy());
 
   // ---- collapsible sections (remembered per browser) ----
   // A section marked data-open="false" in the markup starts collapsed until the viewer opens it.

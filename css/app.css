@@ -732,3 +732,11 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .legend-mark-point { height: 12px; width: 12px; margin: 0 8px; border: 3px solid var(--swatch); border-radius: 50%; }
 .legend-add { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .legend-add input[type="text"] { flex: 1 1 8rem; min-width: 0; }
+
+/* D114: groups inside a section that fold away */
+legend.group-toggle { cursor: pointer; user-select: none; }
+legend.group-toggle::before { content: '\25BE\00A0'; }
+legend.group-toggle[aria-expanded="false"]::before { content: '\25B8\00A0'; }
+legend.group-toggle:hover, legend.group-toggle:focus-visible { color: var(--color-text); }
+fieldset[data-folded="true"] { padding-bottom: var(--space-1); }
+fieldset[data-folded="true"] > :not(legend) { display: none !important; }

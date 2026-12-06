@@ -305,6 +305,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Units to place** (D106): `views/unit-tray-view.js` (panel section `unit-tray`, Threat models workspace) lists an order of battle; a clicked unit is placed by the next canvas click (`canvas.picker`), into the cell found by `cellAt(grid, point)` in `src/domain/zone-grid.js` or at the point, via `store.saveTemplate`; then the next unplaced unit is armed.
 
+**Folding groups** (D114): `collapsible-groups.js`, mounted once on the panel by `mount-ui.js`, makes every `fieldset > legend` a fold toggle. It watches the panel (child list and text; it writes only attributes, so it cannot loop), so views need no change and a redrawn group is folded as it was left. State: pref `foldedGroups` (`section:legend text` → folded); `GROUPS_FOLDED_AT_START` lists the groups folded until first opened. Folding is CSS only (`fieldset[data-folded="true"] > :not(legend)` hidden).
+
 **Symbol size** (D107): `layers-store.js` holds `symbolScale` (pref, `SYMBOL_SCALES`); set from `layers-view.js` or the `template-canvas.js` bar; read by `map-view.js`, `template-canvas.js` (through `createIconCache`'s `look.scale` in `drawing.js`), `export-view.js` and `template-slide-export.js`.
 
 **Obstacles** (D112): `src/domain/obstacle.js` (`OBSTACLES`, `obstacleMarks` in flat metres, `obstacleSymbol` on the ground); drawn by `symbolLayers` in `drawing.js` for the map and the threat model canvas, and as `graphic-obstacle` paths by `slide-layout.js` and `template-slide.js`.

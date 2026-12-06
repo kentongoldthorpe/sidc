@@ -42,8 +42,8 @@ describe('app shell (layout v2)', () => {
     const root = await mount();
     assert.equal(root.querySelector('h1').textContent, 'COA Builder');
     assert.equal(panel(root).getAttribute('aria-label'), 'Tools');
-    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
-    for (const name of ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
+    assert.deepEqual([...root.querySelectorAll('[data-section]')].map((s) => s.dataset.section), ['workbook', 'process', 'coas', 'layers', 'terrain', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix', 'export', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria']);
+    for (const name of ['workbook', 'process', 'coas', 'layers', 'terrain', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix', 'export', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid', 'weather-forecasts', 'weather-criteria']) assert.equal(sectionToggle(root, name).tagName, 'BUTTON');
     const panelBox = panel(root).getBoundingClientRect();
     const mapBox = root.querySelector('#map').getBoundingClientRect();
     assert.ok(panelBox.right <= mapBox.left + 1, 'panel is left of the map');
@@ -208,16 +208,16 @@ describe('app shell (layout v2)', () => {
     const prefs = createMemoryPrefs();
     const root = await mount({ prefs });
     const shownSections = () => [...root.querySelectorAll('[data-section]')].filter(isShown).map((s) => s.dataset.section);
-    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'event-matrix', 'orbats', 'units', 'graphics', 'export', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix', 'export']);
     assert.ok(isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     const threat = root.querySelector('[data-workspace-switch] input[value="threat"]');
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['workbook', 'process', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'unit-templates', 'systems', 'threat-models', 'threat-coas', 'unit-tray', 'template', 'zone-grid']);
     const weather = root.querySelector('[data-workspace-switch] input[value="weather"]');
     weather.checked = true;
     weather.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shownSections(), ['workbook', 'process', 'weather-forecasts', 'weather-criteria', 'systems', 'unit-templates']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'unit-templates', 'systems', 'weather-forecasts', 'weather-criteria']);
     assert.ok(isShown(root.querySelector('#weather-board')) && !isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
@@ -311,5 +311,38 @@ describe('the panel width (D61)', () => {
     assert.equal(Math.round(panel(root).getBoundingClientRect().width), 372, 'and the map’s comes back');
     handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     assert.equal(Math.round(panel(root).getBoundingClientRect().width), 340, 'Home: back to the default');
+  });
+
+  it('folds the groups inside a section: click the group title; a few start folded, and it is remembered (D114)', async () => {
+    const prefs = createMemoryPrefs();
+    let root = await mount({ prefs });
+    const body = root.querySelector('[data-region="export"]');
+    const add = (text) => {
+      const fs = document.createElement('fieldset');
+      const legend = document.createElement('legend');
+      legend.textContent = text;
+      const field = document.createElement('input');
+      fs.append(legend, field);
+      body.append(fs);
+      return { fs, legend, field };
+    };
+    const open = add('Test group');
+    const shut = add('Data file');
+    await waitFor(() => open.legend.getAttribute('role') === 'button');
+    assert.equal(open.legend.getAttribute('aria-expanded'), 'true');
+    assert.ok(open.field.getBoundingClientRect().height > 0);
+    assert.equal(shut.legend.getAttribute('aria-expanded'), 'false', 'a rarely used group starts folded');
+    assert.equal(shut.field.getBoundingClientRect().height, 0);
+    shut.legend.click();
+    assert.equal(shut.legend.getAttribute('aria-expanded'), 'true');
+    assert.ok(shut.field.getBoundingClientRect().height > 0);
+    open.legend.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    assert.equal(open.fs.dataset.folded, 'true', 'Enter on the title folds it');
+    assert.equal(open.field.getBoundingClientRect().height, 0);
+    assert.deepEqual(prefs.get('foldedGroups', null), { 'export:Data file': false, 'export:Test group': true });
+    // a view redrawing the group gets it back as it was left
+    open.fs.remove();
+    const again = add('Test group');
+    await waitFor(() => again.fs.dataset.folded === 'true');
   });
 });
