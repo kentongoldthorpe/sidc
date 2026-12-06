@@ -40,34 +40,42 @@ describe('obstacles: wire and mines (D112)', () => {
     }
   });
 
-  it('a minefield has three filled mines in a row inside it: beside the name in a wide field, past it along a narrow one', () => {
-    const centre = (ring) => ({ x: ring.slice(0, -1).reduce((a, p) => a + p.x, 0) / (ring.length - 1), y: ring.slice(0, -1).reduce((a, p) => a + p.y, 0) / (ring.length - 1) });
-    const box = (w, h) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
-    const wide = obstacleMarks('minefield', box(1000, 700));
-    assert.equal(wide.lines.length, 0);
-    assert.equal(wide.filled.length, 3);
-    const rows = wide.filled.map((r) => Math.round(centre(r).y));
-    assert.ok(rows.every((y) => y === rows[0]) && rows[0] < 350 && rows[0] > 50, 'in a row, below the middle where the name is');
-    assert.ok(Math.abs(centre(wide.filled[1]).x - 500) < 1e-6);
-    assert.ok(wide.filled.flat().every((p) => p.x > 0 && p.x < 1000 && p.y > 0 && p.y < 700));
-    const narrow = obstacleMarks('minefield', box(1000, 200)).filled;
-    assert.ok(narrow.every((r) => Math.abs(centre(r).y - 100) < 1e-6), 'centred across');
-    assert.ok(narrow.every((r) => r.every((p) => p.x > 450 && p.x < 1000 && p.y > 0 && p.y < 200)) && narrow.every((r) => centre(r).x > 500), 'past the name, inside the field');
+  const centre = (ring) => ({ x: ring.slice(0, -1).reduce((a, p) => a + p.x, 0) / (ring.length - 1), y: ring.slice(0, -1).reduce((a, p) => a + p.y, 0) / (ring.length - 1) });
+  const radius = (ring) => Math.hypot(ring[0].x - centre(ring).x, ring[0].y - centre(ring).y);
+  const box = (w, h) => [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: w, y: h }, { x: 0, y: h }];
+
+  it('a minefield has rows of filled mines over it: three rows across, as many along as fit, all inside', () => {
+    const { lines, filled } = obstacleMarks('minefield', box(1000, 300));
+    assert.equal(lines.length, 0);
+    const ys = [...new Set(filled.map((r) => Math.round(centre(r).y)))].sort((a, b) => a - b);
+    assert.equal(ys.length, 3, 'three rows');
+    assert.equal(filled.length % 3, 0);
+    assert.ok(filled.length / 3 >= 8, `repeated along the field: ${filled.length / 3} in a row`);
+    assert.ok(filled.flat().every((p) => p.x > 0 && p.x < 1000 && p.y > 0 && p.y < 300));
+    const xs = [...new Set(filled.map((r) => Math.round(centre(r).x)))].sort((a, b) => a - b);
+    assert.ok(Math.abs((xs[0] + xs.at(-1)) / 2 - 500) <= 1, 'centred');
   });
 
-  it('the mines follow the field\'s long axis: upright in a tall field, slanted in a slanted one', () => {
-    const centre = (ring) => ({ x: ring.slice(0, -1).reduce((a, p) => a + p.x, 0) / (ring.length - 1), y: ring.slice(0, -1).reduce((a, p) => a + p.y, 0) / (ring.length - 1) });
-    const row = (points) => obstacleMarks('minefield', points).filled.map(centre);
-    const tall = row([{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 1000 }, { x: 0, y: 1000 }]);
-    assert.ok(Math.abs(tall[0].x - tall[2].x) < 1e-6 && Math.abs(tall[2].y - tall[0].y) > 200, 'one above the other');
-    assert.ok(tall.every((c) => c.x > 0 && c.x < 400 && c.y > 0 && c.y < 1000));
-    // A 1000 by 300 field turned 45 degrees.
+  it('a longer field has more mines of the same size, not larger ones', () => {
+    const short = obstacleMarks('minefield', box(600, 300)).filled;
+    const long = obstacleMarks('minefield', box(1800, 300)).filled;
+    assert.ok(Math.abs(radius(short[0]) - radius(long[0])) < 1e-6);
+    assert.ok(long.length > short.length * 2);
+    assert.ok(obstacleMarks('minefield', box(100000, 300)).filled.length <= 90, 'never more than ninety');
+  });
+
+  it('the rows follow the field\'s long axis, and only whole mines inside an odd-shaped field are drawn', () => {
+    const tall = obstacleMarks('minefield', box(300, 1000)).filled;
+    assert.equal(new Set(tall.map((r) => Math.round(centre(r).x))).size, 3, 'three columns in a tall field');
+    assert.ok(new Set(tall.map((r) => Math.round(centre(r).y))).size >= 8);
     const turn = (p) => ({ x: (p.x - p.y) * Math.SQRT1_2, y: (p.x + p.y) * Math.SQRT1_2 });
-    const slanted = row([{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 1000, y: 300 }, { x: 0, y: 300 }].map(turn));
-    const angle = (Math.atan2(slanted[2].y - slanted[0].y, slanted[2].x - slanted[0].x) * 180) / Math.PI;
-    assert.ok(Math.abs(Math.abs(angle) - 45) < 1e-6 || Math.abs(Math.abs(angle) - 135) < 1e-6, `along the field: ${angle}`);
-    const square = row([{ x: 0, y: 0 }, { x: 500, y: 0 }, { x: 500, y: 500 }, { x: 0, y: 500 }]);
-    assert.ok(Math.abs(square[0].y - square[2].y) < 1e-6, 'a square field: level');
+    const level = obstacleMarks('minefield', box(1000, 300)).filled;
+    const slanted = obstacleMarks('minefield', box(1000, 300).map(turn)).filled;
+    assert.equal(slanted.length, level.length, 'the same pattern, turned');
+    const triangle = [{ x: 0, y: 0 }, { x: 1000, y: 0 }, { x: 0, y: 600 }];
+    const inTriangle = (p) => p.x > 0 && p.y > 0 && p.x / 1000 + p.y / 600 < 1;
+    const mines = obstacleMarks('minefield', triangle).filled;
+    assert.ok(mines.length >= 3 && mines.flat().every(inTriangle));
   });
 
   it('a mine, a line of one point and other kinds have no marks', () => {

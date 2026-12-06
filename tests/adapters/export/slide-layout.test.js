@@ -136,7 +136,7 @@ describe('map area', () => {
 });
 
 describe('obstacles on a slide (D112)', () => {
-  it('draws a wire obstacle solid and green with its crosses, a minefield with three filled mines, even for the hostile side', () => {
+  it('draws a wire obstacle solid and green with its crosses, a minefield with rows of filled mines, even for the hostile side', () => {
     const wire = { id: 'w', kind: 'wireObstacle', side: 'hostile', label: '', points: [{ lat: 34.1, lng: -117.4 }, { lat: 34.1, lng: -117.2 }] };
     const field = { id: 'm', kind: 'minefield', side: 'hostile', label: 'MF 1', points: [{ lat: 34.05, lng: -117.35 }, { lat: 34.05, lng: -117.25 }, { lat: 34.08, lng: -117.25 }, { lat: 34.08, lng: -117.35 }] };
     const s = slide({ coa: { ...COA, graphics: [wire, field] } });
@@ -147,7 +147,7 @@ describe('obstacles on a slide (D112)', () => {
     assert.equal(marks.filter((i) => i.id === 'w').length, 16);
     assert.ok(marks.filter((i) => i.id === 'w').every((i) => i.fill === null && i.dash === null));
     const mines = marks.filter((i) => i.id === 'm');
-    assert.equal(mines.length, 3);
+    assert.ok(mines.length >= 6, `${mines.length} mines`);
     assert.ok(mines.every((i) => i.closed && i.fill === '#00882e'));
   });
 });

@@ -242,7 +242,7 @@ describe('template canvas (metres, no terrain)', () => {
       { kind: 'minefield', side: 'hostile', label: 'MF', points: [{ x: -500, y: 1500 }, { x: 500, y: 1500 }, { x: 500, y: 2000 }, { x: -500, y: 2000 }] },
     ] });
     await waitFor(() => canvasEl.querySelectorAll('path.graphic-symbol.graphic-concertina').length === 12, { message: 'twelve loops' });
-    assert.equal(canvasEl.querySelectorAll('path.graphic-symbol.graphic-minefield').length, 3);
+    assert.ok(canvasEl.querySelectorAll('path.graphic-symbol.graphic-minefield').length >= 6, 'rows of mines');
     assert.equal(canvasEl.querySelector('path.template-graphic.graphic-concertina:not(.graphic-symbol)').getAttribute('stroke'), '#00882e');
     assert.ok([...field(panel, 'template-draw-kind').options].some((o) => o.value === 'minefield' && o.textContent === 'Minefield'));
   });

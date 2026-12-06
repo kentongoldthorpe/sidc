@@ -2123,7 +2123,7 @@ Object.defineProperties(__exports, {
 // Obstacles drawn on a COA or a threat model (D112): wire and mines.
 //   wireObstacle  a line with crosses along it (wire, unspecified)
 //   concertina    a line with loops along it (concertina wire)
-//   minefield     an area with three mines in its middle
+//   minefield     an area with rows of mines over it, along its long axis
 //   mine          a point: one filled mark
 // Obstacles are green whichever side laid them, and never dashed: a dashed obstacle would read as
 // planned, not as the enemy's. Their marks are worked out in flat metres, so the same function
@@ -2142,6 +2142,8 @@ const isObstacle = (kind) => Object.hasOwn(OBSTACLES, kind);
 
 const CROSSES = 8; // along a wire obstacle, whatever its length: it reads the same at any scale
 const LOOPS = 12;
+const MINE_PITCH = 3.2; // centre to centre, in mine radii
+const MAX_MINES = 90;
 const circle = (c, r, steps = 16) => Array.from({ length: steps + 1 }, (_, i) => ({ x: c.x + r * Math.cos(((i % steps) / steps) * 2 * Math.PI), y: c.y + r * Math.sin(((i % steps) / steps) * 2 * Math.PI) })); // closed: the last point is the first
 
 /** `count` evenly spaced stations along a line: each a point and the line's direction there. */
@@ -2202,12 +2204,34 @@ function obstacleMarks(kind, points) {
     const a0 = (Math.max(...along) + Math.min(...along)) / 2;
     const c0 = (Math.max(...across) + Math.min(...across)) / 2;
     const at = (a, c) => ({ x: mean.x + u.x * a + v.x * c, y: mean.y + u.y * a + v.y * c });
-    // The name sits in the middle. A wide field has its row beside the name, on the lower side of the
-    // axis; a narrow one has no room there, so its row is centred across and moved along, past the name.
-    const wide = width / 7 >= length / 12;
-    const r = wide ? length / 12 : Math.min(length / 17, width / 3.6);
-    const side = v.y > 0 ? -1 : 1;
-    return { lines: [], filled: [-1, 0, 1].map((i) => circle(wide ? at(a0 + i * r * 2.8, c0 + side * r * 1.8) : at(a0 + r * 4.2 + i * r * 2.8, c0), r)) };
+    // Mines of one size, repeated in rows over the whole field: three rows across its narrow way, as
+    // many along as fit. A larger field has more mines, not larger ones; a very long one has larger
+    // mines only so far as to keep within MAX_MINES.
+    let r = width / 9;
+    let rows; let columns;
+    const count = (extent) => Math.max(1, Math.floor((extent - 2.4 * r) / (MINE_PITCH * r)) + 1);
+    for (;;) {
+      rows = count(width);
+      columns = count(length);
+      if (rows * columns <= MAX_MINES) break;
+      r *= 1.15;
+    }
+    const inside = (p) => { // ray casting: the field can be any shape
+      let hit = false;
+      for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+        const [p1, p2] = [points[i], points[j]];
+        if ((p1.y > p.y) !== (p2.y > p.y) && p.x < ((p2.x - p1.x) * (p.y - p1.y)) / (p2.y - p1.y) + p1.x) hit = !hit;
+      }
+      return hit;
+    };
+    const filled = [];
+    for (let i = 0; i < columns; i++) {
+      for (let j = 0; j < rows; j++) {
+        const ring = circle(at(a0 + (i - (columns - 1) / 2) * MINE_PITCH * r, c0 + (j - (rows - 1) / 2) * MINE_PITCH * r), r);
+        if (ring.every(inside)) filled.push(ring); // whole mines only
+      }
+    }
+    return { lines: [], filled };
   }
   return none;
 }
