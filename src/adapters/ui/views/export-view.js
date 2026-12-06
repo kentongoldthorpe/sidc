@@ -104,6 +104,9 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
   let asOnMap = prefs.get('slidesAsOnMap', true) !== false; // D93
   const asOnMapToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-as-on-map' }, on: { change: (e) => { asOnMap = e.target.checked; prefs.set('slidesAsOnMap', asOnMap); } } });
   asOnMapToggle.checked = asOnMap;
+  let withLegend = prefs.get('slidesLegend', true) !== false; // D108
+  const legendToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-legend' }, on: { change: (e) => { withLegend = e.target.checked; prefs.set('slidesLegend', withLegend); } } });
+  legendToggle.checked = withLegend;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -147,7 +150,8 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slides (PNG)' }),
       el('div', { class: 'actions' }, exportPng, exportAll),
       el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
-      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' }))),
+      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' })),
+      el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -247,12 +251,12 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.
-    const plain = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
+    const plain = !withLegend ? [] : await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
     const failed = [...previews, ...plain].find((r) => !r.ok);
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend,
     });
     return { ok: true, png: await canvasToPng(await paintSlide(slide, root.ownerDocument)), fileName: slideFileName(target.name, dtg) };
   }

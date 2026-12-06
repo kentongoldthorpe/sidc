@@ -11488,11 +11488,12 @@ function mapAreaRatio(aspect) {
  *           legendSymbols?: object[] }} input
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
+ *   legend: false leaves the legend box off the slide (D108).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa }) {
+function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -11558,6 +11559,9 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
   });
   items.push({ kind: 'clip-end' });
 
+  const done = () => ({ width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items });
+  if (!withLegend) return done(); // D108: the export can leave the legend off
+
   // ---- legend: a see-through box over a corner of the map ----
   const rowH = 46 * k;
   const head = 52 * k;
@@ -11598,7 +11602,7 @@ function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbol
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
   });
 
-  return { width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items };
+  return done();
 }
 });
 
@@ -23293,6 +23297,9 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
   let asOnMap = prefs.get('slidesAsOnMap', true) !== false; // D93
   const asOnMapToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-as-on-map' }, on: { change: (e) => { asOnMap = e.target.checked; prefs.set('slidesAsOnMap', asOnMap); } } });
   asOnMapToggle.checked = asOnMap;
+  let withLegend = prefs.get('slidesLegend', true) !== false; // D108
+  const legendToggle = el('input', { attrs: { type: 'checkbox', name: 'slides-legend' }, on: { change: (e) => { withLegend = e.target.checked; prefs.set('slidesLegend', withLegend); } } });
+  legendToggle.checked = withLegend;
   const exportPng = el('button', { class: 'primary', attrs: { type: 'button' }, text: 'Export PNG', on: { click: onExportPng } });
   const exportAll = el('button', { attrs: { type: 'button' }, text: 'Export all COAs', on: { click: onExportAll } });
   let dataFormat = Object.hasOwn(EXPORT_FORMATS, prefs.get('dataFormat', 'json')) ? prefs.get('dataFormat', 'json') : 'json';
@@ -23336,7 +23343,8 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     el('fieldset', { class: 'group' }, el('legend', { text: 'Slides (PNG)' }),
       el('div', { class: 'actions' }, exportPng, exportAll),
       el('label', { class: 'check' }, useOwnFrames, el('span', { text: 'Use each COA\'s own frame where set' })),
-      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' }))),
+      el('label', { class: 'check' }, asOnMapToggle, el('span', { text: 'As the map shows it: layers, labels, range rings and zone grid as chosen in Layers' })),
+      el('label', { class: 'check' }, legendToggle, el('span', { text: 'Include the legend' }))),
     el('fieldset', { class: 'group' }, el('legend', { text: 'Data file' }),
       el('div', { class: 'segmented segmented-grid', attrs: { 'aria-label': 'Data format' } }, ...dataRadios.map((r) => segment(r, DATA_FORMAT_NAMES[r.value]))),
       dataHint,
@@ -23436,12 +23444,12 @@ function mountExportView({ client, root, L, map, selection, prefs = createMemory
     const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));
     // The legend shows the bare symbol: label and modifier text would only shrink it there.
-    const plain = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
+    const plain = !withLegend ? [] : await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', { sidc: s.sidc, size })));
     const failed = [...previews, ...plain].find((r) => !r.ok);
     if (failed) return { ok: false, message: describeError(failed.error) };
     const slide = layoutSlide({
       coa: target, frame, marking: settings.marking, dtg,
-      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole,
+      symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend,
     });
     return { ok: true, png: await canvasToPng(await paintSlide(slide, root.ownerDocument)), fileName: slideFileName(target.name, dtg) };
   }

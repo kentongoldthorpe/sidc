@@ -136,6 +136,14 @@ describe('map area', () => {
 });
 
 describe('legend', () => {
+  it('is left off when the export says so; the rest of the slide is the same (D108)', () => {
+    const withIt = slide();
+    const without = slide({ legend: false });
+    assert.equal(without.items.filter((i) => String(i.role).startsWith('legend')).length, 0);
+    assert.deepEqual(without.items, withIt.items.filter((i) => !String(i.role).startsWith('legend')));
+    assert.deepEqual(without.frameBox, withIt.frameBox);
+  });
+
   it('is a box over the top-right corner of the map, listing every unit in COA order', () => {
     const s = slide();
     const map = one(s, 'map-area');

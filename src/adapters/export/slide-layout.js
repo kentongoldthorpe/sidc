@@ -212,11 +212,12 @@ export function mapAreaRatio(aspect) {
  *           legendSymbols?: object[] }} input
  *   symbols: the rendered symbol for each of coa.symbols, in the same order (drawn on the map).
  *   legendSymbols: the same without label/modifier text, for the legend (defaults to symbols).
+ *   legend: false leaves the legend box off the slide (D108).
  * `view` ({ unitLabels, rangeShown(role) }) and a graphic's `noLabel` leave out names and weapon ranges the map is not showing;
  * `versionOf` is the COA whose version is printed when `coa` has been cut down for the picture.
  * @returns {{ width: number, height: number, frameBox: object, items: object[] }}
  */
-export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa }) {
+export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols = symbols, view = {}, versionOf = coa, legend: withLegend = true }) {
   const { unitLabels = true, rangeShown = () => true } = view; // the map's choices, when the slide follows them (D93)
   const [W, H] = SLIDE_SIZES[frame.aspect];
   const { k, bannerH, headerH } = bands(H);
@@ -282,6 +283,9 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
   });
   items.push({ kind: 'clip-end' });
 
+  const done = () => ({ width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items });
+  if (!withLegend) return done(); // D108: the export can leave the legend off
+
   // ---- legend: a see-through box over a corner of the map ----
   const rowH = 46 * k;
   const head = 52 * k;
@@ -322,5 +326,5 @@ export function layoutSlide({ coa, frame, marking, dtg, symbols, legendSymbols =
     items.push({ kind: 'text', role: 'legend-label', x: legend.x + inset + box.w + 12 * k, y: y + box.h / 2, text: t.text, size: 19 * k, weight: 400, color: COLORS.text, align: 'left', maxWidth: legendW - box.w - inset * 2 - 12 * k });
   });
 
-  return { width: W, height: H, frameBox: { x: map.x, y: map.y, w: map.w, h: map.h }, items };
+  return done();
 }

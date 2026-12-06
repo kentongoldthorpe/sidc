@@ -132,6 +132,18 @@ describe('export frame', () => {
     assert.equal(second.panel.querySelector('input[name="show-frame"]').checked, false);
   });
 
+  it('slides include the legend unless it is unticked, and that is remembered (D108)', async () => {
+    const prefs = createMemoryPrefs();
+    const first = await mountExport({ prefs });
+    const box = first.panel.querySelector('[name="slides-legend"]');
+    assert.equal(box.checked, true);
+    box.checked = false; box.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(prefs.get('slidesLegend'), false);
+    view.destroy();
+    const second = await mountExport({ prefs });
+    assert.equal(second.panel.querySelector('[name="slides-legend"]').checked, false);
+  });
+
   it('removes its overlay and stops listening on destroy', async () => {
     const { panel, container, other } = await mountExport();
     button(panel, 'Set shared frame from current view').click();
