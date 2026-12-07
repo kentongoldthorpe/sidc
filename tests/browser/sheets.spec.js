@@ -184,4 +184,28 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.match(t.host.querySelector('[data-sheet-note]').textContent, /Weapons is to read/);
     assert.equal(t.host.querySelector('[data-sheet-add-row]').disabled, true);
   });
+
+  it('offers what a column takes while typing, and marks a mistake in its cell as you go (D118)', async () => {
+    const t = await start();
+    t.pick('ORBAT_21_BDE');
+    const higher = t.column('higherFormation');
+    t.click(2, higher);
+    press(t.grid, 'Enter');
+    const input = t.grid.querySelector('input.sheet-editor');
+    assert.equal(input.getAttribute('list'), 'sheet-choices');
+    assert.deepEqual([...t.host.querySelectorAll('[data-sheet-choices] option')].map((o) => o.value), ['1 BN', '2 BN'], 'the units it can be under');
+    press(input, 'Escape');
+    t.click(1, t.column('label'));
+    press(t.grid, 'Enter');
+    assert.equal(t.grid.querySelector('input.sheet-editor').getAttribute('list'), null, 'a name is free text');
+    press(t.grid.querySelector('input.sheet-editor'), 'Escape');
+    // a symbol code that is not one: said without pressing Check and apply
+    t.typeIn(1, t.column('sidc'), 'not a code');
+    await waitFor(() => t.cell(1, t.column('sidc')).classList.contains('is-problem'));
+    assert.match(t.host.querySelector('[data-sheet-alert]').textContent, /1 thing to correct/);
+    assert.ok(t.cell(1, t.column('sidc')).title.length > 0, 'the cell says what is wrong');
+    assert.equal((await t.orbat()).units[0].sidc, BN, 'nothing is applied');
+    t.typeIn(1, t.column('sidc'), BN);
+    await waitFor(() => !t.grid.querySelector('td.is-problem') && t.host.querySelector('[data-sheet-alert]').textContent === '');
+  });
 });

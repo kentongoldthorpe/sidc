@@ -10,6 +10,7 @@ import { el } from './dom.js';
 import { cellText } from '../../files/workbook.js';
 import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
 import { editCount, changeRows } from './plan-preview.js';
+import { columnChoices } from '../../files/sheet-choices.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
 const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}${p.column ? `, column ${p.column}` : ''}: ` : ''}${p.reason}`;
@@ -30,6 +31,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   let problems = [];
   let pendingPlan = null;
   let reloadTimer = 0;
+  let checkTimer = 0;
   const doc = root.ownerDocument;
 
   const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { commit(); current = select.value; prefs?.set('sheet', current); sel = { r: 1, c: 0 }; render(); } } });
@@ -47,11 +49,13 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const problemList = el('ul', { class: 'import-problems', dataset: { sheetProblems: '' } });
   const note = el('p', { class: 'hint', dataset: { sheetNote: '' } });
   const table = el('table', { class: 'sheet-grid' });
+  // D118: what the column being typed in takes, offered as a list; anything else can still be typed.
+  const choices = el('datalist', { attrs: { id: 'sheet-choices' }, dataset: { sheetChoices: '' } });
   const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
   root.replaceChildren(el('div', { class: 'sheet-board-inner' },
     el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton),
     el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Leave id empty on a new row. Nothing changes until Check and apply, which lists every change first.' }),
-    alert, problemList, status, note, scroll));
+    alert, problemList, status, note, scroll, choices));
 
   // ---- the dialog: what the edits change ----
   const dialogNote = el('p', { class: 'hint', dataset: { sheetDialogNote: '' } });
@@ -172,10 +176,25 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (undo.length > 200) undo.shift();
     drafts.set(current, { base: before?.base ?? sheet().rows, rows: next });
     if (same(sheet().rows, next)) drafts.delete(current); // typed back to what it was
-    problems = problems.filter((p) => p.tab?.toLowerCase() !== current.toLowerCase()); // they are checked again on apply
+    problems = problems.filter((p) => p.tab?.toLowerCase() !== current.toLowerCase()); // they are checked again in a moment, and on apply
     alert.textContent = '';
     if (then) sel = then;
     render();
+    checkSoon();
+  }
+  /** The sheets as the grid shows them: drafts in place of what is written. */
+  const edited = () => all.map((s) => (drafts.has(s.name) ? { ...s, rows: drafts.get(s.name).rows } : s));
+  /** D118: the edits are read as you go (the rules Check and apply uses), so a mistake is marked in its cell at once. */
+  function checkSoon() {
+    win.clearTimeout(checkTimer);
+    checkTimer = win.setTimeout(() => {
+      if (destroyed || dialog.open) return;
+      const found = pendingCount() ? session.planSheets(edited()).problems ?? [] : [];
+      if (!found.length && !problems.length) return;
+      problems = found;
+      alert.textContent = found.length ? `${found.length} thing${found.length === 1 ? '' : 's'} to correct before these edits can be applied:` : '';
+      if (!editor) render(); else renderBar();
+    }, 350);
   }
   function undoLast() {
     const last = undo.pop();
@@ -198,6 +217,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (!td || !writable() || lockedColumn(rows[0][sel.c]) || editor) return;
     const input = el('input', { class: 'sheet-editor', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${cellText(rows[0][sel.c])}, row ${sel.r + 1}` } });
     input.value = text ?? td.textContent;
+    const offered = columnChoices(current, cellText(rows[0][sel.c]), edited());
+    choices.replaceChildren(...(offered ?? []).map((value) => el('option', { attrs: { value } })));
+    if (offered) input.setAttribute('list', choices.id);
     editor = { input, r: sel.r, c: sel.c };
     td.replaceChildren(input);
     input.focus();
@@ -276,8 +298,8 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (!got.ok) { alert.textContent = `Could not read the workbook: ${got.reason}`; return; }
     take(got.sheets);
     const changedSince = [...drafts.entries()].filter(([name, d]) => sheetNamed(name) && !same(sheetNamed(name).rows, d.base)).map(([name]) => name);
-    const edited = all.map((s) => (drafts.has(s.name) ? { ...s, rows: drafts.get(s.name).rows } : s));
-    const r = session.planSheets(edited);
+    win.clearTimeout(checkTimer);
+    const r = session.planSheets(edited());
     if (r.problems) {
       problems = r.problems;
       alert.textContent = `Nothing has changed. ${problems.length} thing${problems.length === 1 ? '' : 's'} to correct first:`;
@@ -337,6 +359,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       destroyed = true;
       offEvents();
       win.clearTimeout(reloadTimer);
+      win.clearTimeout(checkTimer);
       win.removeEventListener('beforeunload', onUnload);
       dialog.remove();
     },
