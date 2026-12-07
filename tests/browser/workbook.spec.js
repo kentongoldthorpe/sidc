@@ -1,6 +1,7 @@
 // D51: the app is the engine, the workbook file is the state. The Workbook section and the header:
 // new, save, open (with the workbook's own edits shown first), unsaved changes guarded, and the
 // recovery copy kept in the browser.
+import { createMemoryPrefs } from '../../src/adapters/ui/prefs.js';
 import { describe, it, afterEach, assert, waitFor } from './runner.js';
 import { sandbox, texts } from './app-fixture.js';
 import { createApplication } from '../../src/application/create-application.js';
@@ -23,7 +24,7 @@ const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) 
 const dialog = (label) => document.querySelector(`dialog[aria-label="${label}"][open]`);
 
 /** The app as main.js builds it, with a browser storage and downloads the test can see. */
-async function start({ storage = new FakeStorage(), folder = {} } = {}) {
+async function start({ storage = new FakeStorage(), folder = {}, prefs = null } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -49,7 +50,7 @@ async function start({ storage = new FakeStorage(), folder = {} } = {}) {
     await t.view.ready;
   };
   t.session = createWorkbookSession({
-    startEngine, recovery, restart: show, newId: (p) => ids.next(p), now: () => clock.now(),
+    startEngine, recovery, restart: show, newId: (p) => ids.next(p), now: () => clock.now(), prefs,
     files: { inPlace: false, pickOpen: async () => null, save: async (bytes, { fileName }) => { downloads.push({ bytes, name: fileName }); return { fileName, handle: null, how: 'downloaded' }; }, ...folder },
   });
   t.recovery = recovery;
@@ -155,6 +156,38 @@ describe('the workbook (the app as engine, the file as state)', () => {
     assert.match(written[0].files.find((f) => f.name === 'Gaps.csv').text, /No times in the order,Event matrix,Leave blank,RFI,/);
     await waitFor(() => /Saved \d+ changed files? of \d+ in the folder DESERT/.test(t.host.querySelector('[data-workbook-status]').textContent));
     assert.equal(t.session.get().dirty, false);
+  });
+
+  it('a field desk carries its settings: Config.csv is written with this browser\'s look and taken up on open (D121)', async () => {
+    const written = [];
+    const csv = (text) => new TextEncoder().encode(text);
+    const prefs = createMemoryPrefs();
+    prefs.set('symbolScale', 150);
+    const folder = {
+      folders: true,
+      pickFolder: async () => ({ name: 'DESK', handle: { name: 'DESK' }, files: [
+        { name: 'Config.csv', bytes: csv('setting,value\nclassification,SECRET\nclassification colour,#c8102e\nslide grid,mgrs\ntask names,no\n') },
+        { name: 'Systems.csv', bytes: csv('name,role,maxRange\n"IFV, ZBL-08",direct,4 km\n') }] }),
+      saveFolder: async (files, { name, handle }) => { written.push({ files, name, handle }); return { folder: name, handle, how: 'written', count: files.length, changed: files.length, fileName: name }; },
+    };
+    const t = await start({ folder, prefs });
+    t.host.querySelector('[data-open-folder]').click();
+    await waitFor(() => dialog('Open workbook'));
+    assert.match(dialog('Open workbook').textContent, /Classification marking/);
+    assert.match(dialog('Open workbook').textContent, /System IFV, ZBL-08/);
+    button(dialog('Open workbook'), 'Open and apply').click();
+    await waitFor(async () => (await t.client.ask('settings.get')).value.marking.text === 'SECRET');
+    assert.deepEqual((await t.client.ask('system.list')).value.map((s) => [s.name, s.maxRange]), [['IFV, ZBL-08', 4000]]);
+    assert.equal(prefs.get('slidesGrid'), 'mgrs');
+    assert.equal(prefs.get('taskNames'), false);
+    assert.equal(prefs.get('symbolScale'), 150, 'a setting the file does not name stays as it was');
+    button(t.host, 'Save').click();
+    await waitFor(() => written.length === 1);
+    const config = written[0].files.find((f) => f.name === 'Config.csv').text;
+    assert.match(config, /classification,SECRET/);
+    assert.match(config, /symbol size,150/);
+    assert.match(config, /slide grid,mgrs/);
+    assert.ok(written[0].files.some((f) => f.name === 'Systems.csv'));
   });
 
   it('resumes from the recovery copy, saying so', async () => {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, GAP_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, SYSTEM_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, GAP_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -84,6 +84,89 @@ describe('opening and saving a workbook', () => {
     sheets.find((x) => x.name === 'COA_1_units').rows[1][UNIT_COLUMNS.indexOf('sidc')] = 'nope';
     const o = await open(await writeXlsx(sheets));
     assert.deepEqual(o.read.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'sidc']]);
+  });
+});
+
+describe('systems in the workbook (D120)', () => {
+  async function withSystems() {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    const ifv = okValue(await h.dispatch('system.create', { name: 'IFV, ZBL-08', role: 'direct', maxRange: 4000 }));
+    const mortar = okValue(await h.dispatch('system.create', { name: 'Mortar, PP-87', role: 'indirect', maxRange: 5600, minRange: 120 }));
+    return { h, ifv, mortar, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-07T10:00:00Z' }) };
+  }
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  const listed = async (h) => okValue(await h.query('system.list')).map((s) => [s.name, s.role, s.maxRange, s.minRange ?? null, s.arc ?? 360]).sort();
+
+  it('writes a Systems sheet; opened unchanged it changes nothing', async () => {
+    const s = await withSystems();
+    const { sheets } = await readXlsx(s.bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.systems), [SYSTEM_COLUMNS, ['IFV, ZBL-08', 'direct', 4000, '', 360, s.ifv.id], ['Mortar, PP-87', 'indirect', 5600, 120, 360, s.mortar.id]]);
+    const o = await open(s.bytes);
+    assert.equal(o.read.plan.systems, undefined);
+    assert.deepEqual(o.preview.systems, []);
+  });
+
+  it('a new row adds a system, an edited row changes it, a deleted row removes it; ranges can be typed in km', async () => {
+    const s = await withSystems();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const rows = rowsOf(sheets, TABS.systems);
+      rows[1][2] = '4.5 km';
+      rows.splice(2, 1);
+      rows.push(['SHORAD, HQ-17A', 'airDefence', '15 km', '1500', 360]);
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.systems.map((x) => [x.action, x.name]), [['add', 'SHORAD, HQ-17A'], ['change', 'IFV, ZBL-08'], ['remove', 'Mortar, PP-87']]);
+    assert.deepEqual(o.result.problems, []);
+    assert.deepEqual(await listed(o.h), [['IFV, ZBL-08', 'direct', 4500, null, 360], ['SHORAD, HQ-17A', 'airDefence', 15000, 1500, 360]]);
+  });
+
+  it('clears a minimum range that is emptied, and names what is wrong by row and column', async () => {
+    const s = await withSystems();
+    const cleared = await open(await edit(s.bytes, (sheets) => { rowsOf(sheets, TABS.systems)[2][3] = ''; }));
+    assert.deepEqual(cleared.result.problems, []);
+    assert.deepEqual((await listed(cleared.h))[1], ['Mortar, PP-87', 'indirect', 5600, null, 360]);
+    const bad = await open(await edit(s.bytes, (sheets) => {
+      const rows = rowsOf(sheets, TABS.systems);
+      rows[1][1] = 'cannon';
+      rows[2][2] = 'far';
+      rows.push(['IFV, ZBL-08', 'direct', 100], ['', 'direct', 100], ['Gun', 'direct', 500, 900], ['Radar', 'sensor', 9000, '', 400]);
+    }));
+    assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.row, p.column]), [['Systems', 2, 'role'], ['Systems', 3, 'maxRange'], ['Systems', 4, 'name'], ['Systems', 5, 'name'], ['Systems', 6, 'minRange'], ['Systems', 7, 'arc']]);
+  });
+});
+
+describe('settings in the workbook (D121)', () => {
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const config = (sheets) => sheets.find((x) => x.name === TABS.config).rows;
+  const set = (sheets, name, value) => { config(sheets).find((r) => r[0] === name)[1] = value; };
+  async function saved(look) {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    return workbookBytes(clientOf(h), { savedAt: '2026-12-07T10:00:00Z', look });
+  }
+
+  it('saves the look, and gives it back on open without calling the workbook edited', async () => {
+    const o = await open(await saved({ symbolScale: 150, slidesGrid: 'mgrs' }));
+    assert.equal(o.read.plan.look.symbolScale, 150);
+    assert.equal(o.read.plan.look.slidesGrid, 'mgrs');
+    assert.equal(o.read.plan.look.taskLetters, true);
+    assert.deepEqual(o.read.plan.edited, []);
+    assert.equal(o.read.plan.config, undefined);
+  });
+
+  it('changes the classification marking from its rows, shown first; a bad colour is named', async () => {
+    const bytes = await saved({});
+    const o = await open(await edit(bytes, (sheets) => { set(sheets, 'classification', 'SECRET'); set(sheets, 'classification colour', '#C8102E'); set(sheets, 'slide grid', 'none'); }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.config.map((c) => c.detail), ['UNCLASSIFIED → SECRET, colour #c8102e']);
+    assert.deepEqual(o.result.problems, []);
+    assert.deepEqual(okValue(await o.h.query('settings.get')).marking, { text: 'SECRET', color: '#c8102e' });
+    assert.equal(o.read.plan.look.slidesGrid, 'none');
+    const bad = await open(await edit(bytes, (sheets) => { set(sheets, 'classification colour', 'red'); set(sheets, 'symbol size', 'huge'); }));
+    assert.deepEqual(bad.read.problems.map((p) => [p.tab, p.column]).sort(), [['Config', 'value'], ['Config', 'value']]);
+    assert.ok(bad.read.problems.every((p) => p.row > 1));
   });
 });
 

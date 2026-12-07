@@ -217,7 +217,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (!td || !writable() || lockedColumn(rows[0][sel.c]) || editor) return;
     const input = el('input', { class: 'sheet-editor', attrs: { type: 'text', autocomplete: 'off', spellcheck: 'false', 'aria-label': `${cellText(rows[0][sel.c])}, row ${sel.r + 1}` } });
     input.value = text ?? td.textContent;
-    const offered = columnChoices(current, cellText(rows[0][sel.c]), edited());
+    const offered = columnChoices(current, cellText(rows[0][sel.c]), edited(), rows[sel.r] ?? null);
     choices.replaceChildren(...(offered ?? []).map((value) => el('option', { attrs: { value } })));
     if (offered) input.setAttribute('list', choices.id);
     editor = { input, r: sel.r, c: sel.c };

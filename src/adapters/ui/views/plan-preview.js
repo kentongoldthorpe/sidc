@@ -6,7 +6,7 @@ const KIND = Object.freeze({ unit: 'Unit', line: 'Line', coa: 'COA' });
 const ACTION = Object.freeze({ add: 'Add', change: 'Change', remove: 'Remove' });
 
 /** How many things the preview (previewPlan) changes: none means the sheets are as the app wrote them. */
-export const editCount = (p) => p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
+export const editCount = (p) => p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.systems?.length ?? 0) + (p.config?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
 
 /** The table's head and body for a preview. */
 export function changeRows(p) {
@@ -18,6 +18,10 @@ export function changeRows(p) {
           ...c.changes.map((x) => el('tr', { class: `change-${x.action}`, dataset: { change: x.action } },
             el('td', { class: 'change-action', text: ACTION[x.action] }), el('td', { text: x.kind === 'coa' ? `${x.name} (heading)` : `${x.what ?? KIND[x.kind]} ${x.name || '(no name)'}` }), el('td', { text: x.detail }))),
         ]),
+        ...(p.config ?? []).map((t) => el('tr', { class: 'change-change', dataset: { change: 'config' } },
+          el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: t.name }), el('td', { text: t.detail }))),
+        ...(p.systems ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'system' } },
+          el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `System ${t.name}` }), el('td', { text: t.detail }))),
         ...(p.types ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'type' } },
           el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `Unit type ${t.name}` }), el('td', { text: t.detail }))),
         ...p.orbats.map((o) => el('tr', { class: 'change-change', dataset: { change: 'orbat' } },

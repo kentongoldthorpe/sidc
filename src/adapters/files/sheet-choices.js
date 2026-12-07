@@ -4,6 +4,8 @@
 import { TABS, SHEET_TYPES, cellText } from './workbook.js';
 import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { GRAPHIC_KINDS } from '../../domain/graphic.js';
+import { WEAPON_ROLES } from '../../domain/weapon.js';
+import { configChoices } from './config-sheet.js';
 
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 const SHAPES_ON = Object.freeze({ line: ['line'], polygon: ['area'], point: ['point'], ring: ['circle', 'sector'] });
@@ -22,9 +24,10 @@ const isOrbat = (name) => lower(name).startsWith('orbat_');
  * @param {string} sheetName
  * @param {string} column  the column's heading
  * @param {{ name: string, rows: any[][] }[]} sheets  every sheet as it stands
+ * @param {any[] | null} [row]  the row being typed in (the Config sheet's choices depend on its setting)
  * @returns {string[] | null}  null: anything goes
  */
-export function columnChoices(sheetName, column, sheets) {
+export function columnChoices(sheetName, column, sheets, row = null) {
   const col = lower(column);
   const named = (name) => sheets.find((s) => lower(s.name) === lower(name)) ?? null;
   const orbatUnits = () => sheets.filter((s) => isOrbat(s.name)).flatMap((s) => columnOf(s, 'label'));
@@ -50,6 +53,11 @@ export function columnChoices(sheetName, column, sheets) {
   }
   if ((sheet === lower(TABS.threatCoas) || sheet === lower(TABS.phases)) && col === 'model') return cap(columnOf(named(TABS.threats), 'name'));
   if (sheet === lower(TABS.types) && col === 'hvt') return ['X'];
+  if (sheet === lower(TABS.config) && col === 'value' && row) { // what this row's setting takes
+    const at = (named(sheetName)?.rows?.[0] ?? []).findIndex((h) => lower(cellText(h)) === 'setting');
+    return at < 0 ? null : configChoices(cellText(row[at]));
+  }
+  if (sheet === lower(TABS.systems) && col === 'role') return [...WEAPON_ROLES];
   if (sheet === lower(TABS.gaps) && col === 'status') return ['open', 'decided', 'answered', 'closed'];
   return null;
 }

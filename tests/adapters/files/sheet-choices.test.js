@@ -42,6 +42,7 @@ describe('what a sheet column takes (D118)', () => {
     assert.deepEqual(of('COAs', 'threat model'), ['MIBN DEFENSE']);
     assert.deepEqual(of('Phases', 'model'), ['MIBN DEFENSE']);
     assert.ok(of('Gaps', 'status').includes('open'));
+    assert.deepEqual(columnChoices('Systems', 'role', [{ name: 'Systems', rows: [['name', 'role']] }]), ['direct', 'indirect', 'airDefence', 'sensor', 'other']);
     assert.equal(of('COAs', 'name'), null);
     assert.equal(columnChoices('COA_1_units', 'type', []), null);
   });

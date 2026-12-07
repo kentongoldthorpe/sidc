@@ -5,6 +5,7 @@
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../files/workbook-apply.js';
 import { readSheetFiles, folderFiles, folderZip } from '../files/sheet-folder.js';
 import { logFile, LOG_FILE } from '../files/desk-log.js';
+import { lookFrom } from '../files/config-sheet.js';
 import { workbookSheets, planWorkbook } from '../files/workbook.js';
 
 export const BLANK_PROJECT = Object.freeze({ format: 'coa-builder/project', version: 1, name: 'Untitled workbook', coas: [] });
@@ -17,7 +18,7 @@ const RECOVERY_DELAY_MS = 600;
  *           restart: (spec: object) => Promise<void>, newId: (prefix: string) => string, now: () => string,
  *           legacy?: { label: string, list: () => Promise<object[]>, exportProject: (projectId: string) => Promise<object> } | null }} deps
  */
-export function createWorkbookSession({ startEngine, recovery, files, restart, newId, now, legacy = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createWorkbookSession({ startEngine, recovery, files, restart, newId, now, legacy = null, prefs = null, setTimer = setTimeout, clearTimer = clearTimeout }) {
   let state = { fileName: null, projectName: BLANK_PROJECT.name, handle: null, dirty: false, savedAt: null, changedAt: null, resumed: false, recoveryNote: '', lastSave: null, openProblems: [] };
   let engine = null;
   let folder = null; // { name, handle } when the workbook is a folder of files (D76): Save writes them there
@@ -27,6 +28,10 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
   const notify = () => listeners.forEach((fn) => fn(get()));
   const get = () => ({ ...state, inPlace: files.inPlace, folders: Boolean(files.folders), folderName: folder?.name ?? null, hasLegacy: Boolean(legacy) });
   const set = (changes) => { state = { ...state, ...changes }; notify(); };
+
+  /** D121: the look this browser has, for the Config sheet; and a Config sheet's look taken up before the app restarts with its workbook. */
+  const look = () => (prefs ? lookFrom(prefs) : {});
+  const takeLook = (plan) => { if (prefs && plan?.look) for (const [key, value] of Object.entries(plan.look)) prefs.set(key, value); };
 
   async function keepRecovery() {
     timer = null;
@@ -85,6 +90,7 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
     /** Open a read workbook (restarts the app with it). `folder` { name, handle? }: it came from a folder, and Save writes there. */
     open({ plan, fileName, handle = null, applyEdits = true, folder: from = null }) {
       folder = from;
+      takeLook(plan);
       return restart({ project: plan.project, plan, applyEdits, fileName, handle, savedAt: null });
     },
     /** A new, empty workbook (restarts the app). */
@@ -99,7 +105,7 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
       if (as) folder = null; // saved as a workbook file from here on
       const project = await engine.client.ask('project.export');
       const savedAt = now();
-      const bytes = await workbookBytes(engine.client, { savedAt });
+      const bytes = await workbookBytes(engine.client, { savedAt, look: look() });
       const r = await files.save(bytes, { fileName: (/ \(folder\)$/.test(state.fileName ?? '') ? null : state.fileName) ?? `${project.ok ? project.value.name : 'workbook'}.xlsx`, handle: state.handle, as });
       if (!r) return { ok: false, cancelled: true };
       set({ fileName: r.how === 'written' ? r.fileName : (state.fileName ?? r.fileName), handle: r.handle, dirty: false, savedAt, resumed: false, lastSave: { name: r.fileName, how: r.how, bytes: bytes.length } });
@@ -115,7 +121,7 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
       const project = await engine.client.ask('project.export');
       if (!project.ok) return { ok: false, reason: project.error.message };
       const savedAt = now();
-      const sheetFiles = folderFiles(workbookSheets(project.value, { savedAt }));
+      const sheetFiles = folderFiles(workbookSheets(project.value, { savedAt, look: look() }));
       const r = await files.saveFolder(sheetFiles, { name: folder?.name ?? project.value.name, handle: as ? null : folder?.handle ?? null, zip: folderZip,
         log: async (changes, textOf) => logFile(await textOf(LOG_FILE), changes, new Date(savedAt).toISOString().replace(/\.\d+Z$/, 'Z')) }); // D119
       if (!r) return { ok: false, cancelled: true };
@@ -131,7 +137,7 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
     async sheets() {
       if (!engine) return { ok: false, reason: 'nothing is open' };
       const project = await engine.client.ask('project.export');
-      return project.ok ? { ok: true, sheets: workbookSheets(project.value, { savedAt: state.savedAt ?? now() }) } : { ok: false, reason: project.error.message };
+      return project.ok ? { ok: true, sheets: workbookSheets(project.value, { savedAt: state.savedAt ?? now(), look: look() }) } : { ok: false, reason: project.error.message };
     },
     /** Read sheets edited in the app, as a workbook's are read: { plan, preview } or { problems }. */
     planSheets(sheets) {
@@ -140,6 +146,7 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
     },
     /** Apply such a plan to the open workbook (no restart: the project it was read from is the one open). */
     applySheets(plan) {
+      takeLook(plan); // takes effect in the views when the workbook is next opened
       return applyPlan(engine.client, plan, { fileName: 'Sheets (edited in the app)' });
     },
     /** The open project as a project file (JSON). */

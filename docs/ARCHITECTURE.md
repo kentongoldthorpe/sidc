@@ -305,6 +305,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Units to place** (D106): `views/unit-tray-view.js` (panel section `unit-tray`, Threat models workspace) lists an order of battle; a clicked unit is placed by the next canvas click (`canvas.picker`), into the cell found by `cellAt(grid, point)` in `src/domain/zone-grid.js` or at the point, via `store.saveTemplate`; then the next unplaced unit is armed.
 
+**Systems and Config sheets** (D120, D121): `workbook.js` writes and plans both (`plan.systems`, `plan.config`, `plan.look`); `workbook-apply.js` previews and applies systems and the marking; `config-sheet.js` holds the list of look settings and their preference keys; `workbook-session.js` (given `prefs`) writes the look on save and takes `plan.look` into the preferences in `open`, before the restart.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.

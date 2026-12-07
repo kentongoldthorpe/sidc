@@ -68,6 +68,10 @@ export function previewPlan(plan) {
         changed: o.after.units.filter((u) => u.id && was.has(u.id) && JSON.stringify(u) !== JSON.stringify(was.get(u.id))).map((u) => u.label),
         removed: [...was.values()].filter((u) => !now.has(u.id)).map((u) => u.label) };
     }),
+    config: plan.config ? [{ action: 'change', name: 'Classification marking', detail: `${plan.config.before.text} → ${plan.config.marking.text}${plan.config.before.color !== plan.config.marking.color ? `, colour ${plan.config.marking.color}` : ''}` }] : [],
+    systems: plan.systems ? [...plan.systems.added.map((s) => ({ action: 'add', name: s.name, detail: 'new system' })),
+      ...plan.systems.changed.map((s) => ({ action: 'change', name: s.name, detail: 'name, role or ranges' })),
+      ...plan.systems.removed.map((s) => ({ action: 'remove', name: s.name, detail: 'row deleted: units that name it lose its range rings' }))] : [],
     types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
       ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
       ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
@@ -142,6 +146,27 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       if (!r.ok) { problems.push({ tab: 'COAs', row: 0, column: 'type', reason: `${c.name}: ${r.error.message}` }); continue; }
     }
     applied.push(c.name);
+  }
+  if (plan.config) { // the classification marking, from the Config sheet (D121)
+    const now = await client.ask('settings.get');
+    const r = now.ok ? await client.send('settings.update', { expectedRevision: now.value.revision, marking: plan.config.marking }) : now;
+    if (r.ok) applied.push('classification marking'); else problems.push({ tab: 'Config', row: 0, column: 'value', reason: r.error.message });
+  }
+  if (plan.systems) { // the equipment catalogue (D120)
+    const listed = await client.ask('system.list');
+    const now = new Map((listed.ok ? listed.value : []).map((s) => [s.id, s]));
+    const fail = (s, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Systems', row: s.line ?? 0, column: q.field, reason: `${s.name}: ${q.reason}` })));
+    const gone = { ok: false, error: { message: 'is no longer in the project' } };
+    for (const s of plan.systems.added) { const r = await client.send('system.create', s.fields); if (r.ok) applied.push(`system ${s.name}`); else fail(s, r); }
+    for (const s of plan.systems.changed) {
+      const r = now.has(s.id) ? await client.send('system.update', { systemId: s.id, expectedRevision: now.get(s.id).revision, ...s.fields }) : gone;
+      if (r.ok) applied.push(`system ${s.name}`); else fail(s, r);
+    }
+    for (const s of plan.systems.removed) {
+      if (!now.has(s.id)) continue;
+      const r = await client.send('system.delete', { systemId: s.id, expectedRevision: now.get(s.id).revision });
+      if (r.ok) applied.push(`system ${s.name} (removed)`); else fail(s, r);
+    }
   }
   if (plan.types) { // unit types (D66), before the orders of battle that name them
     const listed = await client.ask('unit-template.list');
@@ -322,8 +347,8 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
 }
 
 /** The open project as a workbook. */
-export async function workbookBytes(client, { savedAt }) {
+export async function workbookBytes(client, { savedAt, look = {} }) {
   const project = await client.ask('project.export');
   if (!project.ok) throw new Error(project.error.message);
-  return writeXlsx(workbookSheets(project.value, { savedAt }));
+  return writeXlsx(workbookSheets(project.value, { savedAt, look }));
 }

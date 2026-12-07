@@ -90,6 +90,7 @@ const session = createWorkbookSession({
   restart: show,
   newId: (prefix) => ids.next(prefix),
   now: () => clock.now(),
+  prefs,
   legacy: await findLegacy().catch(() => null),
 });
 

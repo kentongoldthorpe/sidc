@@ -27,6 +27,10 @@ import { mgrsOf } from '../../domain/mgrs.js';
 import { parseSymbolFields, MODIFIER_NAMES, jsonEqual } from '../../domain/map-symbol.js';
 import { equipmentText, readEquipmentText } from '../../domain/equipment.js';
 import { parseTemplateFields } from '../../domain/unit-template.js';
+import { readCatalogueRows } from '../../domain/catalogue.js';
+import { WEAPON_ROLES } from '../../domain/weapon.js';
+import { configRows, readConfigRows } from './config-sheet.js';
+import { parseMarking, DEFAULT_MARKING } from '../../domain/settings.js';
 import { leaves, leafName, cellKey, parseGrid, withGrid } from '../../domain/zone-grid.js';
 import { parseTemplate } from '../../domain/threat-model.js';
 import { parseEventRows } from '../../domain/event-matrix.js';
@@ -39,7 +43,7 @@ import { readTypedPoints } from '../../domain/typed-points.js';
 
 export const WORKBOOK_FORMAT = 'coa-builder/workbook';
 export const WORKBOOK_VERSION = 2;
-export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', gaps: 'Gaps', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', data: '_data' });
+export const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', systems: 'Systems', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', gaps: 'Gaps', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', config: 'Config', data: '_data' });
 export const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -47,6 +51,9 @@ const SHEET_NAME_MAX = 31;
 const CHUNK = 30000; // characters per _data cell (Excel's limit is 32 767)
 
 export const ORBAT_COLUMNS = Object.freeze(['label', 'sidc', 'higherFormation', 'additionalInformation', 'staffComments', 'quantity', 'hvt', 'type', 'equipment', 'id']);
+/** Systems (D63, D120): the equipment catalogue. A unit whose equipment names one gets its range rings. Ranges in metres. */
+export const SYSTEM_COLUMNS = Object.freeze(['name', 'role', 'maxRange', 'minRange', 'arc', 'id']);
+export const systemRow = (s) => [s.name, s.role, s.maxRange, s.minRange ?? '', s.arc ?? 360, s.id];
 /** Unit types (D66): what the units of a type are; a unit names one in its `type` column. */
 export const TYPE_COLUMNS = Object.freeze(['name', 'sidc', 'equipment', 'hvt', 'id']);
 /** A units sheet starts with an ORBAT's columns (in the same order: copy rows across), then the rest. */
@@ -205,6 +212,7 @@ export function workbookTabs(project) {
   tabs[TABS.coas] = [COA_COLUMNS, ...coas.map((c) => [c.name, codes.get(c.id), c.layer ? 'layer' : 'COA', c.layer ? (c.layer.slides === false ? 'no' : 'yes') : '', c.description ?? '', coaFingerprint(c), c.symbols.length, c.graphics.length, ...sourceCells(c, project), c.id])];
   tabs[TABS.ao] = [AO_COLUMNS, ...aoRows(project.settings?.ao)];
   tabs[TABS.types] = [TYPE_COLUMNS, ...(project.unitTemplates ?? []).map(typeRow)];
+  tabs[TABS.systems] = [SYSTEM_COLUMNS, ...(project.systems ?? []).map(systemRow)];
   for (const o of project.orbats ?? []) tabs[codes.get(o.id)] = [ORBAT_COLUMNS, ...o.units.map(orbatRow)];
   const models = project.threatModels ?? [];
   tabs[TABS.threats] = [THREAT_COLUMNS, ...models.map((m) => [m.name, codes.get(m.id), m.description ?? '', m.formation.grid?.facing ?? '', m.formation.units.length, m.id])];
@@ -235,13 +243,14 @@ export function workbookTabs(project) {
  * @param {object} project a project file (project.export)
  * @param {{ savedAt: string }} options
  */
-export function workbookSheets(project, { savedAt }) {
+export function workbookSheets(project, { savedAt, look = {} }) {
   const marking = project.header?.classification ?? 'UNCLASSIFIED';
   const printHeader = `${marking} // ${project.name}`;
   const tabs = workbookTabs(project);
   const json = JSON.stringify(project);
   const chunks = [];
   for (let i = 0; i < json.length; i += CHUNK) chunks.push(json.slice(i, i + CHUNK));
+  tabs[TABS.config] = configRows(project.settings, look); // D121
   const hashes = Object.fromEntries(Object.entries(tabs).map(([name, rows]) => [name, hashRows(rows)]));
   const readme = [
     [`COA Builder workbook: ${project.name}`], ['Marking', marking], ['Saved', savedAt], ['Application', project.header?.application ?? ''], [],
@@ -252,6 +261,8 @@ export function workbookSheets(project, { savedAt }) {
     ['Sheet', 'Holds'],
     [TABS.coas, 'Every COA and layer: name, its sheets, type (COA or layer), on slides (layers), description, version. A new row adds one. A situation template also has its threat model, play (formation, or a threat COA), anchor (the grid its centre is on), bearing (degrees the front faces) and positions: change the anchor or bearing to move or turn it whole; a new row with a threat model and an anchor places one.'],
     [TABS.ao, 'The area of operations: one row per corner, in order (a grid, or lat and lng). No rows: none.'],
+    [TABS.systems, `Systems: the equipment that gives range rings. name, role (${WEAPON_ROLES.join(', ')}), maxRange and minRange in metres (or "18 km"), arc in degrees (360: all round). A unit whose equipment names a system ("SHORAD, HQ-17A x6") gets its rings; change a range here and every ring follows.`],
+    [TABS.config, 'Settings, one per row: the classification marking, and the look (symbol size, labels, base map, what slides carry). The look is taken up when the workbook is opened, so it is the same on every machine; change a value and open the workbook again.'],
     [TABS.types, 'Unit types: a name, its symbol and its equipment. A unit of an order of battle that names one in its type column has that equipment (leave its own equipment empty); change it here and every unit of the type follows.'],
     [TABS.threats, 'Threat models: name, its sheets, description, the way its front faces (degrees: 0 up, 90 right). A new row adds one.'],
     ['TM_<NAME>_zones', 'A threat model\'s zones (front to back) and lanes (left to right): axis (zone or lane), name, size in metres; "part of" names the zone or lane a part belongs to.'],
@@ -472,6 +483,59 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     }
     if (data) types.removed = typesBefore.filter((t) => !seen.has(t.id)).map((t) => ({ id: t.id, name: t.name }));
     if (!types.added.length && !types.changed.length && !types.removed.length) types = null;
+  }
+  // Config (D121): the look is read whenever the sheet is there (a browser's own, not the project's);
+  // the classification marking only where its cells differ from the project's.
+  let look = null;
+  let config = null;
+  const configSheet = byName(TABS.config);
+  const configTab = configSheet ? readSheet(configSheet, problems) : null;
+  if (configTab) {
+    const read = readConfigRows(configTab.rows);
+    problems.push(...read.problems.map((q) => ({ tab: TABS.config, ...q })));
+    if (Object.keys(read.look).length) look = read.look;
+    const was = project.settings?.marking ?? { ...DEFAULT_MARKING };
+    const next = { text: read.marking.text ?? was?.text, color: read.marking.color ?? was?.color };
+    if (was && (next.text !== was.text || next.color !== was.color)) {
+      const checked = parseMarking(next);
+      if (checked.problems?.length) problems.push(...checked.problems.map((q) => ({ tab: TABS.config, row: (configTab.rows.find((r) => (r.cells.setting ?? '').trim().toLowerCase() === (q.field.endsWith('color') ? 'classification colour' : 'classification'))?.line) ?? 0, column: 'value', reason: q.reason })));
+      else { config = { marking: checked.value ?? next, before: was }; edited.push(TABS.config); }
+    }
+  }
+  // Systems (D120): the Systems sheet. A row with no id adds a system; a row gone removes it.
+  const systemsBefore = project.systems ?? [];
+  let systems = null;
+  const systemSheet = byName(TABS.systems);
+  const systemTab = systemSheet ? readSheet(systemSheet, problems) : null;
+  if (systemTab && isEdited(systemTab)) {
+    edited.push(TABS.systems);
+    systems = { added: [], changed: [], removed: [] };
+    const seen = new Set();
+    const names = new Map();
+    for (const { line, cells } of systemTab.rows) {
+      const where = { tab: TABS.systems, row: line };
+      const original = cells.id ? systemsBefore.find((s) => s.id === cells.id) : null;
+      if (cells.id && !original) { problems.push({ ...where, column: 'id', reason: 'is not a system in this workbook (leave it empty for a new one)' }); continue; }
+      const name = (cells.name ?? '').trim();
+      if (!name) { problems.push({ ...where, column: 'name', reason: 'is required' }); continue; }
+      if (names.has(name.toLowerCase())) { problems.push({ ...where, column: 'name', reason: `is the name of another system (row ${names.get(name.toLowerCase())}): names must differ` }); continue; }
+      names.set(name.toLowerCase(), line);
+      if (original) seen.add(original.id);
+      const read = readCatalogueRows([{ line, cells }]);
+      if (read.problems.length) { problems.push(...read.problems.map((q) => ({ ...where, column: q.column, reason: q.reason }))); continue; }
+      const now = read.systems[0];
+      const bad = [];
+      if (!WEAPON_ROLES.includes(now.role)) bad.push({ column: 'role', reason: `must be one of ${WEAPON_ROLES.join(', ')}` });
+      if ((cells.minRange ?? '').trim() && !now.minRange) bad.push({ column: 'minRange', reason: `"${cells.minRange}" is not a range (metres, or 2 km)` });
+      if (now.minRange && now.minRange >= now.maxRange) bad.push({ column: 'minRange', reason: 'must be less than maxRange' });
+      if (!(Number.isFinite(now.arc) && now.arc > 0 && now.arc <= 360)) bad.push({ column: 'arc', reason: 'must be 1 to 360 degrees' });
+      if (bad.length) { problems.push(...bad.map((q) => ({ ...where, ...q }))); continue; }
+      const was = original ? { name: original.name, role: original.role, maxRange: original.maxRange, ...(original.minRange ? { minRange: original.minRange } : {}), arc: original.arc ?? 360 } : null;
+      if (was && JSON.stringify(was) === JSON.stringify({ name: now.name, role: now.role, maxRange: now.maxRange, ...(now.minRange ? { minRange: now.minRange } : {}), arc: now.arc })) continue;
+      (original ? systems.changed : systems.added).push({ id: original?.id ?? null, name, fields: { ...now, ...(original?.minRange && !now.minRange ? { minRange: null } : {}) }, line });
+    }
+    if (data) systems.removed = systemsBefore.filter((s) => !seen.has(s.id)).map((s) => ({ id: s.id, name: s.name }));
+    if (!systems.added.length && !systems.changed.length && !systems.removed.length) systems = null;
   }
   // The types as they will be: what a unit's type column is checked against.
   const gone = new Set((types?.removed ?? []).map((t) => t.id));
@@ -973,7 +1037,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), ...(systems ? { systems } : {}), ...(config ? { config } : {}), ...(look ? { look } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });

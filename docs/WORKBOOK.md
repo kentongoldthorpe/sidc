@@ -300,6 +300,14 @@ A workbook with no `_data` sheet (made in Excel, or by another system) is read a
 named by the convention become COAs, layers and orders of battle in one go, with `Forecast`, `Light`
 and `AO`. Save it from the app to get the full workbook.
 
+## Systems
+
+`Systems` is the equipment catalogue: `name`, `role` (direct, indirect, airDefence, sensor, other), `maxRange` and `minRange` in metres (or typed as `18 km`), `arc` in degrees (360: all round), `id`. A unit whose equipment names a system gets its range rings. A row without an id adds a system; a changed row changes it; a row removed deletes it (D120).
+
+## Config
+
+`Config` has one setting per row: `setting`, `value`, `what it does`. `classification` and `classification colour` are the marking on every slide. The other rows are the look (symbol size, labels, task letters and names, base map, shaded relief, base map opacity, MGRS grid, and the slide grid, background, legend, north arrow): written from the browser on save and taken up on open. An empty value, or a row removed, leaves that setting as the browser has it (D121).
+
 ## Field desk: as a folder of files (CSV)
 
 In the app this is the *Field desk* group of the Workbook section. Saving writes only the files that changed and adds a row for each to `LOG.csv` (when, file, new or changed, rows before and after, rows added and removed); the app never reads the log (D119).
