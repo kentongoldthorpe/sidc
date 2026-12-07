@@ -20,6 +20,7 @@
 // an edit: each row with an id changes only the cells that were changed, a row without one is a new
 // item, an item whose row was deleted is removed; a sheet deleted is left alone. planWorkbook gives the
 // result; nothing is applied here. A workbook with no _data (made by hand) is all new items.
+import { symbolFromWords, isSymbolWords } from '../../domain/symbol-words.js';
 import { readCsv, writeCsv } from './csv.js';
 import { readWeatherCsv, writeForecastCsv, writeLightCsv, FORECAST_CSV_COLUMNS, LIGHT_CSV_COLUMNS } from './weather-csv.js';
 import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
@@ -227,7 +228,7 @@ export function workbookTabs(project) {
     if (!c.layer || c.symbols.length) tabs[`${code}_units`] = [UNIT_COLUMNS, ...c.symbols.map(unitRow)]; // a COA's, always: a place to paste ORBAT rows
     for (const type of ['line', 'polygon', 'point', 'ring']) {
       const rows = c.graphics.filter((g) => TYPE_OF_SHAPE[shapeOf(g.kind)] === type);
-      if (rows.length) tabs[`${code}_${type}`] = [GRAPHIC_COLUMNS[type], ...rows.map(graphicRow)];
+      if (rows.length || (!c.layer && type !== 'ring')) tabs[`${code}_${type}`] = [GRAPHIC_COLUMNS[type], ...rows.map(graphicRow)]; // a COA's lines, areas and points, always: a place to type its control measures (D124)
     }
   }
   tabs[TABS.events] = [EVENT_COLUMNS, ...(project.eventMatrix ?? []).map((r) => EVENT_COLUMNS.map((c) => r[c] ?? ''))];
@@ -335,12 +336,20 @@ function readSheet(sheet, problems) {
       if (!c) return;
       const v = r[j];
       cells[c] = c === 'date' ? dateCell(v) : TIME_COLUMNS.includes(c) ? timeCell(v) : cellText(v);
+      if (c === 'sidc' && isSymbolWords(cells[c])) { // a symbol in plain words (D125)
+        const read = symbolFromWords(cells[c]);
+        if (read.ok) cells[c] = read.sidc;
+        else problems.push({ tab: sheet.name, row: i + 2, column: 'sidc', reason: read.reason });
+      }
     });
     if (r.length > columns.length && r.slice(columns.length).some((v) => cellText(v) !== '')) problems.push({ tab: sheet.name, row: i + 2, column: '', reason: 'has cells past the last column' });
     rows.push({ line: i + 2, cells });
   });
   return { name: sheet.name, columns, rows, hash: hashRows([asWritten, ...body]) };
 }
+
+/** One problem for a symbol cell: words that could not be read (D125) are also not a code, and saying so twice helps nobody. */
+const onePerSymbol = (problems) => { const seen = new Set(); return problems.filter((p) => { if (p.column !== 'sidc') return true; const k = `${p.tab}\n${p.row}`; if (seen.has(k)) return false; seen.add(k); return true; }); };
 
 const BOOL = { x: true, '✓': true, true: true, yes: true, y: true, 1: true, '': false, false: false, no: false, n: false, 0: false };
 const numberOrText = (t) => (NUMERIC.test(t) || /^-?\d*\.\d+(?:e[-+]?\d+)?$/i.test(t) ? Number(t) : t);
@@ -682,6 +691,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
         const { id: _id, link, ...rest } = original ?? {};
         const merged = { ...(original ? {} : { kind: DEFAULT_KIND[type] }), ...rest, ...f.fields };
         const shapeType = TYPE_OF_SHAPE[shapeOf(merged.kind)];
+        if (!shapeType) { problems.push({ ...where, column: 'kind', reason: `"${cells.kind}" is not a kind: on a _${type} sheet write one of ${Object.entries(KIND_CODES).filter(([, k]) => TYPE_OF_SHAPE[shapeOf(k)] === type).map(([c]) => c).join(', ')}` }); continue; }
         if (shapeType && shapeType !== type) { problems.push({ ...where, column: 'kind', reason: `${cells.kind} is a ${shapeType === 'polygon' ? 'n area' : ` ${shapeType}`} kind: put it on a _${shapeType} sheet` }); continue; }
         const parsed = parseNewGraphic(merged);
         if (parsed.problems.length) { problems.push(...parsed.problems.map((p) => ({ ...where, column: graphicColumn(type)(p.field), reason: p.reason }))); continue; }
@@ -1037,7 +1047,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), ...(systems ? { systems } : {}), ...(config ? { config } : {}), ...(look ? { look } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems, notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), ...(systems ? { systems } : {}), ...(config ? { config } : {}), ...(look ? { look } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems: onePerSymbol(problems), notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });

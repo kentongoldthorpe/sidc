@@ -46,4 +46,9 @@ describe('what a sheet column takes (D118)', () => {
     assert.equal(of('COAs', 'name'), null);
     assert.equal(columnChoices('COA_1_units', 'type', []), null);
   });
+
+  it('offers symbols in words for a symbol column (D125)', () => {
+    const list = columnChoices('Types', 'sidc', []);
+    assert.ok(list.includes('hostile armor platoon') && list.includes('friendly mech infantry company'));
+  });
 });

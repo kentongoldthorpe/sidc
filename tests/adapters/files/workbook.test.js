@@ -41,7 +41,7 @@ describe('the sheet convention', () => {
   it('names sheets NAME_type, COAs COA_…, ORBATs ORBAT_…, within 31 characters, unique', async () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
-    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'Types', 'Systems', 'ORBAT_21_APC', 'Threats', 'Threat COAs', 'Phases', 'COA_1_units', 'COA_1_line', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Events', 'Gaps', 'Weapons', 'Forecast', 'Light', 'Config', '_data']);
+    assert.deepEqual(sheets.map((s) => s.name), ['README', 'COAs', 'AO', 'Types', 'Systems', 'ORBAT_21_APC', 'Threats', 'Threat COAs', 'Phases', 'COA_1_units', 'COA_1_line', 'COA_1_polygon', 'COA_1_point', 'COA_1_ring', 'EVENT_TEMP_polygon', 'EVENT_TEMP_point', 'Events', 'Gaps', 'Weapons', 'Forecast', 'Light', 'Config', '_data']);
     assert.equal(sheets.at(-1).hidden, true);
     assert.deepEqual(readSheetName('EVENT_TEMP_polygon'), { kind: 'items', code: 'EVENT_TEMP', type: 'polygon' });
     assert.deepEqual(readSheetName('orbat_21_apc'), { kind: 'orbat', code: 'ORBAT_21_APC' });
@@ -137,6 +137,36 @@ describe('the workbook', () => {
     plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.problems.map((p) => [p.tab, p.row, p.column]), [['COA_1_units', 2, 'mgrs'], ['COA_1_units', 4, 'type'], ['COA_1_line', 2, 'kind']]);
     assert.match(plan.problems[2].reason, /put it on a _polygon sheet/);
+  });
+
+  it('a COA with nothing drawn has its line, area and point sheets all the same: a place to type control measures (D124)', async () => {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    const empty = okValue(await h.query('project.export'));
+    const names = workbookSheets(empty, { savedAt: '2026-12-07T10:00:00Z' }).map((s) => s.name);
+    assert.deepEqual(names.filter((n) => n.startsWith('COA_1')), ['COA_1_units', 'COA_1_line', 'COA_1_polygon', 'COA_1_point']);
+    const sheets = workbookSheets(empty, { savedAt: '2026-12-07T10:00:00Z' });
+    const line = sheets.find((s) => s.name === 'COA_1_line');
+    const row = line.rows[0].map((c) => ({ label: 'PL RED', kind: 'PL', points: '18S UJ 2200 0600; 18S UJ 2600 0600' })[c] ?? '');
+    line.rows.push(row);
+    const plan = planWorkbook(sheets, { newId, fileName: 'x' });
+    assert.deepEqual(plan.problems, []);
+    assert.deepEqual(plan.edited, ['COA_1_line']);
+  });
+
+  it('reads a symbol written in words, and names a word it does not know (D125)', async () => {
+    const sheets = [
+      { name: 'Types', rows: [['name', 'sidc', 'equipment'], ['Tank platoon', 'hostile armor platoon', '']] },
+      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'Hostile Mech Infantry Company', '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
+    ];
+    const plan = planWorkbook(sheets, { newId, fileName: 'x.xlsx' });
+    assert.deepEqual(plan.problems, []);
+    assert.equal(plan.types.added[0].fields.sidc, '10061000141205000000');
+    const bad = planWorkbook([{ name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'hostile tnak', '', '', '', '', '', '', '', '18S UJ 2348 0648']] }], { newId, fileName: 'x.xlsx' });
+    assert.match(bad.problems.map((q) => `${q.tab} ${q.row} ${q.column}: ${q.reason}`).join('|'), /COA_A_units 2 sidc: "tnak" is not a word for a symbol/);
+    assert.equal(bad.problems.length, 1, 'said once');
+    const kind = planWorkbook([{ name: 'COA_A_line', rows: [GRAPHIC_COLUMNS.line, ['x', 'wall', 'F', '', '', '18S UJ 2200 0600; 18S UJ 2600 0600']] }], { newId, fileName: 'x.xlsx' });
+    assert.match(kind.problems[0].reason, /"wall" is not a kind: on a _line sheet write one of PL, BDY, AXIS/);
   });
 
   it('a workbook with no _data (made by hand) is all new: a shell to load everything at once', async () => {

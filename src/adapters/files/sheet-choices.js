@@ -6,6 +6,10 @@ import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { GRAPHIC_KINDS } from '../../domain/graphic.js';
 import { WEAPON_ROLES } from '../../domain/weapon.js';
 import { configChoices } from './config-sheet.js';
+import { SYMBOL_WORDS } from '../../domain/symbol-words.js';
+
+/** Symbols in words to pick from (D125): the two sides that are drawn most, each kind, at the sizes a COA is built of. A code can still be typed. */
+const SYMBOL_CHOICES = Object.freeze(['hostile', 'friendly'].flatMap((side) => SYMBOL_WORDS.kinds.flatMap((kind) => ['platoon', 'company', 'battalion'].map((size) => `${side} ${kind} ${size}`))));
 
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 const SHAPES_ON = Object.freeze({ line: ['line'], polygon: ['area'], point: ['point'], ring: ['circle', 'sector'] });
@@ -33,6 +37,7 @@ export function columnChoices(sheetName, column, sheets, row = null) {
   const orbatUnits = () => sheets.filter((s) => isOrbat(s.name)).flatMap((s) => columnOf(s, 'label'));
   const cap = (list) => { const out = [...new Set(list)].slice(0, MAX); return out.length ? out : null; };
   const type = typeOf(sheetName);
+  if (col === 'sidc') return [...SYMBOL_CHOICES];
   if (type === 'units' || isOrbat(sheetName)) {
     if (col === 'type') return cap(columnOf(named(TABS.types), 'name'));
     if (col === 'hvt') return ['X'];

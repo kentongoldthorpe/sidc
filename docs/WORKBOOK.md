@@ -300,6 +300,10 @@ A workbook with no `_data` sheet (made in Excel, or by another system) is read a
 named by the convention become COAs, layers and orders of battle in one go, with `Forecast`, `Light`
 and `AO`. Save it from the app to get the full workbook.
 
+## A symbol in words
+
+A `sidc` cell takes the 20-digit symbol code, or plain words (D125): a side (`friendly`, `hostile`, `neutral`, `unknown`), a kind (`infantry`, `mech infantry`, `motorized infantry`, `armor`, `recon`, `antitank`, `artillery`, `sp artillery`, `rocket artillery`, `mortar`, `air defense`, `engineer`, `aviation`, `signal`, `medical`, `maintenance`, `supply`), a size (`team`, `squad`, `section`, `platoon`, `company`, `battalion`, `regiment`, `brigade`, `division`) and `hq` for a headquarters, in any order: `hostile armor platoon`. Only the side is required. The app stores the code and writes the code back on save.
+
 ## Systems
 
 `Systems` is the equipment catalogue: `name`, `role` (direct, indirect, airDefence, sensor, other), `maxRange` and `minRange` in metres (or typed as `18 km`), `arc` in degrees (360: all round), `id`. A unit whose equipment names a system gets its range rings. A row without an id adds a system; a changed row changes it; a row removed deletes it (D120).
