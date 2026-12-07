@@ -300,7 +300,9 @@ A workbook with no `_data` sheet (made in Excel, or by another system) is read a
 named by the convention become COAs, layers and orders of battle in one go, with `Forecast`, `Light`
 and `AO`. Save it from the app to get the full workbook.
 
-## As a folder of files (CSV)
+## Field desk: as a folder of files (CSV)
+
+In the app this is the *Field desk* group of the Workbook section. Saving writes only the files that changed and adds a row for each to `LOG.csv` (when, file, new or changed, rows before and after, rows added and removed); the app never reads the log (D119).
 
 A workbook can also be a folder, one file per sheet (D76). Use it where there is no Excel, or to keep
 a finished piece (the AO, an order of battle) as its own file.

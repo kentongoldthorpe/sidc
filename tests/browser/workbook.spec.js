@@ -153,7 +153,7 @@ describe('the workbook (the app as engine, the file as state)', () => {
     assert.equal(written[0].handle.name, 'DESERT', 'into the folder it was opened from');
     assert.ok(['Gaps.csv', 'ORBAT_21_BDE.csv', '_data.csv'].every((n) => written[0].files.some((f) => f.name === n)));
     assert.match(written[0].files.find((f) => f.name === 'Gaps.csv').text, /No times in the order,Event matrix,Leave blank,RFI,/);
-    await waitFor(() => /Saved \d+ files in the folder DESERT/.test(t.host.querySelector('[data-workbook-status]').textContent));
+    await waitFor(() => /Saved \d+ changed files? of \d+ in the folder DESERT/.test(t.host.querySelector('[data-workbook-status]').textContent));
     assert.equal(t.session.get().dirty, false);
   });
 

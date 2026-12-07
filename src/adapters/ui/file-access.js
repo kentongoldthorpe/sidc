@@ -34,10 +34,12 @@ export function createFileAccess({ win, download, dtg }) {
     /**
      * Write a workbook's sheets as files into a folder (the one opened, or one picked); where a folder
      * cannot be written, download them as one zip.
-     * @param {{ name: string, text: string }[]} sheetFiles @param {{ name: string, handle?: object|null, zip: (files) => Promise<Uint8Array> }} options
+     * @param {{ name: string, text: string }[]} sheetFiles
+     * @param {{ name: string, handle?: object|null, zip: (files) => Promise<Uint8Array>, log?: (changes, textOf) => Promise<{ name, text }|null> }} options
+     *   log: given the files that changed ({ name, before, after }) and a reader of the folder's files, returns one more file to write (the desk's log)
      * @returns {Promise<{ folder: string, handle: object|null, how: 'written'|'downloaded', count: number, fileName: string } | null>} null: cancelled
      */
-    async saveFolder(sheetFiles, { name, handle = null, zip }) {
+    async saveFolder(sheetFiles, { name, handle = null, zip, log = null }) {
       if (!folders) {
         const fileName = `${name}_${dtg()}.zip`;
         await download(new Blob([await zip(sheetFiles)], { type: 'application/zip' }), fileName);
@@ -48,12 +50,23 @@ export function createFileAccess({ win, download, dtg }) {
         if (target && typeof target.queryPermission === 'function' && (await target.queryPermission({ mode: 'readwrite' })) !== 'granted'
           && (await target.requestPermission({ mode: 'readwrite' })) !== 'granted') target = null;
         if (!target) target = await win.showDirectoryPicker({ mode: 'readwrite' });
-        for (const f of sheetFiles) {
+        // D119: only the files that differ are written, so a file nobody touched keeps its date; `log` is told which.
+        const textOf = async (fileName) => { try { return await (await (await target.getFileHandle(fileName)).getFile()).text(); } catch { return null; } };
+        const write = async (f) => {
           const writable = await (await target.getFileHandle(f.name, { create: true })).createWritable();
           await writable.write(new Blob([f.text], { type: 'text/csv' }));
           await writable.close();
+        };
+        const changes = [];
+        for (const f of sheetFiles) {
+          const before = await textOf(f.name);
+          if (before === f.text) continue;
+          await write(f);
+          changes.push({ name: f.name, before, after: f.text });
         }
-        return { folder: target.name ?? name, handle: target, how: 'written', count: sheetFiles.length, fileName: target.name ?? name };
+        const logged = log ? await log(changes, textOf) : null;
+        if (logged) await write(logged);
+        return { folder: target.name ?? name, handle: target, how: 'written', count: sheetFiles.length, changed: changes.length, fileName: target.name ?? name };
       } catch (e) { if (cancelled(e)) return null; throw e; }
     },
     /** @returns {Promise<{ bytes: Uint8Array, name: string, handle: object } | null>} null: cancelled, or no picker (use a file input) */

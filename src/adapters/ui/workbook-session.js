@@ -4,6 +4,7 @@
 // memory, from main.js): opening another one restarts the app with it.
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../files/workbook-apply.js';
 import { readSheetFiles, folderFiles, folderZip } from '../files/sheet-folder.js';
+import { logFile, LOG_FILE } from '../files/desk-log.js';
 import { workbookSheets, planWorkbook } from '../files/workbook.js';
 
 export const BLANK_PROJECT = Object.freeze({ format: 'coa-builder/project', version: 1, name: 'Untitled workbook', coas: [] });
@@ -115,7 +116,8 @@ export function createWorkbookSession({ startEngine, recovery, files, restart, n
       if (!project.ok) return { ok: false, reason: project.error.message };
       const savedAt = now();
       const sheetFiles = folderFiles(workbookSheets(project.value, { savedAt }));
-      const r = await files.saveFolder(sheetFiles, { name: folder?.name ?? project.value.name, handle: as ? null : folder?.handle ?? null, zip: folderZip });
+      const r = await files.saveFolder(sheetFiles, { name: folder?.name ?? project.value.name, handle: as ? null : folder?.handle ?? null, zip: folderZip,
+        log: async (changes, textOf) => logFile(await textOf(LOG_FILE), changes, new Date(savedAt).toISOString().replace(/\.\d+Z$/, 'Z')) }); // D119
       if (!r) return { ok: false, cancelled: true };
       folder = { name: r.folder, handle: r.handle };
       set({ fileName: r.how === 'written' ? `${r.folder} (folder)` : state.fileName, handle: null, dirty: false, savedAt, resumed: false, lastSave: { name: r.fileName, how: r.how, files: r.count } });

@@ -6,7 +6,7 @@
 /** Groups that start folded until opened: used once in a while, not every session. */
 export const GROUPS_FOLDED_AT_START = Object.freeze([
   'Classification marking', 'Legend', 'Data file', 'Overlay at map scale (print)', 'Worksheets (print)', 'Photo underlay (trace)',
-  'As a folder of files (CSV)', 'Project file (JSON)', 'Area of interest',
+  'Project file (JSON)', 'Area of interest',
 ]);
 
 /**

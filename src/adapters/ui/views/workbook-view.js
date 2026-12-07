@@ -50,12 +50,12 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       el('button', { attrs: { type: 'button' }, dataset: { openWorkbook: '' }, text: 'Open workbook…', on: { click: () => guard(pickOpen) } }),
       el('button', { attrs: { type: 'button' }, text: 'New workbook', on: { click: () => guard(() => session.start()) } }),
       fileInput),
-    el('fieldset', { class: 'group', dataset: { folder: '' } }, el('legend', { text: 'As a folder of files (CSV)' }),
+    el('fieldset', { class: 'group', dataset: { folder: '' } }, el('legend', { text: 'Field desk (a folder of CSV files)' }),
       el('div', { class: 'actions' },
-        el('button', { attrs: { type: 'button' }, dataset: { openFolder: '' }, text: 'Open folder…', on: { click: () => guard(pickFolder) } }),
-        el('button', { attrs: { type: 'button' }, dataset: { saveFolder: '' }, text: 'Save as folder…', on: { click: () => saveFolder() } }),
+        el('button', { attrs: { type: 'button' }, dataset: { openFolder: '' }, text: 'Open field desk…', on: { click: () => guard(pickFolder) } }),
+        el('button', { attrs: { type: 'button' }, dataset: { saveFolder: '' }, text: 'Save as field desk…', on: { click: () => saveFolder() } }),
         folderInput),
-      el('p', { class: 'hint', text: 'One file per sheet: Gaps.csv is the Gaps sheet, ORBAT_21_BDE.csv an order of battle. A CSV can be made and edited in Notepad; an .xlsx in the folder brings its sheets, and a CSV beside it is read in place of the sheet of the same name. Changes are shown before they are applied, as for a workbook.' })),
+      el('p', { class: 'hint', text: 'The same work as the workbook, laid out as a folder: one CSV file per table (Gaps.csv, ORBAT_21_BDE.csv, COA_1_units.csv…), so each person can own a file and edit it in Notepad or a spreadsheet. Open the folder to bring everyone\'s files together; changes are shown before they are applied. Save writes only the files that changed and adds a line for each to LOG.csv (when, which file, rows in and out). An .xlsx in the folder brings its sheets; a CSV beside it is read in place of the sheet of the same name.' })),
     recoveryLine,
     el('div', { class: 'row new-coa-row' }, title, el('button', { attrs: { type: 'button' }, text: 'Rename', on: { click: onRename } })),
     el('p', { class: 'hint', text: 'The workbook (.xlsx) holds the work: COAs, units, lines, threat models, weather and settings. Its tabs can be edited in Excel too; changes made there are shown before they are applied. This browser keeps a recovery copy of the last workbook, in case the tab closes or the file is lost; it is not the record.' }),
@@ -128,7 +128,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     try {
       const r = await session.save(options);
       if (destroyed) return r;
-      if (r.ok && r.asFolder) say(r.how === 'written' ? `Saved ${r.count} files in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
+      if (r.ok && r.asFolder) say(r.how === 'written' ? `Saved ${r.changed ?? r.count} changed file${(r.changed ?? r.count) === 1 ? '' : 's'} of ${r.count} in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
       else if (r.ok) say(r.how === 'written' ? `Saved ${r.fileName}.` : `Downloaded ${r.fileName}: keep it with your work (this browser saves a new copy each time).`);
       return r;
     } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); return { ok: false }; }
@@ -155,7 +155,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     try {
       const r = await session.saveFolder({ as: !session.get().folderName });
       if (destroyed || !r.ok) return;
-      say(r.how === 'written' ? `Saved ${r.count} files in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
+      say(r.how === 'written' ? `Saved ${r.changed ?? r.count} changed file${(r.changed ?? r.count) === 1 ? '' : 's'} of ${r.count} in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
     } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); }
   }
   const readMany = (files, name, handle) => read(null, name, null, { files, folder: { name, handle } });
