@@ -34,13 +34,23 @@ describe('a workbook as a folder', () => {
   it('writes one CSV per sheet and reads them back with nothing changed', async () => {
     const { doc } = await project();
     const files = folderFiles(workbookSheets(doc, { savedAt: '2026-12-02T10:00:00Z' }));
-    assert.ok(['README.csv', 'COAs.csv', 'COA_1_units.csv', 'Gaps.csv', '_data.csv'].every((f) => files.some((x) => x.name === f)), files.map((f) => f.name).join());
+    assert.ok(['README.csv', 'COAs.csv', 'COA_1_units.csv', 'Gaps.csv', '_do not edit (app data).csv'].every((f) => files.some((x) => x.name === f)), files.map((f) => f.name).join());
     assert.match(files.find((f) => f.name === 'COA_1_units.csv').text, /,-116\.4,/, 'a negative number is written plain');
     const read = await readSheetFiles(asFiles(files), { newId, fileName: 'DESERT' });
     assert.deepEqual(read.problems ?? [], []);
     assert.deepEqual(read.plan.edited, []);
     assert.match(files.find((f) => f.name === 'COA_1_units.csv').text, /10061000161301020000/, 'a symbol code is not turned into a number');
     assert.equal(read.plan.project.name, doc.name);
+  });
+
+  it('reads a desk saved before the data file was renamed, and the new file when both are there (D122)', async () => {
+    const { doc } = await project();
+    const files = folderFiles(workbookSheets(doc, { savedAt: '2026-12-02T10:00:00Z' }));
+    const old = files.map((f) => (f.name === '_do not edit (app data).csv' ? { ...f, name: '_data.csv' } : f));
+    const read = await readSheetFiles(asFiles(old), { newId, fileName: 'DESERT' });
+    assert.deepEqual([read.problems ?? [], read.plan.edited, read.plan.project.name], [[], [], doc.name]);
+    const both = await readSheetFiles(asFiles([...files, { name: '_data.csv', text: 'left,behind\n' }]), { newId, fileName: 'DESERT' });
+    assert.deepEqual([both.problems ?? [], both.plan.project.name], [[], doc.name]);
   });
 
   it('a CSV edited in a text editor changes what it holds: a status, a new row with no id', async () => {

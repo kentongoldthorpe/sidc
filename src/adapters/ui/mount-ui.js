@@ -74,7 +74,7 @@ import { createMgrsLayer } from './views/mgrs-layer.js';
  *   prefs: per-viewer UI preferences; defaults to browser storage.
  * @returns {{ map: object, selection: object, symbolSelection: object, graphicSelection: object, picker: object, drawer: object, ready: Promise<void>, destroy: () => void }}
  */
-export function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), session = null }) {
+export function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), session = null, welcome = false }) {
   if (!(root instanceof HTMLElement)) throw new TypeError('mountUi: a root element is required');
   if (typeof L?.map !== 'function') throw new TypeError('mountUi: Leaflet (L) is required');
 
@@ -156,7 +156,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   cleanups.push(() => layers.destroy());
   const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
   const workbookView = session
-    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
+    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
   const sheetsView = session

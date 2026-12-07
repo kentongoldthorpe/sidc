@@ -3,11 +3,12 @@
 // the app never reads it back, and the desk works the same if it is deleted.
 import { readCsv, writeCsv } from './csv.js';
 import { TABS } from './workbook.js';
+import { DATA_FILE } from './sheet-folder.js';
 
 export const LOG_FILE = 'LOG.csv';
 export const LOG_COLUMNS = Object.freeze(['when', 'file', 'change', 'rows before', 'rows after', 'rows added', 'rows removed']);
 /** Files that change on every save and say nothing a person wants logged. */
-const QUIET = [`${TABS.data}.csv`, `${TABS.readme}.csv`, LOG_FILE].map((n) => n.toLowerCase());
+const QUIET = [DATA_FILE, `${TABS.data}.csv`, `${TABS.readme}.csv`, LOG_FILE].map((n) => n.toLowerCase());
 
 const lines = (text) => (text ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
 const dataRows = (text) => Math.max(0, lines(text).length - 1); // without the heading

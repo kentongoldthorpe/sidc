@@ -307,6 +307,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Systems and Config sheets** (D120, D121): `workbook.js` writes and plans both (`plan.systems`, `plan.config`, `plan.look`); `workbook-apply.js` previews and applies systems and the marking; `config-sheet.js` holds the list of look settings and their preference keys; `workbook-session.js` (given `prefs`) writes the look on save and takes `plan.look` into the preferences in `open`, before the restart.
 
+**Start screen and the desk's data file** (D122, D123): `sheet-folder.js` `DATA_FILE` names the `_data` sheet's file in a folder (the old `_data.csv` is still read). `main.js` passes `welcome` through `mountUi` to `workbook-view.js`, which shows the `Start` dialog.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.

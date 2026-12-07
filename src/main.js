@@ -81,6 +81,7 @@ installSelectSearch(document); // search in every dropdown (D57)
 const root = document.getElementById('app');
 let ui = null;
 let client = null;
+let welcome = false; // the start screen, once, when there is nothing to carry on with
 
 const recovery = createRecoveryStore(getStorage);
 const session = createWorkbookSession({
@@ -106,12 +107,14 @@ async function show(spec) {
   ui?.destroy();
   client?.close();
   client = started.client;
-  ui = mountUi({ client, L, root, prefs, session });
+  ui = mountUi({ client, L, root, prefs, session, welcome });
+  welcome = false;
   globalThis.coaBuilder = Object.freeze({ client, session });
 }
 
-// The last workbook, from the recovery copy; otherwise a new one.
+// The last workbook, from the recovery copy; otherwise a new one, and the start screen (D123).
 const recovered = recovery.read();
+welcome = !recovered || (!recovered.fileName && !recovered.dirty); // nothing yet, or only the untouched blank it was opened with
 await show(recovered
   ? { project: recovered.project, fileName: recovered.fileName, dirty: recovered.dirty, savedAt: recovered.savedAt, changedAt: recovered.changedAt, resumed: true }
   : { project: BLANK_PROJECT, fileName: null });

@@ -321,10 +321,10 @@ a finished piece (the AO, an order of battle) as its own file.
 - An `.xlsx` in the folder brings all of its sheets. A CSV beside it is read **in place of** the
   sheet of the same name. Keep one COA Builder workbook per folder.
 - What changes is shown first, and applied only when you say, as for a workbook.
-- **Save as folder…** writes one CSV per sheet, and `_data.csv` (the project itself: do not edit
+- **Save as folder…** writes one CSV per sheet, and `_do not edit (app data).csv` (the project itself; a desk saved before D122 has it as `_data.csv`, read the same: do not edit
   it; with it, an edited CSV is told from what was written). Chrome and Edge write into the folder,
   and **Save** keeps writing there; other browsers download one zip to unzip.
-- CSV files with no `_data.csv` and no workbook start a new project: everything in them is added.
+- CSV files with no app data file and no workbook start a new project: everything in them is added.
 
 A CSV in Notepad: the first line is the column names, then one line per row, commas between cells;
 put a cell in double quotes when it contains a comma (`"IFV, ZBL-08 x14"`). Leave the `id` column

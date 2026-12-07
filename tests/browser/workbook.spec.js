@@ -24,7 +24,7 @@ const button = (scope, label) => [...scope.querySelectorAll('button')].find((b) 
 const dialog = (label) => document.querySelector(`dialog[aria-label="${label}"][open]`);
 
 /** The app as main.js builds it, with a browser storage and downloads the test can see. */
-async function start({ storage = new FakeStorage(), folder = {}, prefs = null } = {}) {
+async function start({ storage = new FakeStorage(), folder = {}, prefs = null, welcome = false } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -41,12 +41,14 @@ async function start({ storage = new FakeStorage(), folder = {}, prefs = null } 
   const downloads = [];
   const t = { host, downloads, client: null, view: null, storage };
   const recovery = createRecoveryStore(() => storage);
+  let first = welcome;
   const show = async (spec) => {
     const r = await t.session.begin(spec);
     if (!r.ok) return;
     t.view?.destroy();
     t.client = r.client;
-    t.view = mountWorkbookView({ client: r.client, session: t.session, root: host.querySelector('.section'), bar: host.querySelector('.bar'), headerName: host.querySelector('.name'), saveFile: async () => {} });
+    const greet = first; first = false;
+    t.view = mountWorkbookView({ client: r.client, session: t.session, root: host.querySelector('.section'), bar: host.querySelector('.bar'), headerName: host.querySelector('.name'), saveFile: async () => {}, welcome: greet });
     await t.view.ready;
   };
   t.session = createWorkbookSession({
@@ -62,6 +64,21 @@ async function start({ storage = new FakeStorage(), folder = {}, prefs = null } 
 const bar = (t) => t.host.querySelector('.bar').textContent;
 
 describe('the workbook (the app as engine, the file as state)', () => {
+  it('starts with three ways to begin; a new field desk is written at once to the folder picked (D123)', async () => {
+    const written = [];
+    const folder = { folders: true, pickFolder: async () => null, saveFolder: async (files, { handle }) => { written.push({ files, handle }); return { folder: 'DESK', handle: { name: 'DESK' }, how: 'written', count: files.length, changed: files.length, fileName: 'DESK' }; } };
+    const t = await start({ folder, welcome: true });
+    assert.deepEqual([...dialog('Start').querySelectorAll('[data-start]')].map((b) => b.dataset.start), ['new-desk', 'open-desk', 'open-workbook', 'later']);
+    dialog('Start').querySelector('[data-start="new-desk"]').click();
+    await waitFor(() => /DESK \(folder\)/.test(bar(t)));
+    assert.equal(dialog('Start'), null);
+    assert.equal(written[0].handle, null, 'a folder is asked for');
+    assert.ok(['Systems.csv', 'Config.csv', 'COAs.csv'].every((n) => written[0].files.some((f) => f.name === n)));
+    await t.session.start();
+    assert.equal(dialog('Start'), null, 'only when the app is first opened');
+    assert.equal((await start()).host.ownerDocument.querySelector('dialog[aria-label="Start"][open]'), null, 'and not when there is work to carry on with');
+  });
+
   it('a new workbook: not saved; a change marks it, the recovery copy follows; Save writes the workbook', async () => {
     const t = await start();
     assert.match(bar(t), /^Not saved yet/);
@@ -152,7 +169,7 @@ describe('the workbook (the app as engine, the file as state)', () => {
     button(t.host, 'Save').click();
     await waitFor(() => written.length === 1);
     assert.equal(written[0].handle.name, 'DESERT', 'into the folder it was opened from');
-    assert.ok(['Gaps.csv', 'ORBAT_21_BDE.csv', '_data.csv'].every((n) => written[0].files.some((f) => f.name === n)));
+    assert.ok(['Gaps.csv', 'ORBAT_21_BDE.csv', '_do not edit (app data).csv'].every((n) => written[0].files.some((f) => f.name === n)));
     assert.match(written[0].files.find((f) => f.name === 'Gaps.csv').text, /No times in the order,Event matrix,Leave blank,RFI,/);
     await waitFor(() => /Saved \d+ changed files? of \d+ in the folder DESERT/.test(t.host.querySelector('[data-workbook-status]').textContent));
     assert.equal(t.session.get().dirty, false);

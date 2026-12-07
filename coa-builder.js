@@ -19001,9 +19001,10 @@ const { editCount, changeRows } = __require("src/adapters/ui/views/plan-preview.
 
 /**
  * @param {{ client: object, session: object, root: HTMLElement, bar: HTMLElement, summary?: HTMLElement|null, headerName?: HTMLElement|null,
- *           saveFile: (blob: Blob, name: string) => Promise<void>|void, win?: Window, now?: () => string }} options
+ *           saveFile: (blob: Blob, name: string) => Promise<void>|void, win?: Window, now?: () => string, welcome?: boolean }} options
+ *   welcome: show the start screen (D123): the app has just been opened with nothing to carry on with.
  */
-function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString() }) {
+function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false }) {
   let destroyed = false;
   let project = null;
   const doc = root.ownerDocument;
@@ -19046,6 +19047,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
       el('div', { class: 'actions' },
         el('button', { attrs: { type: 'button' }, dataset: { openFolder: '' }, text: 'Open field desk…', on: { click: () => guard(pickFolder) } }),
         el('button', { attrs: { type: 'button' }, dataset: { saveFolder: '' }, text: 'Save as field desk…', on: { click: () => saveFolder() } }),
+        el('button', { attrs: { type: 'button' }, dataset: { newFolder: '' }, text: 'New field desk…', on: { click: () => guard(newDesk) } }),
         folderInput),
       el('p', { class: 'hint', text: 'The same work as the workbook, laid out as a folder: one CSV file per table (Gaps.csv, ORBAT_21_BDE.csv, COA_1_units.csv…), so each person can own a file and edit it in Notepad or a spreadsheet. Open the folder to bring everyone\'s files together; changes are shown before they are applied. Save writes only the files that changed and adds a line for each to LOG.csv (when, which file, rows in and out). An .xlsx in the folder brings its sheets; a CSV beside it is read in place of the sheet of the same name.' })),
     recoveryLine,
@@ -19077,7 +19079,21 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
   const openDialog = el('dialog', { class: 'update-dialog', attrs: { 'aria-label': 'Open workbook' } },
     el('div', { class: 'stack' }, openTitle, openNote, openTable, openProblems,
       el('div', { class: 'actions' }, applyButton, plainButton, el('button', { attrs: { type: 'button' }, text: 'Cancel', on: { click: () => { pending = null; openDialog.close(); } } }))));
-  doc.body.append(unsaved, openDialog);
+  // The start screen (D123): three ways to begin, said in the words of the work.
+  const choice = (key, label, what, run, primary = false) => el('li', {},
+    el('button', { class: primary ? 'primary' : '', attrs: { type: 'button' }, dataset: { start: key }, text: label, on: { click: () => { startDialog.close(); run(); } } }),
+    el('span', { class: 'hint', text: what }));
+  const startDialog = el('dialog', { class: 'start-dialog', attrs: { 'aria-label': 'Start' } },
+    el('div', { class: 'stack' },
+      el('h2', { class: 'subheading', text: 'COA Builder' }),
+      el('p', { text: 'The work is kept in files you hold, not in this browser. Pick how to begin:' }),
+      el('ul', { class: 'start-choices' },
+        choice('new-desk', 'New field desk…', 'Pick an empty folder. The app writes one CSV file per table there (units, lines, systems, settings…), for you and others to fill in.', () => saveFolder({ fresh: true }), true),
+        choice('open-desk', 'Open field desk…', 'Carry on from a folder of CSV files. What changed in the files is shown before it is applied.', pickFolder),
+        choice('open-workbook', 'Open workbook…', 'Carry on from one Excel file (.xlsx) that holds the same tables as sheets.', pickOpen)),
+      el('div', { class: 'actions' }, el('button', { class: 'link', attrs: { type: 'button' }, dataset: { start: 'later' }, text: 'Look around first (nothing is saved until you save)', on: { click: () => startDialog.close() } }))));
+  doc.body.append(unsaved, openDialog, startDialog);
+  if (welcome) startDialog.showModal();
   let pending = null; // { plan, fileName, handle }
 
   const say = (text) => { status.textContent = text; alert.textContent = ''; };
@@ -19143,9 +19159,14 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
     } catch (e) { fail(`Could not open: ${e.message}`); return; }
     folderInput.click();
   }
-  async function saveFolder() {
+  /** A new, empty project, written at once as a folder to work in. */
+  async function newDesk() {
+    await session.start(); // restarts the app: this view is gone after it
+    await session.saveFolder({ as: true }).catch(() => {});
+  }
+  async function saveFolder({ fresh = false } = {}) {
     try {
-      const r = await session.saveFolder({ as: !session.get().folderName });
+      const r = await session.saveFolder({ as: fresh || !session.get().folderName });
       if (destroyed || !r.ok) return;
       say(r.how === 'written' ? `Saved ${r.changed ?? r.count} changed file${(r.changed ?? r.count) === 1 ? '' : 's'} of ${r.count} in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
     } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); }
@@ -19241,7 +19262,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
       offSession(); offProject();
       win.removeEventListener('keydown', onKey);
       win.removeEventListener('beforeunload', onUnload);
-      unsaved.remove(); openDialog.remove();
+      unsaved.remove(); openDialog.remove(); startDialog.remove();
     },
   };
 }
@@ -21070,6 +21091,7 @@ async function writeXlsx(sheets) {
 __define("src/adapters/files/sheet-folder.js", function (__exports) {
 Object.defineProperties(__exports, {
   "asWritten": { get: () => asWritten, enumerable: true },
+  "DATA_FILE": { get: () => DATA_FILE, enumerable: true },
   "readSheetFiles": { get: () => readSheetFiles, enumerable: true },
   "folderFiles": { get: () => folderFiles, enumerable: true },
   "folderZip": { get: () => folderZip, enumerable: true },
@@ -21093,6 +21115,9 @@ const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 // A number as a sheet would hold it (so a long decimal compares as it was written); a long run of digits (a symbol code) stays text.
 const asWritten = (v) => (typeof v === 'string' && NUMERIC.test(v) && String(Number(v)) === v && !/^-?\d{16,}$/.test(v) ? Number(v) : v);
 const key = (name) => name.trim().toLowerCase();
+/** The project itself in a field desk: named so that nobody opens it to edit (D122). A desk saved before has _data.csv, read the same. */
+const DATA_FILE = '_do not edit (app data).csv';
+const isDataFile = (name) => key(name) === key(DATA_FILE);
 const baseName = (name) => name.replace(/^.*[\\/]/, '');
 
 /**
@@ -21107,7 +21132,9 @@ async function readSheetFiles(files, { newId, fileName = 'folder' }) {
   const skipped = [];
   let dataFrom = null;
   const sorted = [...files].map((f) => ({ ...f, name: baseName(f.name) })).filter((f) => !/^(~\$|\.)/.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const hasDataFile = sorted.some((f) => isDataFile(f.name));
   for (const file of sorted) {
+    if (hasDataFile && key(file.name) === key(`${TABS.data}.csv`)) continue; // left from before the file was renamed: the new one is the project
     if (/\.xlsx$/i.test(file.name)) {
       let sheets;
       try { ({ sheets } = await readXlsx(file.bytes)); } catch (e) {
@@ -21125,7 +21152,7 @@ async function readSheetFiles(files, { newId, fileName = 'folder' }) {
         fromBooks.set(k, { sheet, file: file.name });
       }
     } else if (/\.csv$/i.test(file.name)) {
-      const name = file.name.replace(/\.csv$/i, '');
+      const name = isDataFile(file.name) ? TABS.data : file.name.replace(/\.csv$/i, '');
       const read = readCsv(new TextDecoder().decode(file.bytes));
       if (!read.ok) { problems.push({ tab: name, row: read.line, column: '', reason: `${file.name}: ${read.reason}` }); continue; }
       // A number is read as a number, as from a workbook (so a long decimal compares as it was written); a symbol code stays text.
@@ -21149,7 +21176,7 @@ async function readSheetFiles(files, { newId, fileName = 'folder' }) {
 /** workbookSheets(project) as one CSV per sheet (the hidden _data too: it is the project, and how edits are told from what was written). */
 function folderFiles(sheets) {
   const cell = asWritten; // a number written as text stays a number (no apostrophe before a minus), when it reads back the same: a 20-digit symbol code does not
-  return sheets.map((s) => ({ name: `${s.name}.csv`, text: writeCsv((s.rows[0] ?? []).map(cell), s.rows.slice(1).map((r) => r.map(cell))) }));
+  return sheets.map((s) => ({ name: s.name === TABS.data ? DATA_FILE : `${s.name}.csv`, text: writeCsv((s.rows[0] ?? []).map(cell), s.rows.slice(1).map((r) => r.map(cell))) }));
 }
 
 /** The folder's files as one zip, for a browser that cannot write a folder. */
@@ -28494,7 +28521,7 @@ const { createMgrsLayer } = __require("src/adapters/ui/views/mgrs-layer.js");
  *   prefs: per-viewer UI preferences; defaults to browser storage.
  * @returns {{ map: object, selection: object, symbolSelection: object, graphicSelection: object, picker: object, drawer: object, ready: Promise<void>, destroy: () => void }}
  */
-function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), session = null }) {
+function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = (blob, name) => downloadBlob(blob, name), session = null, welcome = false }) {
   if (!(root instanceof HTMLElement)) throw new TypeError('mountUi: a root element is required');
   if (typeof L?.map !== 'function') throw new TypeError('mountUi: Leaflet (L) is required');
 
@@ -28576,7 +28603,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   cleanups.push(() => layers.destroy());
   const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
   const workbookView = session
-    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile })
+    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
   const sheetsView = session
@@ -29574,11 +29601,12 @@ Object.defineProperties(__exports, {
 // the app never reads it back, and the desk works the same if it is deleted.
 const { readCsv, writeCsv } = __require("src/adapters/files/csv.js");
 const { TABS } = __require("src/adapters/files/workbook.js");
+const { DATA_FILE } = __require("src/adapters/files/sheet-folder.js");
 
 const LOG_FILE = 'LOG.csv';
 const LOG_COLUMNS = Object.freeze(['when', 'file', 'change', 'rows before', 'rows after', 'rows added', 'rows removed']);
 /** Files that change on every save and say nothing a person wants logged. */
-const QUIET = [`${TABS.data}.csv`, `${TABS.readme}.csv`, LOG_FILE].map((n) => n.toLowerCase());
+const QUIET = [DATA_FILE, `${TABS.data}.csv`, `${TABS.readme}.csv`, LOG_FILE].map((n) => n.toLowerCase());
 
 const lines = (text) => (text ?? '').split(/\r?\n/).filter((l) => l.trim() !== '');
 const dataRows = (text) => Math.max(0, lines(text).length - 1); // without the heading
@@ -29872,6 +29900,7 @@ installSelectSearch(document); // search in every dropdown (D57)
 const root = document.getElementById('app');
 let ui = null;
 let client = null;
+let welcome = false; // the start screen, once, when there is nothing to carry on with
 
 const recovery = createRecoveryStore(getStorage);
 const session = createWorkbookSession({
@@ -29897,12 +29926,14 @@ async function show(spec) {
   ui?.destroy();
   client?.close();
   client = started.client;
-  ui = mountUi({ client, L, root, prefs, session });
+  ui = mountUi({ client, L, root, prefs, session, welcome });
+  welcome = false;
   globalThis.coaBuilder = Object.freeze({ client, session });
 }
 
-// The last workbook, from the recovery copy; otherwise a new one.
+// The last workbook, from the recovery copy; otherwise a new one, and the start screen (D123).
 const recovered = recovery.read();
+welcome = !recovered || (!recovered.fileName && !recovered.dirty); // nothing yet, or only the untouched blank it was opened with
 await show(recovered
   ? { project: recovered.project, fileName: recovered.fileName, dirty: recovered.dirty, savedAt: recovered.savedAt, changedAt: recovered.changedAt, resumed: true }
   : { project: BLANK_PROJECT, fileName: null });

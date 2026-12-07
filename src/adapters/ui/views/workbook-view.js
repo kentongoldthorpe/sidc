@@ -9,9 +9,10 @@ import { editCount, changeRows } from './plan-preview.js';
 
 /**
  * @param {{ client: object, session: object, root: HTMLElement, bar: HTMLElement, summary?: HTMLElement|null, headerName?: HTMLElement|null,
- *           saveFile: (blob: Blob, name: string) => Promise<void>|void, win?: Window, now?: () => string }} options
+ *           saveFile: (blob: Blob, name: string) => Promise<void>|void, win?: Window, now?: () => string, welcome?: boolean }} options
+ *   welcome: show the start screen (D123): the app has just been opened with nothing to carry on with.
  */
-export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString() }) {
+export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false }) {
   let destroyed = false;
   let project = null;
   const doc = root.ownerDocument;
@@ -54,6 +55,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       el('div', { class: 'actions' },
         el('button', { attrs: { type: 'button' }, dataset: { openFolder: '' }, text: 'Open field desk…', on: { click: () => guard(pickFolder) } }),
         el('button', { attrs: { type: 'button' }, dataset: { saveFolder: '' }, text: 'Save as field desk…', on: { click: () => saveFolder() } }),
+        el('button', { attrs: { type: 'button' }, dataset: { newFolder: '' }, text: 'New field desk…', on: { click: () => guard(newDesk) } }),
         folderInput),
       el('p', { class: 'hint', text: 'The same work as the workbook, laid out as a folder: one CSV file per table (Gaps.csv, ORBAT_21_BDE.csv, COA_1_units.csv…), so each person can own a file and edit it in Notepad or a spreadsheet. Open the folder to bring everyone\'s files together; changes are shown before they are applied. Save writes only the files that changed and adds a line for each to LOG.csv (when, which file, rows in and out). An .xlsx in the folder brings its sheets; a CSV beside it is read in place of the sheet of the same name.' })),
     recoveryLine,
@@ -85,7 +87,21 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
   const openDialog = el('dialog', { class: 'update-dialog', attrs: { 'aria-label': 'Open workbook' } },
     el('div', { class: 'stack' }, openTitle, openNote, openTable, openProblems,
       el('div', { class: 'actions' }, applyButton, plainButton, el('button', { attrs: { type: 'button' }, text: 'Cancel', on: { click: () => { pending = null; openDialog.close(); } } }))));
-  doc.body.append(unsaved, openDialog);
+  // The start screen (D123): three ways to begin, said in the words of the work.
+  const choice = (key, label, what, run, primary = false) => el('li', {},
+    el('button', { class: primary ? 'primary' : '', attrs: { type: 'button' }, dataset: { start: key }, text: label, on: { click: () => { startDialog.close(); run(); } } }),
+    el('span', { class: 'hint', text: what }));
+  const startDialog = el('dialog', { class: 'start-dialog', attrs: { 'aria-label': 'Start' } },
+    el('div', { class: 'stack' },
+      el('h2', { class: 'subheading', text: 'COA Builder' }),
+      el('p', { text: 'The work is kept in files you hold, not in this browser. Pick how to begin:' }),
+      el('ul', { class: 'start-choices' },
+        choice('new-desk', 'New field desk…', 'Pick an empty folder. The app writes one CSV file per table there (units, lines, systems, settings…), for you and others to fill in.', () => saveFolder({ fresh: true }), true),
+        choice('open-desk', 'Open field desk…', 'Carry on from a folder of CSV files. What changed in the files is shown before it is applied.', pickFolder),
+        choice('open-workbook', 'Open workbook…', 'Carry on from one Excel file (.xlsx) that holds the same tables as sheets.', pickOpen)),
+      el('div', { class: 'actions' }, el('button', { class: 'link', attrs: { type: 'button' }, dataset: { start: 'later' }, text: 'Look around first (nothing is saved until you save)', on: { click: () => startDialog.close() } }))));
+  doc.body.append(unsaved, openDialog, startDialog);
+  if (welcome) startDialog.showModal();
   let pending = null; // { plan, fileName, handle }
 
   const say = (text) => { status.textContent = text; alert.textContent = ''; };
@@ -151,9 +167,14 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     } catch (e) { fail(`Could not open: ${e.message}`); return; }
     folderInput.click();
   }
-  async function saveFolder() {
+  /** A new, empty project, written at once as a folder to work in. */
+  async function newDesk() {
+    await session.start(); // restarts the app: this view is gone after it
+    await session.saveFolder({ as: true }).catch(() => {});
+  }
+  async function saveFolder({ fresh = false } = {}) {
     try {
-      const r = await session.saveFolder({ as: !session.get().folderName });
+      const r = await session.saveFolder({ as: fresh || !session.get().folderName });
       if (destroyed || !r.ok) return;
       say(r.how === 'written' ? `Saved ${r.changed ?? r.count} changed file${(r.changed ?? r.count) === 1 ? '' : 's'} of ${r.count} in the folder ${r.folder}.` : `Downloaded ${r.fileName}: unzip it to get the folder (this browser cannot write a folder).`);
     } catch (e) { if (!destroyed) fail(`Could not save: ${e.message}`); }
@@ -249,7 +270,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       offSession(); offProject();
       win.removeEventListener('keydown', onKey);
       win.removeEventListener('beforeunload', onUnload);
-      unsaved.remove(); openDialog.remove();
+      unsaved.remove(); openDialog.remove(); startDialog.remove();
     },
   };
 }

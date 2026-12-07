@@ -17,6 +17,9 @@ const NUMERIC = /^-?\d+(?:\.\d+)?$/;
 // A number as a sheet would hold it (so a long decimal compares as it was written); a long run of digits (a symbol code) stays text.
 export const asWritten = (v) => (typeof v === 'string' && NUMERIC.test(v) && String(Number(v)) === v && !/^-?\d{16,}$/.test(v) ? Number(v) : v);
 const key = (name) => name.trim().toLowerCase();
+/** The project itself in a field desk: named so that nobody opens it to edit (D122). A desk saved before has _data.csv, read the same. */
+export const DATA_FILE = '_do not edit (app data).csv';
+const isDataFile = (name) => key(name) === key(DATA_FILE);
 const baseName = (name) => name.replace(/^.*[\\/]/, '');
 
 /**
@@ -31,7 +34,9 @@ export async function readSheetFiles(files, { newId, fileName = 'folder' }) {
   const skipped = [];
   let dataFrom = null;
   const sorted = [...files].map((f) => ({ ...f, name: baseName(f.name) })).filter((f) => !/^(~\$|\.)/.test(f.name)).sort((a, b) => a.name.localeCompare(b.name));
+  const hasDataFile = sorted.some((f) => isDataFile(f.name));
   for (const file of sorted) {
+    if (hasDataFile && key(file.name) === key(`${TABS.data}.csv`)) continue; // left from before the file was renamed: the new one is the project
     if (/\.xlsx$/i.test(file.name)) {
       let sheets;
       try { ({ sheets } = await readXlsx(file.bytes)); } catch (e) {
@@ -49,7 +54,7 @@ export async function readSheetFiles(files, { newId, fileName = 'folder' }) {
         fromBooks.set(k, { sheet, file: file.name });
       }
     } else if (/\.csv$/i.test(file.name)) {
-      const name = file.name.replace(/\.csv$/i, '');
+      const name = isDataFile(file.name) ? TABS.data : file.name.replace(/\.csv$/i, '');
       const read = readCsv(new TextDecoder().decode(file.bytes));
       if (!read.ok) { problems.push({ tab: name, row: read.line, column: '', reason: `${file.name}: ${read.reason}` }); continue; }
       // A number is read as a number, as from a workbook (so a long decimal compares as it was written); a symbol code stays text.
@@ -73,7 +78,7 @@ export async function readSheetFiles(files, { newId, fileName = 'folder' }) {
 /** workbookSheets(project) as one CSV per sheet (the hidden _data too: it is the project, and how edits are told from what was written). */
 export function folderFiles(sheets) {
   const cell = asWritten; // a number written as text stays a number (no apostrophe before a minus), when it reads back the same: a 20-digit symbol code does not
-  return sheets.map((s) => ({ name: `${s.name}.csv`, text: writeCsv((s.rows[0] ?? []).map(cell), s.rows.slice(1).map((r) => r.map(cell))) }));
+  return sheets.map((s) => ({ name: s.name === TABS.data ? DATA_FILE : `${s.name}.csv`, text: writeCsv((s.rows[0] ?? []).map(cell), s.rows.slice(1).map((r) => r.map(cell))) }));
 }
 
 /** The folder's files as one zip, for a browser that cannot write a folder. */
