@@ -64,7 +64,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `TM_<NAME>_units` | Its units: `label`, `sidc`, `zone`, `lane`, `task`, `purpose`, `hvt`, `higherFormation` (the unit it is under; another unit's name attaches it there), `x`, `y` (metres, for a unit in no zone), `id` | Yes |
 | `Threat COAs` | Each threat model's COAs (D70): `model`, `name`, `rank` (most likely, most dangerous, other), `who`, `what`, `when`, `where`, `why`, `how`, `end state`, `id` | Yes; a new row adds one (removing one is done in the app) |
 | `Phases` | A threat COA by phase: one row per change: `model`, `coa`, `phase`, `time`, `unit`, `zone`, `lane`, `x`, `y`, `task`, `purpose`, `out` | Yes |
-| `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
+| `<NAME>_units` | A COA's (or a layer's) units: **the ORBAT columns, in the same order**, then `task`, `purpose` (D126: kept as the first line of the unit's notes; a short task is also written beside the symbol), `mgrs`, `lat`, `lng`, `facing`, `direction`, `dtg`, `id` | Yes |
 | `<NAME>_line` | Lines: `label`, `kind` (PL BDY AXIS RTE LN, AOA avenue of approach, MC mobility corridor: its two points are the width across the gap, and `annotation` may carry a size typed by hand: XX, X, II, I or `...`; tactical tasks SCR screen, GRD guard, COV cover, BLK block, FIX fix, DSR disrupt, DLY delay, WDR withdraw, CATK counterattack, ABF attack by fire, SBF support by fire, AMB ambush, BP battle position (left flank then right flank as the defender faces his front; `annotation` I, II, X, XX or `...` marks its unit's size on the front edge): the first point is the unit or one flank, the last where the task takes effect or the other flank), `side` (F H N U), `color`, `annotation`, `points` (grids separated by `;`), `id` | Yes |
 | `<NAME>_polygon` | Areas: kind OBJ AA EA AREA NAI TAI; the same columns without `annotation` | Yes |
 | `<NAME>_point` | Points: kind CP (checkpoint) DP (decision point) KT (key terrain) CTP (contact point) PT; `mgrs` or `lat` and `lng` | Yes |
@@ -79,7 +79,7 @@ Excel by that name adds what it names when the workbook is opened.
 one's): a COA's starts `COA_` (`COA_1_units`, `COA_1_ENVELOPMENT_line`), anything else is a **layer**,
 the project's own graphics drawn under every COA (`EVENT_TEMP_polygon`, `EVENT_TEMP_point`,
 `OBSTACLES_line`). Excel allows 31 characters in a sheet name, so a long name is shortened. A COA
-always has a `_units` sheet (to paste into); the other sheets are written when there is something on
+always has a `_units` sheet (to paste into) and, since D124, `_line`, `_polygon` and `_point` sheets (to type control measures into); the other sheets are written when there is something on
 them, and you can add them.
 
 A threat COA's own drawn play, a threat template's lines and areas, critical values and slide settings (and a unit type's weapons and other details) travel in `_data`: edit them in the

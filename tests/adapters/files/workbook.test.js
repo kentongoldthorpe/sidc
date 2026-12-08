@@ -78,7 +78,7 @@ describe('the workbook', () => {
     const units = sheet(sheets, 'COA_1_units').rows;
     units.find((r) => r.at(-1) === u1.id)[col('label', UNIT_COLUMNS)] = '1 MRC (-)';
     units.splice(units.findIndex((r) => r.at(-1) === u2.id), 1);
-    units.push(['Recon', INF, '', '', '', '', 'x', '', '', '18S UJ 2500 0700']);
+    units.push(['Recon', INF, '', '', '', '', 'x', '', '', '', '', '18S UJ 2500 0700']);
     const naiRow = sheet(sheets, 'EVENT_TEMP_polygon').rows[1];
     naiRow[col('points', GRAPHIC_COLUMNS.polygon)] = '18S UJ 2300 0610; 18S UJ 2400 0610; 18S UJ 2400 0710';
     sheet(sheets, 'EVENT_TEMP_point').rows.push(['3', 'KT', 'N', '', '38.9N 77.02W']);
@@ -99,7 +99,7 @@ describe('the workbook', () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
     sheets.splice(5, 0,
-      { name: 'COA_2_units', rows: [UNIT_COLUMNS, ['A', INF, '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
+      { name: 'COA_2_units', rows: [UNIT_COLUMNS, ['A', INF, '', '', '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
       { name: 'OBSTACLES_line', rows: [GRAPHIC_COLUMNS.line, ['Wire', 'LN', 'H', '', '', '18S UJ 2200 0600; 18S UJ 2300 0600']] },
       { name: 'ORBAT_3_MRB', rows: [ORBAT_COLUMNS, ['1/3', APC], ['2/3', '', '', '', '', '', '', 'BMP-2 Coy']] });
     const plan = planWorkbook(sheets, { newId });
@@ -108,16 +108,44 @@ describe('the workbook', () => {
     assert.deepEqual(plan.orbats.map((o) => [o.name, o.id, o.after.units.map((u) => [u.label, u.sidc, u.template ?? '', u.weapons?.length ?? 0])]), [['3 MRB', null, [['1/3', APC, '', 0], ['2/3', APC, 'BMP-2 Coy', 0]]]], 'a unit of a type: its symbol filled in, its weapons and equipment looked up, not copied (D66)');
   });
 
+  it('a unit\'s task and purpose are columns: written from its notes, changed there, the task beside the symbol unless something else is (D126)', async () => {
+    const { doc, coaId, u1, u2 } = await project();
+    const sheets = await roundTrip(doc);
+    const units = sheet(sheets, 'COA_1_units').rows;
+    const [task, purpose, staff] = ['task', 'purpose', 'staffComments'].map((c) => col(c, UNIT_COLUMNS));
+    const r1 = units.find((r) => r.at(-1) === u1.id);
+    const r2 = units.find((r) => r.at(-1) === u2.id);
+    r1[task] = 'Block AA1'; r1[purpose] = 'Deny the crossing.';
+    r2[task] = 'Fix the lead battalion in EA RED so that it cannot reinforce the main effort'; r2[staff] = 'Reserve';
+    const plan = planWorkbook(sheets, { newId });
+    assert.deepEqual(plan.problems, []);
+    const after = plan.coas.find((c) => c.id === coaId).after;
+    const [a, b] = [u1, u2].map((u) => after.symbols.find((s) => s.id === u.id));
+    assert.deepEqual([a.details.notes, a.modifiers.staffComments, a.weapons], ['Task: Block AA1. Purpose: Deny the crossing.', 'Block AA1', u1.weapons]);
+    assert.deepEqual([b.details.notes, b.modifiers.staffComments], ['Task: Fix the lead battalion in EA RED so that it cannot reinforce the main effort.', 'Reserve']);
+    // written back in its columns; a changed task moves the text beside the symbol with it, an emptied one takes both away
+    const again = workbookSheets({ ...doc, coas: doc.coas.map((c) => (c.id === coaId ? { ...c, ...after } : c)) }, { savedAt: '2026-12-08T10:00:00Z' });
+    const rows = sheet(again, 'COA_1_units').rows;
+    const w1 = rows.find((r) => r.at(-1) === u1.id);
+    assert.deepEqual([w1[task], w1[purpose], w1[staff]], ['Block AA1', 'Deny the crossing', 'Block AA1']);
+    w1[task] = 'Delay'; w1[purpose] = '';
+    const plan2 = planWorkbook(again, { newId });
+    assert.deepEqual([plan2.problems, plan2.edited], [[], ['COA_1_units']]);
+    const next = plan2.coas.find((c) => c.id === coaId).after.symbols.find((s) => s.id === u1.id);
+    assert.deepEqual([next.details.notes, next.modifiers.staffComments], ['Task: Delay.', 'Delay']);
+  });
+
   it('ORBAT rows pasted into a units sheet, with grids filled in, become units', async () => {
     const { doc } = await project();
     const sheets = await roundTrip(doc);
     const orbat = sheet(sheets, 'ORBAT_21_APC').rows.slice(1);
     const units = sheet(sheets, 'COA_1_units').rows;
-    orbat.forEach((r, i) => units.push([...r.slice(0, ORBAT_COLUMNS.length - 1), `18S UJ 25${i}0 0700`])); // columns A–I, then the grid
+    orbat.forEach((r, i) => units.push([...r.slice(0, ORBAT_COLUMNS.length - 1), 'Block AA1', 'Deny the crossing', `18S UJ 25${i}0 0700`])); // columns A–I, then task, purpose and the grid
     const plan = planWorkbook(sheets, { newId });
     assert.deepEqual(plan.problems, []);
     const added = plan.coas[0].after.symbols.slice(-2);
-    assert.deepEqual(added.map((s) => [s.label, s.sidc, s.modifiers]), [['1/21', APC, { higherFormation: '21 APC', quantity: '10' }], ['2/21', APC, {}]]);
+    assert.deepEqual(added.map((s) => [s.label, s.sidc, s.modifiers]), [['1/21', APC, { higherFormation: '21 APC', quantity: '10', staffComments: 'Block AA1' }], ['2/21', APC, { staffComments: 'Block AA1' }]]);
+    assert.equal(added[0].details.notes, 'Task: Block AA1. Purpose: Deny the crossing.', 'task and purpose head the notes (D126)');
   });
 
   it('the index renames, describes, makes a layer, and adds; problems are named by sheet, row and column', async () => {
@@ -157,12 +185,12 @@ describe('the workbook', () => {
   it('reads a symbol written in words, and names a word it does not know (D125)', async () => {
     const sheets = [
       { name: 'Types', rows: [['name', 'sidc', 'equipment'], ['Tank platoon', 'hostile armor platoon', '']] },
-      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'Hostile Mech Infantry Company', '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
+      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'Hostile Mech Infantry Company', '', '', '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
     ];
     const plan = planWorkbook(sheets, { newId, fileName: 'x.xlsx' });
     assert.deepEqual(plan.problems, []);
     assert.equal(plan.types.added[0].fields.sidc, '10061000141205000000');
-    const bad = planWorkbook([{ name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'hostile tnak', '', '', '', '', '', '', '', '18S UJ 2348 0648']] }], { newId, fileName: 'x.xlsx' });
+    const bad = planWorkbook([{ name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', 'hostile tnak', '', '', '', '', '', '', '', '', '', '18S UJ 2348 0648']] }], { newId, fileName: 'x.xlsx' });
     assert.match(bad.problems.map((q) => `${q.tab} ${q.row} ${q.column}: ${q.reason}`).join('|'), /COA_A_units 2 sidc: "tnak" is not a word for a symbol/);
     assert.equal(bad.problems.length, 1, 'said once');
     const kind = planWorkbook([{ name: 'COA_A_line', rows: [GRAPHIC_COLUMNS.line, ['x', 'wall', 'F', '', '', '18S UJ 2200 0600; 18S UJ 2600 0600']] }], { newId, fileName: 'x.xlsx' });
@@ -171,7 +199,7 @@ describe('the workbook', () => {
 
   it('a workbook with no _data (made by hand) is all new: a shell to load everything at once', async () => {
     const sheets = [
-      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', INF, '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
+      { name: 'COA_A_units', rows: [UNIT_COLUMNS, ['1 MRC', INF, '', '', '', '', '', '', '', '', '', '18S UJ 2348 0648']] },
       { name: 'COA_A_line', rows: [GRAPHIC_COLUMNS.line, ['PL GOLD', 'PL', 'F', '', '', '18S UJ 2200 0600; 18S UJ 2600 0600']] },
       { name: 'ORBAT_ENEMY', rows: [ORBAT_COLUMNS, ['1/21', APC]] },
       { name: 'Light', rows: [['forecast', 'date', 'sunrise', 'sunset'], ['Fcst', '2026-11-29', 0.2708333333, 1700]] },

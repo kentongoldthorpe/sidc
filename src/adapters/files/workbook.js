@@ -20,6 +20,7 @@
 // an edit: each row with an id changes only the cells that were changed, a row without one is a new
 // item, an item whose row was deleted is removed; a sheet deleted is left alone. planWorkbook gives the
 // result; nothing is applied here. A workbook with no _data (made by hand) is all new items.
+import { taskPurposeOf, withTaskPurpose } from '../../domain/task-purpose.js';
 import { symbolFromWords, isSymbolWords } from '../../domain/symbol-words.js';
 import { readCsv, writeCsv } from './csv.js';
 import { readWeatherCsv, writeForecastCsv, writeLightCsv, FORECAST_CSV_COLUMNS, LIGHT_CSV_COLUMNS } from './weather-csv.js';
@@ -58,7 +59,7 @@ export const systemRow = (s) => [s.name, s.role, s.maxRange, s.minRange ?? '', s
 /** Unit types (D66): what the units of a type are; a unit names one in its `type` column. */
 export const TYPE_COLUMNS = Object.freeze(['name', 'sidc', 'equipment', 'hvt', 'id']);
 /** A units sheet starts with an ORBAT's columns (in the same order: copy rows across), then the rest. */
-export const UNIT_COLUMNS = Object.freeze([...ORBAT_COLUMNS.slice(0, -1), 'mgrs', 'lat', 'lng', 'facing', 'direction', 'dtg', 'id']);
+export const UNIT_COLUMNS = Object.freeze([...ORBAT_COLUMNS.slice(0, -1), 'task', 'purpose', 'mgrs', 'lat', 'lng', 'facing', 'direction', 'dtg', 'id']);
 export const GRAPHIC_COLUMNS = Object.freeze({
   line: Object.freeze(['label', 'kind', 'side', 'color', 'annotation', 'points', 'id']),
   polygon: Object.freeze(['label', 'kind', 'side', 'color', 'points', 'id']),
@@ -163,7 +164,7 @@ export function threatUnitRows(template) {
 }
 export const typeRow = (t) => [t.name, t.sidc, equipmentText(t.details?.equipment), t.hvt ? 'X' : '', t.id];
 export function unitRow(s) {
-  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', type: '', equipment: equipmentText(s.details?.equipment), mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
+  const cells = { label: s.label ?? '', sidc: s.sidc, ...s.modifiers, hvt: s.hvt ? 'X' : '', type: '', equipment: equipmentText(s.details?.equipment), ...taskPurposeOf(s.details?.notes), mgrs: mgrsOf(s.position) ?? '', lat: s.position.lat, lng: s.position.lng, facing: s.facing ?? '', id: s.id };
   return UNIT_COLUMNS.map((c) => cells[c] ?? '');
 }
 export function graphicRow(g) {
@@ -271,7 +272,7 @@ export function workbookSheets(project, { savedAt, look = {} }) {
     [TABS.threatCoas, 'Each threat model\'s COAs: name, rank (most likely, most dangerous, other), the statement (who, what, when, where, why, how) and end state. A new row adds one.'],
     [TABS.phases, 'A threat COA by phase: one row per change in a phase: the unit (its name in the threat model), the zone and lane it goes to, its task and purpose there, or X in out when it is no longer there. A phase starts from the one before; time is from H-hour (H+4).'],
     ['ORBAT_<NAME>', 'An order of battle: units with no position. Its columns are the first columns of a units sheet: copy rows across and fill in the grids.'],
-    ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol code, name, text, then the grid (mgrs) or lat and lng.'],
+    ['<NAME>_units', 'The units of a COA (COA_…) or layer: symbol (a code, or words: hostile armor platoon), name, text, its task and purpose, then the grid (mgrs) or lat and lng.'],
     ['<NAME>_line', 'Lines. Kind: PL BDY AXIS RTE LN; side F H N U; points: grids separated by ;'],
     ['<NAME>_polygon', 'Areas. Kind: OBJ AA EA AREA NAI TAI'],
     ['<NAME>_point', 'Points. Kind: CP DP KT CTP PT; a grid or lat and lng'],
@@ -396,6 +397,19 @@ function unitFields(cells, changed, original, templates, { reference = false } =
     const { equipment: _old, ...rest } = f.details ?? original?.details ?? {};
     const equipment = readEquipmentText(cells.equipment);
     f.details = { ...rest, ...(equipment.length ? { equipment } : {}) };
+  }
+  if (!reference && (has('task') || has('purpose'))) { // the unit's task and purpose (D126): the head of its notes, the task beside the symbol
+    const { notes: before = '', ...rest } = f.details ?? original?.details ?? {};
+    const was = taskPurposeOf(before);
+    const now = { task: has('task') ? cells.task ?? '' : was.task, purpose: has('purpose') ? cells.purpose ?? '' : was.purpose };
+    const notes = withTaskPurpose(before, now).slice(0, 1000);
+    f.details = { ...rest, ...(notes ? { notes } : {}) };
+    const mods = f.modifiers ?? original?.modifiers ?? {};
+    const task = taskPurposeOf(notes).task;
+    if (!has('staffComments') && (!mods.staffComments || mods.staffComments === was.task)) { // beside the symbol, unless something else is written there
+      const { staffComments: _old, ...others } = mods;
+      f.modifiers = { ...others, ...(task && task.length <= 50 ? { staffComments: task } : {}) };
+    }
   }
   return { fields: f };
 }

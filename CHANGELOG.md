@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Task and purpose columns** (D126): a COA's units table (`<COA>_units`, and its CSV) has `task` and `purpose` after `equipment`. They are kept as the first line of the unit's notes (`Task: … . Purpose: … .`, the same line a placed threat model writes), so slides, exports and other formats that carry notes carry them. A task of 50 characters or fewer is also written beside the symbol (staff comments) unless something else is written there. A table saved before has no such columns and reads as before; note that the grid column moved two to the right.
 - **A symbol in plain words** (D125): a `sidc` cell in any sheet or CSV can be written as words: `hostile armor platoon`, `friendly mech infantry company hq`. A side (friendly, hostile, neutral, unknown), a kind (infantry, mech infantry, motorized infantry, armor, recon, antitank, artillery, sp artillery, rocket artillery, mortar, air defense, engineer, aviation, signal, medical, maintenance, supply), a size (team to division), and `hq`. The Sheets workspace offers them as you type. A word that is not on the list is named; the 20-digit code still works, and is what is written back on save.
 - **A new COA has its control measure tables** (D124): `<COA>_line`, `_polygon` and `_point` are written for every COA, empty until filled, so lines, areas and points can be typed from the start (before, a table appeared only after the first one was drawn).
 - A kind the sheet does not know is answered with the short codes that sheet takes (PL, BDY, BLK…), not the long internal names.

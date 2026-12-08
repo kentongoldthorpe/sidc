@@ -311,6 +311,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Symbols in words** (D125): `src/domain/symbol-words.js` (pure) turns `hostile armor platoon` into a symbol code; `workbook.js` `readSheet` applies it to every `sidc` column.
 
+**Task and purpose** (D126): `src/domain/task-purpose.js` (pure) reads and sets the `Task: … . Purpose: … .` line at the head of a unit's notes; `workbook.js` shows it as the `task` and `purpose` columns of a COA's units sheet.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.
