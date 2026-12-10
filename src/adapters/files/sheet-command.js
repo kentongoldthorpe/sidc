@@ -19,10 +19,12 @@ export const COMMANDS = Object.freeze([
   ['discard', 'drop this sheet\'s edits'],
   ['form | preview | sheet | term', 'go to that pane'],
   ['zoom [PANE]', 'give one pane the whole space; again to put it back'],
+  ['find TEXT   (or /TEXT)', 'go to the next cell holding the text'],
+  ['vim on | off', 'vim keys in the sheet: h j k l, i, x, dd, o, u, gg, G, /, n (vim alone says which, and lists them)'],
   ['help', 'this list'],
 ]);
 export const PANES = Object.freeze(['form', 'preview', 'sheet', 'term']);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'find', 'vim', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -76,6 +78,7 @@ function readValues(text, columns) {
 export function parseCommand(text, { sheets = [], columns = [] } = {}) {
   const line = String(text ?? '').trim().replace(/^:/, '').trim();
   if (!line) return { verb: 'none' };
+  if (line.startsWith('/')) return line.length > 1 ? { verb: 'find', text: line.slice(1).trim() } : { error: 'write the text to find after /' };
   const [first, ...restWords] = line.split(/\s+/);
   const rest = line.slice(first.length).trim();
   const verb = lower(first);
@@ -85,6 +88,11 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
   if (verb === 'zoom') {
     if (!rest) return { verb: 'zoom', pane: null };
     return PANES.includes(lower(rest)) ? { verb: 'zoom', pane: lower(rest) } : { error: `zoom takes ${PANES.join(', ')}` };
+  }
+  if (verb === 'find') return rest ? { verb: 'find', text: rest } : { error: 'find TEXT' };
+  if (verb === 'vim') {
+    if (!rest) return { verb: 'vim', on: null };
+    return ['on', 'off'].includes(lower(rest)) ? { verb: 'vim', on: lower(rest) === 'on' } : { error: 'vim on, or vim off' };
   }
   if (verb === 'go') { const r = findSheet(rest, sheets); return r.error ? { error: r.error } : { verb: 'go', sheet: r.sheet }; }
   if (verb === 'set' || verb === 'add') {
@@ -123,6 +131,7 @@ export function completeCommand(text, { sheets = [], columns = [], choicesFor = 
   const head = line.slice(0, line.length - rest.length);
   if (verb === 'go') return finish(head, rest, sheets);
   if (verb === 'zoom') return finish(head, rest, PANES);
+  if (verb === 'vim') return finish(head, rest, ['on', 'off']);
   if (verb === 'set' || verb === 'add') {
     const found = assignments(rest, columns);
     const last = found.at(-1);

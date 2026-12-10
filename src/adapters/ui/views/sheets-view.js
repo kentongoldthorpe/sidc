@@ -23,6 +23,7 @@ import { columnChoices } from '../../files/sheet-choices.js';
 import { formFields, formRow } from '../../files/sheet-form.js';
 import { previewOf } from '../../files/sheet-preview.js';
 import { parseCommand, commandFor, completeCommand, COMMANDS, PANES } from '../../files/sheet-command.js';
+import { vimKey, findCell, VIM_KEYS } from '../../files/sheet-vim.js';
 import { mountSheetPreview } from './sheet-preview-view.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
@@ -86,6 +87,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   // ---- the panes ----
   let tab = prefs?.get('sheetTab', 'sheet') ?? 'sheet'; // the pane shown where there is room for one (or two)
   let zoomed = false;
+  let vimOn = prefs?.get('sheetVim', false) ?? false; // vim keys in the grid: switched on and off in the terminal (D129)
+  let vimPending = '';
+  let lastFind = '';
   const PANE_TITLES = { form: 'Form', preview: 'Preview', sheet: 'Sheet', term: 'Terminal' };
   const pane = (name, label, ...children) => el('section', { class: `sheet-pane sheet-pane-${name}`, attrs: { 'aria-label': label }, dataset: { pane: name } },
     el('div', { class: 'sheet-pane-head' }, el('span', { text: PANE_TITLES[name] }),
@@ -96,8 +100,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const preview = mountSheetPreview(previewHost, { client });
   const log = el('div', { class: 'sheet-log', attrs: { role: 'log', 'aria-label': 'Commands and what they did', tabindex: '0' }, dataset: { sheetLog: '' } });
   const cmdInput = el('input', { attrs: { type: 'text', name: 'sheet-command', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Command', placeholder: 'help' } });
+  const vimMark = el('span', { class: 'sheet-vim-mark', attrs: { title: 'Vim keys are on in the sheet. vim off switches them off.' }, dataset: { sheetVim: '' }, text: 'VIM' });
   const cmd = el('form', { class: 'sheet-cmd', attrs: { 'aria-label': 'Command line', novalidate: true }, dataset: { sheetCmd: '' }, on: { submit: (e) => { e.preventDefault(); const text = cmdInput.value; cmdInput.value = ''; run(text); } } },
-    el('span', { class: 'sheet-cmd-prompt', attrs: { 'aria-hidden': 'true' }, text: '>' }), cmdInput);
+    el('span', { class: 'sheet-cmd-prompt', attrs: { 'aria-hidden': 'true' }, text: '>' }), cmdInput, vimMark);
   const tabs = el('div', { class: 'sheet-tabs', attrs: { role: 'tablist', 'aria-label': 'Pane' } },
     ...PANES.map((name) => el('button', { attrs: { type: 'button', role: 'tab' }, dataset: { tab: name }, text: PANE_TITLES[name], on: { click: () => show(name) } })));
   const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
@@ -118,6 +123,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     panes.classList.toggle('is-plain', !formOn);
     panes.classList.toggle('is-zoomed', zoomed && formOn);
     panes.dataset.tab = tab;
+    panes.classList.toggle('is-vim', vimOn);
+    vimMark.hidden = !vimOn;
+    vimMark.textContent = vimPending ? `VIM ${vimPending}` : 'VIM';
     for (const b of tabs.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
   }
   function show(name) { tab = name; prefs?.set('sheetTab', tab); layout(); }
@@ -170,6 +178,14 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
     if (c.verb === 'focus') { focusPane(c.pane); return; }
     if (c.verb === 'zoom') { say(zoom(c.pane ?? (paneInUse() === 'term' ? 'sheet' : paneInUse()))); return; }
+    if (c.verb === 'vim') {
+      if (c.on !== null) { vimOn = c.on; vimPending = ''; prefs?.set('sheetVim', vimOn); layout(); }
+      say(vimOn ? 'Vim keys are on in the sheet. vim off switches them off.' : 'Vim keys are off. vim on switches them on.');
+      if (c.on !== false) for (const [k, what] of VIM_KEYS) line(`${k.padEnd(12)} ${what}`);
+      if (c.on) focusPane('sheet');
+      return;
+    }
+    if (c.verb === 'find') { lastFind = c.text; say(find(false)); if (vimOn) focusPane('sheet'); return; }
     if (c.verb === 'undo') { if (!undo.length) { say({ ok: false, text: 'There is nothing to take back.' }); return; } undoLast(); say('Taken back.'); return; }
     if (c.verb === 'discard') { if (!drafts.has(current)) { say({ ok: false, text: `${current} has no edits.` }); return; } discard(); say(`${current}: edits dropped.`); return; }
     if (c.verb === 'apply') {
@@ -182,6 +198,37 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (c.verb === 'clear') { renderForm(true); say('The form is empty.'); return; }
     if (c.verb === 'set') { fillForm(c.values); say(`Set ${Object.keys(c.values).join(', ')}.`); return; }
     if (c.verb === 'add') { if (Object.keys(c.values).length) { renderForm(true); fillForm(c.values); } say(addFromForm({ focus: false })); }
+  }
+  /** Go to the next cell holding what was last searched for. */
+  function find(back) {
+    if (!lastFind) return { ok: false, text: 'Nothing has been searched for: /TEXT or find TEXT.' };
+    const at = findCell(rowsNow().map((r) => r.map(cellText)), sel, lastFind, back);
+    if (!at) return { ok: false, text: `"${lastFind}" is not in ${current}.` };
+    moveTo(at.r, at.c);
+    return `"${lastFind}": row ${at.r + 1}, ${cellText(rowsNow()[0][at.c])}.`;
+  }
+  /** One vim key in the grid. True when it was taken. */
+  function vim(e) {
+    const got = vimKey(vimPending, e.key);
+    const was = vimPending;
+    vimPending = got.pending;
+    if (was !== vimPending) layout();
+    const a = got.action;
+    if (!a) return got.ours;
+    const rows = rowsNow();
+    if (a.do === 'move') moveTo(sel.r + a.by[0], sel.c + a.by[1]);
+    else if (a.do === 'rowStart') moveTo(sel.r, 0);
+    else if (a.do === 'rowEnd') moveTo(sel.r, (rows[0]?.length ?? 1) - 1);
+    else if (a.do === 'row') moveTo(a.row === 'last' ? Math.max(1, rows.length - 1) : a.row, sel.c);
+    else if (a.do === 'edit') startEdit(a.empty ? '' : null, { select: false });
+    else if (a.do === 'clear') edit((r) => setCell(r, sel.r, sel.c, ''));
+    else if (a.do === 'deleteRow') { if (!deleteButton.disabled) deleteButton.click(); }
+    else if (a.do === 'addRow') { if (writable()) { const at = Math.min(sel.r + a.by, rows.length); edit((r) => insertRow(r, at), { r: at, c: sel.c }); } }
+    else if (a.do === 'undo') { echo('undo'); undoLast(); }
+    else if (a.do === 'search') { focusPane('term'); cmdInput.value = '/'; }
+    else if (a.do === 'next') say(find(a.back));
+    else if (a.do === 'command') focusPane('term');
+    return true;
   }
   cmdInput.addEventListener('keydown', (e) => {
     if (e.key === 'Tab' && !e.shiftKey && cmdInput.value.trim()) {
@@ -440,7 +487,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     render();
   }
 
-  function startEdit(text = null) {
+  function startEdit(text = null, { select = true } = {}) {
     const rows = rowsNow();
     const td = cellAt(sel.r, sel.c);
     if (!td || !writable() || lockedColumn(rows[0][sel.c]) || editor) return;
@@ -452,10 +499,10 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     editor = { input, r: sel.r, c: sel.c };
     td.replaceChildren(input);
     input.focus();
-    if (text === null) input.select();
+    if (text === null && select) input.select();
     input.addEventListener('keydown', (e) => {
       e.stopPropagation();
-      if (e.key === 'Enter') { e.preventDefault(); commit({ r: sel.r + 1, c: sel.c }); } else if (e.key === 'Tab') { e.preventDefault(); commit({ r: sel.r, c: sel.c + (e.shiftKey ? -1 : 1) }); } else if (e.key === 'Escape') { e.preventDefault(); editor = null; render(); scroll.focus({ preventScroll: true }); }
+      if (e.key === 'Enter') { e.preventDefault(); commit({ r: sel.r + 1, c: sel.c }); } else if (e.key === 'Tab') { e.preventDefault(); commit({ r: sel.r, c: sel.c + (e.shiftKey ? -1 : 1) }); } else if (e.key === 'Escape') { e.preventDefault(); if (vimOn) commit(); else { editor = null; render(); scroll.focus({ preventScroll: true }); } }
     });
     input.addEventListener('paste', (e) => e.stopPropagation());
     input.addEventListener('copy', (e) => e.stopPropagation());
@@ -486,6 +533,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); undoLast(); return; }
     if (e.altKey && !mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); e.stopPropagation(); move(e.key === 'ArrowUp' ? -1 : 1); return; }
     if (mod || e.altKey) return; // copy, paste, save: theirs
+    if (vimOn && formOn && vim(e)) { e.preventDefault(); e.stopPropagation(); return; }
     if (step) {
       const rows = rowsNow();
       if (e.key === 'Tab' && ((step[1] < 0 && sel.c === 0) || (step[1] > 0 && sel.c === (rows[0]?.length ?? 1) - 1))) return; // Tab leaves the grid at its edges

@@ -699,6 +699,8 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-cmd:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .sheet-cmd input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; padding: 4px 0; outline: none; }
 .sheet-cmd-prompt { color: var(--color-text-muted); }
+.sheet-vim-mark { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.75rem; font-weight: 700; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: 4px; white-space: nowrap; }
+.sheet-vim-mark[hidden] { display: none; }
 .sheet-pane-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
 .sheet-pane-head button { font-size: 0.9rem; padding: 0 var(--space-1); text-decoration: none; }
 .sheet-tabs { grid-area: tabs; display: none; gap: var(--space-1); }

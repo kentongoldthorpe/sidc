@@ -60,4 +60,15 @@ describe('a command typed in the Sheets workspace', () => {
     assert.deepEqual(tab('add label=1/A '), { text: 'add label=1/A ', options: ['sidc', 'higherFormation', 'type', 'task', 'purpose', 'mgrs'] });
     assert.deepEqual(tab('zz'), { text: 'zz', options: [] });
   });
+
+  it('find and vim (D129)', () => {
+    assert.deepEqual(parseCommand('find tank platoon', ctx), { verb: 'find', text: 'tank platoon' });
+    assert.deepEqual(parseCommand('/1/A', ctx), { verb: 'find', text: '1/A' });
+    assert.match(parseCommand('find', ctx).error, /find TEXT/);
+    assert.deepEqual(parseCommand('vim on', ctx), { verb: 'vim', on: true });
+    assert.deepEqual(parseCommand('vim off', ctx), { verb: 'vim', on: false });
+    assert.deepEqual(parseCommand('vim', ctx), { verb: 'vim', on: null });
+    assert.match(parseCommand('vim maybe', ctx).error, /vim on, or vim off/);
+    assert.equal(completeCommand('vim o', ctx).options.join(' '), 'on off');
+  });
 });

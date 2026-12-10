@@ -333,4 +333,87 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     await waitFor(() => t.host.querySelector('[data-preview-picture] svg, [data-preview-picture] img'));
     assert.match(t.host.querySelector('[data-preview-title]').textContent, /Row 2 of ORBAT_21_BDE/);
   });
+
+  it('vim keys in the sheet are off until "vim on" is typed in the terminal, and "vim off" puts typing back (D129)', async () => {
+    const t = await start();
+    t.pick('ORBAT_21_BDE');
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const input = cmd.querySelector('input[name="sheet-command"]');
+    const mark = t.host.querySelector('[data-sheet-vim]');
+    const type = (text) => { input.value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+    const at = () => { const td = t.grid.querySelector('td.is-selected, td[aria-selected="true"]'); return [Number(td.dataset.r), Number(td.dataset.c)]; };
+    const label = t.column('label');
+    // off: a letter starts typing, as before
+    assert.equal(mark.hidden, true);
+    t.click(1, label);
+    press(t.grid, 'j');
+    assert.equal(t.grid.querySelector('input.sheet-editor').value, 'j');
+    press(t.grid.querySelector('input.sheet-editor'), 'Escape');
+    assert.equal(t.cell(1, label).textContent, '1 BN');
+    // on: said, marked beside the command line, and the sheet has the keys
+    type('vim on');
+    assert.equal(mark.hidden, false);
+    assert.equal(document.activeElement, t.grid);
+    t.click(1, label);
+    press(t.grid, 'j');
+    assert.equal(t.grid.querySelector('input.sheet-editor'), null, 'j moves, it does not type');
+    assert.deepEqual(at(), [2, label]);
+    press(t.grid, 'k'); press(t.grid, 'l');
+    assert.deepEqual(at(), [1, label + 1]);
+    press(t.grid, '0');
+    assert.deepEqual(at(), [1, 0]);
+    press(t.grid, 'G');
+    assert.equal(at()[0], 2, 'the last row');
+    press(t.grid, 'g');
+    assert.match(mark.textContent, /VIM g/, 'a key that waits for another is shown');
+    press(t.grid, 'g');
+    assert.equal(at()[0], 1);
+    // i types keeping the text, Escape keeps what was typed; c starts empty; u takes back
+    t.click(1, label);
+    press(t.grid, 'i');
+    let editor = t.grid.querySelector('input.sheet-editor');
+    assert.equal(editor.value, '1 BN');
+    editor.value = '1 BN (+)';
+    press(editor, 'Escape');
+    assert.equal(t.cell(1, label).textContent, '1 BN (+)');
+    press(t.grid, 'u');
+    assert.equal(t.cell(1, label).textContent, '1 BN');
+    press(t.grid, 'c');
+    editor = t.grid.querySelector('input.sheet-editor');
+    assert.equal(editor.value, '');
+    editor.value = 'A BN';
+    press(editor, 'Enter');
+    assert.equal(t.cell(1, label).textContent, 'A BN');
+    // x empties, o adds a row below, dd deletes it
+    t.click(2, label);
+    press(t.grid, 'x');
+    assert.equal(t.cell(2, label).textContent, '');
+    press(t.grid, 'u');
+    const rows = () => t.grid.querySelectorAll('tbody tr').length;
+    const before = rows();
+    press(t.grid, 'o');
+    assert.equal(rows(), before + 1);
+    assert.equal(at()[0], 3);
+    press(t.grid, 'd'); press(t.grid, 'd');
+    assert.equal(rows(), before);
+    // / goes to the command line to search; n goes on to the next
+    t.click(1, label);
+    press(t.grid, '/');
+    assert.equal(document.activeElement, input);
+    assert.equal(input.value, '/');
+    type('/2 BN');
+    assert.deepEqual(at(), [2, label]);
+    assert.equal(document.activeElement, t.grid);
+    press(t.grid, 'n');
+    assert.deepEqual(at(), [2, label], 'the only match: round to itself');
+    type('find howitzer');
+    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /"howitzer" is not in ORBAT_21_BDE/);
+    // off again
+    type('vim off');
+    assert.equal(mark.hidden, true);
+    t.click(1, label);
+    press(t.grid, 'j');
+    assert.equal(t.grid.querySelector('input.sheet-editor').value, 'j');
+    press(t.grid.querySelector('input.sheet-editor'), 'Escape');
+  });
 });
