@@ -28,7 +28,7 @@ export function type(input, text) {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-export const press = (el, key) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+export const press = (el, key, more = {}) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, ...more }));
 export const texts = (root, selector) => [...root.querySelectorAll(selector)].map((el) => el.textContent.trim());
 
 /** In-memory storage that can be switched to fail, like a stopped serve.ps1 or full browser storage. */

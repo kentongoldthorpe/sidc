@@ -38,7 +38,7 @@ export const SYMBOL_WORDS = Object.freeze({
   sizes: Object.freeze(['team', 'squad', 'section', 'platoon', 'company', 'battalion', 'regiment', 'brigade', 'division']),
   kinds: Object.freeze(['infantry', 'mech infantry', 'motorized infantry', 'armor', 'recon', 'antitank', 'artillery', 'sp artillery', 'rocket artillery', 'mortar', 'air defense', 'engineer', 'aviation', 'signal', 'medical', 'maintenance', 'supply']),
 });
-const HINT = `write a side (${SYMBOL_WORDS.sides.join(', ')}), a kind (${SYMBOL_WORDS.kinds.join(', ')}), a size (${SYMBOL_WORDS.sizes.join(', ')}) and hq if it is one: "hostile armor platoon"; or a 20-digit code`;
+const HINT = `write a side, a kind, a size, and hq if it is one ("hostile armor platoon"), or a 20-digit code. Kinds: ${SYMBOL_WORDS.kinds.join(', ')}`;
 
 /** Does this look like words for a symbol (not a code)? */
 export const isSymbolWords = (text) => /^[a-z]/i.test(String(text ?? '').trim());

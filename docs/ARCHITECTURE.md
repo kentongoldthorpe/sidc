@@ -315,6 +315,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Entry form** (D127): `src/adapters/files/sheet-form.js` (pure) describes each column of a sheet for the form; `sheets-view.js` draws the form above the grid and adds a row that `session.planSheets` finds no problem in.
 
+**Four panes and the terminal** (D128): `src/adapters/files/sheet-command.js` (pure) reads a typed line into a command (`parseCommand`), writes the form as its command (`commandFor`) and finishes a word (`completeCommand`); `src/adapters/files/sheet-preview.js` (pure) says what to draw for a row (`previewOf`: symbol, shape, place, ring or cells); `src/adapters/ui/views/sheet-preview-view.js` draws it, asking the application for the symbol (`symbol.preview`). `sheets-view.js` lays the panes out and runs commands through the same functions the buttons call; nothing reaches the project except through `session.planSheets` and `session.applySheets`, as before. The layouts are CSS container queries on the Sheets board, so they follow the board's width, not the window's.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.

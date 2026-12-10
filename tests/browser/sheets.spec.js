@@ -248,4 +248,89 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
     assert.equal(form.hidden, true);
   });
+
+  it('the terminal drives the same things as the clicks, and every click is echoed as its command (D128)', async () => {
+    const t = await start();
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const input = cmd.querySelector('input[name="sheet-command"]');
+    const log = () => texts(t.host, '[data-sheet-log] .sheet-log-line');
+    const type = async (text) => { input.value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await waitFor(() => log().includes(`> ${text}`)); };
+    await type('go systems');
+    assert.equal(t.host.querySelector('select').value, 'Systems');
+    assert.match(log().at(-1), /^Systems: 0 rows\.$/);
+    // a wrong value is refused with the reason; nothing is added
+    await type('add name=Tank gun role=laser maxRange=4 km');
+    assert.ok(t.host.querySelector('[data-sheet-log] .sheet-log-line.is-problem'), 'said in the log as a problem');
+    assert.equal(t.grid.querySelectorAll('tbody tr').length, 1);
+    await type('add name=Tank gun role=direct maxRange=4 km');
+    assert.equal(t.cell(1, t.column('name')).textContent, 'Tank gun');
+    // set fills the form without adding; the preview shows what the row would be
+    await type('set name=ATGM maxRange=5 km');
+    assert.equal(t.host.querySelector('input[data-form-field="name"]').value, 'ATGM');
+    await waitFor(() => /The row in the form/.test(t.host.querySelector('[data-preview-title]').textContent));
+    assert.match(t.host.querySelector('[data-preview-cells]').textContent, /ATGM/);
+    // Tab finishes a word; Up brings the last command back; Escape goes to the sheet
+    input.value = 'go sys';
+    press(input, 'Tab');
+    assert.equal(input.value.trim(), 'go Systems');
+    input.value = '';
+    press(input, 'ArrowUp');
+    assert.equal(input.value, 'set name=ATGM maxRange=5 km');
+    input.value = '';
+    // a click says what it was
+    t.host.querySelector('[data-sheet-form-clear]').click();
+    assert.equal(log().at(-1), '> clear');
+    t.pick('Types');
+    assert.ok(log().includes('> go Types'));
+    await type('frobnicate');
+    assert.ok(t.host.querySelector('[data-sheet-log] .sheet-log-line:last-child').classList.contains('is-problem'), 'an unknown word is said, not guessed');
+    // apply from the command line opens the same list of changes
+    await type('apply');
+    await waitFor(() => dialog());
+    dialog().querySelector('[data-sheet-apply-go]').click();
+    await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
+  });
+
+  it('four panes: a pane can have the whole space, one tab is shown where there is no room, and keys go between them (D128)', async () => {
+    const t = await start();
+    t.pick('Systems');
+    const panes = t.host.querySelector('[data-sheet-panes]');
+    const shown = () => ['form', 'preview', 'sheet', 'term'].filter((n) => panes.querySelector(`[data-pane="${n}"]`).getBoundingClientRect().height > 0);
+    assert.deepEqual(shown(), ['form', 'preview', 'sheet', 'term']);
+    panes.querySelector('[data-zoom="sheet"]').click();
+    assert.ok(panes.classList.contains('is-zoomed'));
+    assert.deepEqual(shown(), ['sheet']);
+    assert.ok(t.host.querySelector('[data-sheet-cmd]').getBoundingClientRect().height > 0, 'the command line stays');
+    panes.querySelector('[data-zoom="sheet"]').click();
+    assert.deepEqual(shown(), ['form', 'preview', 'sheet', 'term']);
+    // keys: Alt+1 the form, Alt+3 the command line, : from the grid, Alt+Z zoom
+    press(t.host.querySelector('.sheet-board-inner'), '1', { altKey: true });
+    assert.equal(document.activeElement.dataset.formField, 'name');
+    press(document.activeElement, '3', { altKey: true });
+    assert.equal(document.activeElement.name, 'sheet-command');
+    press(document.activeElement, 'Escape');
+    assert.equal(document.activeElement, t.grid);
+    press(t.grid, ':');
+    assert.equal(document.activeElement.name, 'sheet-command');
+    press(document.activeElement, 'z', { altKey: true });
+    assert.deepEqual(shown(), ['term']);
+    press(document.activeElement, 'z', { altKey: true });
+    // a tab is the pane shown when there is room for one
+    panes.querySelector('[data-tab="preview"]').click();
+    assert.equal(panes.dataset.tab, 'preview');
+    assert.equal(panes.querySelector('[data-tab="preview"]').getAttribute('aria-selected'), 'true');
+    // switched off: the sheet alone
+    const toggle = t.host.querySelector('input[name="sheet-form"]');
+    toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.deepEqual(shown(), ['sheet']);
+    assert.equal(t.host.querySelector('[data-sheet-cmd]').getBoundingClientRect().height, 0);
+  });
+
+  it('the preview draws the row being looked at: a symbol for a unit, said plainly when it cannot (D128)', async () => {
+    const t = await start();
+    t.pick('ORBAT_21_BDE');
+    t.click(1, t.column('label'));
+    await waitFor(() => t.host.querySelector('[data-preview-picture] svg, [data-preview-picture] img'));
+    assert.match(t.host.querySelector('[data-preview-title]').textContent, /Row 2 of ORBAT_21_BDE/);
+  });
 });

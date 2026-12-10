@@ -6,6 +6,12 @@
 // The entry form (D127) is the top half: a box for each column with an example and what it takes; a
 // row that reads without a mistake is added to the grid below, which stays the place to edit.
 //
+// Four panes (D128), each with one job and one place: the form (top left), the preview of the row being
+// typed (top right), the sheet (bottom left), the terminal (bottom right) where a row or a move can be
+// typed as a command and every click is written as the command it was. Alt+1 form, Alt+2 sheet,
+// Alt+3 terminal (":" in the grid goes there too), Alt+Z gives the pane in use the whole space.
+// Narrower, the sheet and terminal share the bottom as tabs; narrower still, all four are tabs.
+//
 // Keys: arrows move; Enter or F2 (or typing) edits; Enter then goes down, Tab right; Escape gives up the
 // edit; Delete empties the cell; Alt+Up and Alt+Down move the row; Ctrl+Z takes back the last edit; copy and paste work with a spreadsheet's
 // blocks (tabs between cells, lines between rows).
@@ -15,6 +21,9 @@ import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, p
 import { editCount, changeRows } from './plan-preview.js';
 import { columnChoices } from '../../files/sheet-choices.js';
 import { formFields, formRow } from '../../files/sheet-form.js';
+import { previewOf } from '../../files/sheet-preview.js';
+import { parseCommand, commandFor, completeCommand, COMMANDS, PANES } from '../../files/sheet-command.js';
+import { mountSheetPreview } from './sheet-preview-view.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
 const lower = (s) => String(s ?? '').trim().toLowerCase();
@@ -39,16 +48,16 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   let checkTimer = 0;
   const doc = root.ownerDocument;
 
-  const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { commit(); current = select.value; prefs?.set('sheet', current); sel = { r: 1, c: 0 }; render(); } } });
+  const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { echo(`go ${select.value}`); goSheet(select.value); } } });
   const button = (text, on, extra = {}) => el('button', { attrs: { type: 'button' }, text, on: { click: on }, ...extra });
   const addButton = button('Add row', () => edit((rows) => insertRow(rows, sel.r + 1), { r: Math.min(sel.r + 1, rowsNow().length), c: sel.c }), { dataset: { sheetAddRow: '' } });
   const deleteButton = button('Delete row', () => edit((rows) => deleteRow(rows, sel.r)), { dataset: { sheetDeleteRow: '' } });
   const move = (by) => edit((rows) => moveRow(rows, sel.r, by), { r: sel.r + by, c: sel.c });
   const upButton = button('Move up', () => move(-1), { dataset: { sheetMoveUp: '' }, attrs: { type: 'button', title: 'Alt+Up' } });
   const downButton = button('Move down', () => move(1), { dataset: { sheetMoveDown: '' }, attrs: { type: 'button', title: 'Alt+Down' } });
-  const undoButton = button('Undo', () => undoLast(), { dataset: { sheetUndo: '' } });
-  const discardButton = button('Discard edits', () => discard(), { dataset: { sheetDiscard: '' } });
-  const applyButton = button('Check and apply…', () => check(), { class: 'primary', dataset: { sheetApply: '' } });
+  const undoButton = button('Undo', () => { echo('undo'); undoLast(); }, { dataset: { sheetUndo: '' } });
+  const discardButton = button('Discard edits', () => { echo('discard'); discard(); }, { dataset: { sheetDiscard: '' } });
+  const applyButton = button('Check and apply…', () => { echo('apply'); check(); }, { class: 'primary', dataset: { sheetApply: '' } });
   const status = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { sheetStatus: '' } });
   const alert = el('div', { class: 'alert', attrs: { role: 'alert' }, dataset: { sheetAlert: '' } });
   const problemList = el('ul', { class: 'import-problems', dataset: { sheetProblems: '' } });
@@ -59,25 +68,140 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   // D127: the entry form. One row per column: its name and a box, an example, what it is and takes.
   let formOn = prefs?.get('sheetForm', true) ?? true;
   let formFor = null; // the sheet (and its columns) the form was drawn for
-  const formToggle = el('label', { class: 'check' }, el('input', { attrs: { type: 'checkbox', name: 'sheet-form' }, on: { change: (e) => { formOn = e.target.checked; prefs?.set('sheetForm', formOn); renderForm(true); } } }), el('span', { text: 'Entry form' }));
+  const formToggle = el('label', { class: 'check' }, el('input', { attrs: { type: 'checkbox', name: 'sheet-form' }, on: { change: (e) => { formOn = e.target.checked; prefs?.set('sheetForm', formOn); layout(); renderForm(true); } } }), el('span', { text: 'Form, preview and terminal' }));
   formToggle.querySelector('input').checked = formOn;
   const formBody = el('tbody', {});
   const formSay = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { sheetFormStatus: '' } });
   const formLists = el('div', { attrs: { hidden: true } });
-  const form = el('form', { class: 'sheet-form', attrs: { 'aria-label': 'Add a row', novalidate: true }, dataset: { sheetForm: '' }, on: { submit: (e) => { e.preventDefault(); addFromForm(); } } },
+  const form = el('form', { class: 'sheet-form', attrs: { 'aria-label': 'Add a row', novalidate: true }, dataset: { sheetForm: '' }, on: { submit: (e) => { e.preventDefault(); echo(commandFor(formValues())); say(addFromForm()); }, input: (e) => { if (e.target.dataset?.formField) clearProblem(e.target); previewSoon(); } } },
     el('div', { class: 'actions' },
       el('button', { class: 'primary', attrs: { type: 'submit' }, dataset: { sheetFormAdd: '' }, text: 'Add this row' }),
-      el('button', { attrs: { type: 'button' }, dataset: { sheetFormClear: '' }, text: 'Clear', on: { click: () => renderForm(true) } }),
+      el('button', { attrs: { type: 'button' }, dataset: { sheetFormClear: '' }, text: 'Clear', on: { click: () => { echo('clear'); renderForm(true); } } }),
       formSay),
     el('table', { class: 'sheet-form-table' },
       el('thead', {}, el('tr', {}, el('th', { attrs: { scope: 'col' }, text: 'Fill in' }), el('th', { attrs: { scope: 'col' }, text: 'Example' }), el('th', { attrs: { scope: 'col' }, text: 'What it is, and what it takes' }))),
       formBody),
     formLists);
   const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
+  // ---- the panes ----
+  let tab = prefs?.get('sheetTab', 'sheet') ?? 'sheet'; // the pane shown where there is room for one (or two)
+  let zoomed = false;
+  const PANE_TITLES = { form: 'Form', preview: 'Preview', sheet: 'Sheet', term: 'Terminal' };
+  const pane = (name, label, ...children) => el('section', { class: `sheet-pane sheet-pane-${name}`, attrs: { 'aria-label': label }, dataset: { pane: name } },
+    el('div', { class: 'sheet-pane-head' }, el('span', { text: PANE_TITLES[name] }),
+      el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Zoom the ${PANE_TITLES[name].toLowerCase()} pane`, title: 'Give this pane the whole space, or put it back (Alt+Z)' }, dataset: { zoom: name }, text: '⤢', on: { click: () => zoom(name) } })),
+    ...children);
+  const formNone = el('p', { class: 'hint', dataset: { sheetFormNone: '' } });
+  const previewHost = el('div', { class: 'sheet-preview', dataset: { sheetPreview: '' } });
+  const preview = mountSheetPreview(previewHost, { client });
+  const log = el('div', { class: 'sheet-log', attrs: { role: 'log', 'aria-label': 'Commands and what they did', tabindex: '0' }, dataset: { sheetLog: '' } });
+  const cmdInput = el('input', { attrs: { type: 'text', name: 'sheet-command', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Command', placeholder: 'help' } });
+  const cmd = el('form', { class: 'sheet-cmd', attrs: { 'aria-label': 'Command line', novalidate: true }, dataset: { sheetCmd: '' }, on: { submit: (e) => { e.preventDefault(); const text = cmdInput.value; cmdInput.value = ''; run(text); } } },
+    el('span', { class: 'sheet-cmd-prompt', attrs: { 'aria-hidden': 'true' }, text: '>' }), cmdInput);
+  const tabs = el('div', { class: 'sheet-tabs', attrs: { role: 'tablist', 'aria-label': 'Pane' } },
+    ...PANES.map((name) => el('button', { attrs: { type: 'button', role: 'tab' }, dataset: { tab: name }, text: PANE_TITLES[name], on: { click: () => show(name) } })));
+  const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
+    tabs,
+    pane('form', 'Entry form', form, formNone),
+    pane('preview', 'Preview of the row', previewHost),
+    pane('sheet', 'Sheet',
+      el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
+      alert, problemList, status, note, scroll),
+    pane('term', 'Terminal', log),
+    cmd);
   root.replaceChildren(el('div', { class: 'sheet-board-inner' },
     el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton, formToggle),
-    el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Leave id empty on a new row. Nothing changes until Check and apply, which lists every change first.' }),
-    form, alert, problemList, status, note, scroll, choices));
+    panes, choices));
+
+  /** Which panes show: all four, the sheet alone (switched off), or one (zoomed, or no room for more). */
+  function layout() {
+    panes.classList.toggle('is-plain', !formOn);
+    panes.classList.toggle('is-zoomed', zoomed && formOn);
+    panes.dataset.tab = tab;
+    for (const b of tabs.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  }
+  function show(name) { tab = name; prefs?.set('sheetTab', tab); layout(); }
+  /** Go to a pane: it is shown (where only one is), and typing goes to it. */
+  function focusPane(name) {
+    show(name);
+    if (name === 'form') (formBody.querySelector('input') ?? panes.querySelector('[data-pane="form"]')).focus?.();
+    else if (name === 'sheet') scroll.focus({ preventScroll: true });
+    else if (name === 'term') cmdInput.focus();
+  }
+  const paneInUse = () => (cmd.contains(doc.activeElement) ? 'term' : doc.activeElement?.closest?.('[data-pane]')?.dataset.pane ?? tab);
+  function zoom(name = null) {
+    const target = name ?? paneInUse();
+    zoomed = !(zoomed && tab === target);
+    show(target);
+    return zoomed ? `${PANE_TITLES[target]} has the whole space. zoom puts it back.` : 'All four panes.';
+  }
+
+  // ---- the terminal ----
+  const history = [];
+  let historyAt = 0;
+  function line(text, cls = '') {
+    log.append(el('div', { class: `sheet-log-line${cls ? ` ${cls}` : ''}`, text }));
+    while (log.childElementCount > 300) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
+  }
+  /** A command, as typed or as the click that did the same. */
+  const echo = (text) => line(`> ${text}`, 'is-command');
+  /** What it did: { ok, text } or plain text. */
+  const say = (result) => { if (!result) return; const r = typeof result === 'string' ? { ok: true, text: result } : result; if (r.text) line(r.text, r.ok ? '' : 'is-problem'); };
+  const fieldColumns = () => (writable() && rowsNow().length ? formFields(current, rowsNow()[0]).map((x) => x.column) : []);
+  const context = () => ({ sheets: list.map((s) => s.name), columns: fieldColumns() });
+
+  function goSheet(name) {
+    commit(null, { focus: false });
+    current = name;
+    prefs?.set('sheet', current);
+    sel = { r: 1, c: 0 };
+    render();
+  }
+  async function run(text) {
+    const c = parseCommand(text, context());
+    if (c.verb === 'none') return;
+    echo(text.trim());
+    history.push(text.trim());
+    historyAt = history.length;
+    if (c.error) { say({ ok: false, text: c.error }); return; }
+    if (c.verb === 'help') { for (const [word, what] of COMMANDS) line(`${word.padEnd(30)} ${what}`); line('Tab finishes a word. Up and Down bring back earlier commands. Escape goes to the sheet.'); return; }
+    if (c.verb === 'sheets') { say(list.map((s) => s.name).join('  ')); return; }
+    if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
+    if (c.verb === 'focus') { focusPane(c.pane); return; }
+    if (c.verb === 'zoom') { say(zoom(c.pane ?? (paneInUse() === 'term' ? 'sheet' : paneInUse()))); return; }
+    if (c.verb === 'undo') { if (!undo.length) { say({ ok: false, text: 'There is nothing to take back.' }); return; } undoLast(); say('Taken back.'); return; }
+    if (c.verb === 'discard') { if (!drafts.has(current)) { say({ ok: false, text: `${current} has no edits.` }); return; } discard(); say(`${current}: edits dropped.`); return; }
+    if (c.verb === 'apply') {
+      if (!pendingCount()) { say({ ok: false, text: 'There are no edits to apply.' }); return; }
+      await check();
+      say(dialog.open ? 'The changes are listed: Apply or Cancel.' : { ok: !problems.length, text: alert.textContent || status.dataset.done || '' });
+      return;
+    }
+    if (form.hidden) { say({ ok: false, text: `${current ?? 'This sheet'} has no form: its rows are changed in the grid.` }); return; }
+    if (c.verb === 'clear') { renderForm(true); say('The form is empty.'); return; }
+    if (c.verb === 'set') { fillForm(c.values); say(`Set ${Object.keys(c.values).join(', ')}.`); return; }
+    if (c.verb === 'add') { if (Object.keys(c.values).length) { renderForm(true); fillForm(c.values); } say(addFromForm({ focus: false })); }
+  }
+  cmdInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey && cmdInput.value.trim()) {
+      e.preventDefault();
+      const sheetsNow = edited();
+      const done = completeCommand(cmdInput.value, { ...context(), choicesFor: (column) => columnChoices(current, column, sheetsNow, null) });
+      cmdInput.value = done.text;
+      if (done.options.length) line(done.options.join('  '), 'is-options');
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      if (!history.length) return;
+      e.preventDefault();
+      historyAt = Math.max(0, Math.min(history.length, historyAt + (e.key === 'ArrowUp' ? -1 : 1)));
+      cmdInput.value = history[historyAt] ?? '';
+    } else if (e.key === 'Escape') { e.preventDefault(); focusPane('sheet'); }
+  });
+  root.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || !formOn) return;
+    const to = { 1: 'form', 2: 'sheet', 3: 'term' }[e.key];
+    if (to) { e.preventDefault(); e.stopPropagation(); focusPane(to); } else if (e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); zoom(); }
+  });
 
   // ---- the dialog: what the edits change ----
   const dialogNote = el('p', { class: 'hint', dataset: { sheetDialogNote: '' } });
@@ -128,7 +252,8 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   function renderForm(clear = false) {
     const rows = rowsNow();
     form.hidden = !formOn || !writable() || !rows.length || lower(current) === 'config'; // settings are changed in their rows, not added
-    if (form.hidden) { formFor = null; return; }
+    formNone.textContent = form.hidden && current ? `${current} has no form: ${sheet()?.readOnly ? 'it is to read' : 'its rows are changed in the grid'}.` : '';
+    if (form.hidden) { formFor = null; previewSoon(); return; }
     const key = `${current}\n${rows[0].map((h) => cellText(h)).join('\t')}`;
     if (key === formFor && !clear) return;
     formFor = key;
@@ -142,19 +267,44 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       if (offered?.length) { lists.push(el('datalist', { attrs: { id: `${id}-list` } }, ...offered.map((value) => el('option', { attrs: { value } })))); input.setAttribute('list', `${id}-list`); }
       return el('tr', { dataset: { formRow: x.column } },
         el('td', { class: 'sheet-form-field' }, el('div', {}, el('label', { attrs: { for: id }, text: `${x.title}${x.needed ? ' *' : ''}` }), input, el('p', { class: 'alert', attrs: { id: `${id}-problem` }, dataset: { formProblem: x.column } }))),
-        el('td', { class: 'sheet-form-example' }, x.example ? el('button', { class: 'link', attrs: { type: 'button', title: 'Put this example in the box' }, text: x.example, on: { click: () => { input.value = x.example; input.focus(); } } }) : null),
+        el('td', { class: 'sheet-form-example' }, x.example ? el('button', { class: 'link', attrs: { type: 'button', title: 'Put this example in the box' }, text: x.example, on: { click: () => { input.value = x.example; input.focus(); previewSoon(); } } }) : null),
         el('td', { class: 'sheet-form-what', attrs: { id: `${id}-what` } }, el('span', { text: x.what }), el('span', { class: 'sheet-form-takes', text: x.takes })));
     }));
     formLists.replaceChildren(...lists);
+    previewSoon();
+  }
+  /** A box typed in again: its mistake is no longer what it says. */
+  const clearProblem = (input) => { const p = formBody.querySelector(`[data-form-problem="${CSS.escape(input.dataset.formField)}"]`); if (p) p.textContent = ''; };
+  const formInputs = () => [...formBody.querySelectorAll('input[data-form-field]')];
+  const formValues = () => Object.fromEntries(formInputs().map((i) => [i.dataset.formField, i.value]));
+  /** Put text in the form's boxes (a command's COLUMN=TEXT). */
+  function fillForm(values) {
+    for (const i of formInputs()) { const k = Object.keys(values).find((c) => lower(c) === lower(i.dataset.formField)); if (k) { i.value = values[k]; clearProblem(i); } }
+    previewSoon();
+  }
+  /** D128: draw the row being typed; with the form empty, the row the grid is on. */
+  let previewTimer = 0;
+  function previewSoon() {
+    win.clearTimeout(previewTimer);
+    previewTimer = win.setTimeout(() => {
+      if (destroyed || !formOn) return;
+      const rows = rowsNow();
+      const head = rows[0] ?? [];
+      const typed = form.hidden ? {} : formValues();
+      const fromForm = Object.values(typed).some((v) => v.trim());
+      const row = !fromForm && sel.r < rows.length ? rows[sel.r] : null;
+      const values = fromForm ? typed : row ? Object.fromEntries(head.map((h, i) => [cellText(h), cellText(row[i])]).filter(([c]) => !lockedColumn(c))) : {};
+      preview.show(previewOf(current ?? '', head, values, edited()), fromForm ? 'The row in the form' : `Row ${sel.r + 1} of ${current}`);
+    }, 120);
   }
   /** Read the form as one more row of the sheet; add it if the sheet's own rules find nothing wrong with it. */
-  function addFromForm() {
+  function addFromForm({ focus = true } = {}) {
     commit(null, { focus: false });
     const rows = rowsNow();
-    const inputs = [...formBody.querySelectorAll('input[data-form-field]')];
-    const values = Object.fromEntries(inputs.map((i) => [i.dataset.formField, i.value]));
+    const inputs = formInputs();
+    const values = formValues();
     for (const p of formBody.querySelectorAll('[data-form-problem]')) p.textContent = '';
-    if (!inputs.some((i) => i.value.trim())) { formSay.textContent = 'Nothing is filled in yet.'; return; }
+    if (!inputs.some((i) => i.value.trim())) { formSay.textContent = 'Nothing is filled in yet.'; return { ok: false, text: formSay.textContent }; }
     const row = formRow(rows[0], values);
     const at = rows.length; // the new row's place; the sheet counts its heading as row 1
     const found = (session.planSheets(edited().map((s) => (s.name === current ? { ...s, rows: [...rows, row] } : s))).problems ?? [])
@@ -167,14 +317,15 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       }
       formSay.textContent = `Not added: ${found.length} thing${found.length === 1 ? '' : 's'} to correct.${general.length ? ` ${general.join('; ')}` : ''}`;
       const first = found.map((p) => inputs.find((i) => i.dataset.formField.toLowerCase() === (p.column ?? '').toLowerCase())).find(Boolean);
-      first?.focus();
-      return;
+      if (focus) first?.focus();
+      return { ok: false, text: `Not added. ${found.map((p) => `${p.column ? `${p.column}: ` : ''}${p.reason}`).join('; ')}` };
     }
     edit((now) => [...now, row], { r: at, c: 0 });
     renderForm(true);
     formSay.textContent = `Added as row ${at + 1} below. Check and apply puts it in the workbook.`;
     cellAt(at, 0)?.scrollIntoView?.({ block: 'nearest' });
-    formBody.querySelector('input')?.focus();
+    if (focus) formBody.querySelector('input')?.focus();
+    return { ok: true, text: `Added as row ${at + 1} of ${current}.` };
   }
 
   function cellState(rows, written, r, c) {
@@ -200,6 +351,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   function render() {
     editor = null;
     if (!sheetNamed(current)) current = list[0]?.name ?? null;
+    layout();
     renderBar();
     renderForm();
     const rows = rowsNow();
@@ -238,6 +390,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     scroll.setAttribute('aria-activedescendant', `sheet-cell-${sel.r}-${sel.c}`);
     deleteButton.disabled = !writable() || sel.r >= rows.length;
     moveButtons();
+    previewSoon();
   }
 
   // ---- editing ----
@@ -338,6 +491,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       if (e.key === 'Tab' && ((step[1] < 0 && sel.c === 0) || (step[1] > 0 && sel.c === (rows[0]?.length ?? 1) - 1))) return; // Tab leaves the grid at its edges
       e.preventDefault(); e.stopPropagation(); moveTo(sel.r + step[0], sel.c + step[1]);
     } else if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); e.stopPropagation(); startEdit(); } else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); edit((rows) => setCell(rows, sel.r, sel.c, '')); } else if (e.key === 'Escape') e.stopPropagation();
+    else if (e.key === ':' && formOn) { e.preventDefault(); e.stopPropagation(); focusPane('term'); }
     else if (e.key.length === 1) { e.preventDefault(); e.stopPropagation(); startEdit(e.key); }
   });
   scroll.addEventListener('paste', (e) => {
@@ -436,6 +590,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       offEvents();
       win.clearTimeout(reloadTimer);
       win.clearTimeout(checkTimer);
+      win.clearTimeout(previewTimer);
       win.removeEventListener('beforeunload', onUnload);
       dialog.remove();
     },
