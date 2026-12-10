@@ -313,6 +313,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Task and purpose** (D126): `src/domain/task-purpose.js` (pure) reads and sets the `Task: … . Purpose: … .` line at the head of a unit's notes; `workbook.js` shows it as the `task` and `purpose` columns of a COA's units sheet.
 
+**Entry form** (D127): `src/adapters/files/sheet-form.js` (pure) describes each column of a sheet for the form; `sheets-view.js` draws the form above the grid and adds a row that `session.planSheets` finds no problem in.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.

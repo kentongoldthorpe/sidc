@@ -378,7 +378,7 @@ function unitFields(cells, changed, original, templates, { reference = false } =
   if (has('label')) f.label = cells.label;
   const mods = MODIFIER_NAMES.filter(has);
   if (mods.length) {
-    f.modifiers = { ...(original?.modifiers ?? {}), ...Object.fromEntries(mods.map((m) => [m, cells[m] ?? ''])) };
+    f.modifiers = { ...(original?.modifiers ?? {}), ...Object.fromEntries(mods.map((m) => [m, m === 'direction' && (cells[m] ?? '') !== '' ? numberOrText(cells[m]) : cells[m] ?? ''])) };
     for (const m of Object.keys(f.modifiers)) if (f.modifiers[m] === '') delete f.modifiers[m];
   }
   if (has('facing')) f.facing = cells.facing === '' ? null : numberOrText(cells.facing);

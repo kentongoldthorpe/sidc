@@ -208,4 +208,44 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     t.typeIn(1, t.column('sidc'), BN);
     await waitFor(() => !t.grid.querySelector('td.is-problem') && t.host.querySelector('[data-sheet-alert]').textContent === '');
   });
+
+  it('the entry form: a box per column with an example and what it takes; a good row goes into the grid, a bad one is named in its box (D127)', async () => {
+    const t = await start();
+    t.pick('Systems');
+    const form = t.host.querySelector('[data-sheet-form]');
+    const box = (name) => form.querySelector(`input[data-form-field="${name}"]`);
+    const set = (name, text) => { box(name).value = text; };
+    assert.equal(form.hidden, false);
+    assert.deepEqual(texts(form, 'tbody label'), ['Name *', 'Role *', 'Maximum range *', 'Minimum range', 'Arc']);
+    assert.match(form.querySelector('[data-form-row="maxRange"]').textContent, /4 km.*How far it reaches.*Metres, or a number and km/);
+    assert.ok(box('role').getAttribute('list'), 'what the column takes is offered');
+    // a mistake: said in its box, nothing added
+    set('name', 'Tank gun'); set('role', 'laser'); set('maxRange', '4 km');
+    form.querySelector('[data-sheet-form-add]').click();
+    assert.match(form.querySelector('[data-form-problem="role"]').textContent, /direct/);
+    assert.match(form.querySelector('[data-sheet-form-status]').textContent, /Not added: 1 thing/);
+    assert.equal(t.grid.querySelectorAll('tbody tr').length, 1, 'only the row to type a new one in');
+    // corrected: the row is in the grid, marked as an edit, and the form is empty again
+    set('role', 'direct');
+    form.querySelector('[data-sheet-form-add]').click();
+    assert.deepEqual([t.cell(1, t.column('name')).textContent, t.cell(1, t.column('maxRange')).textContent], ['Tank gun', '4 km']);
+    assert.ok(t.cell(1, t.column('name')).classList.contains('is-changed'));
+    assert.equal(box('name').value, '');
+    assert.match(form.querySelector('[data-sheet-form-status]').textContent, /Added as row 2 below/);
+    // the example is put in the box by clicking it; the grid is still the place to edit
+    form.querySelector('[data-form-row="name"] .sheet-form-example button').click();
+    assert.equal(box('name').value, 'Tank gun');
+    t.typeIn(1, t.column('maxRange'), '5 km');
+    assert.equal(t.cell(1, t.column('maxRange')).textContent, '5 km');
+    assert.equal(box('name').value, 'Tank gun', 'what is being typed in the form is kept');
+    t.host.querySelector('[data-sheet-apply]').click();
+    await waitFor(() => dialog());
+    dialog().querySelector('[data-sheet-apply-go]').click();
+    await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
+    assert.equal((await t.client.ask('system.list')).value[0].maxRange, 5000);
+    // switched off, the grid has the room
+    const toggle = t.host.querySelector('input[name="sheet-form"]');
+    toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
+    assert.equal(form.hidden, true);
+  });
 });

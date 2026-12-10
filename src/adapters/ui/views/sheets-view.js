@@ -3,6 +3,9 @@
 // until "Check and apply", which reads them exactly as an edited workbook is read (planWorkbook): every
 // mistake named by sheet, row and column, every change listed before anything is applied.
 //
+// The entry form (D127) is the top half: a box for each column with an example and what it takes; a
+// row that reads without a mistake is added to the grid below, which stays the place to edit.
+//
 // Keys: arrows move; Enter or F2 (or typing) edits; Enter then goes down, Tab right; Escape gives up the
 // edit; Delete empties the cell; Alt+Up and Alt+Down move the row; Ctrl+Z takes back the last edit; copy and paste work with a spreadsheet's
 // blocks (tabs between cells, lines between rows).
@@ -11,8 +14,10 @@ import { cellText } from '../../files/workbook.js';
 import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
 import { editCount, changeRows } from './plan-preview.js';
 import { columnChoices } from '../../files/sheet-choices.js';
+import { formFields, formRow } from '../../files/sheet-form.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
+const lower = (s) => String(s ?? '').trim().toLowerCase();
 const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}${p.column ? `, column ${p.column}` : ''}: ` : ''}${p.reason}`;
 
 /**
@@ -51,11 +56,28 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const table = el('table', { class: 'sheet-grid' });
   // D118: what the column being typed in takes, offered as a list; anything else can still be typed.
   const choices = el('datalist', { attrs: { id: 'sheet-choices' }, dataset: { sheetChoices: '' } });
+  // D127: the entry form. One row per column: its name and a box, an example, what it is and takes.
+  let formOn = prefs?.get('sheetForm', true) ?? true;
+  let formFor = null; // the sheet (and its columns) the form was drawn for
+  const formToggle = el('label', { class: 'check' }, el('input', { attrs: { type: 'checkbox', name: 'sheet-form' }, on: { change: (e) => { formOn = e.target.checked; prefs?.set('sheetForm', formOn); renderForm(true); } } }), el('span', { text: 'Entry form' }));
+  formToggle.querySelector('input').checked = formOn;
+  const formBody = el('tbody', {});
+  const formSay = el('p', { class: 'status', attrs: { role: 'status' }, dataset: { sheetFormStatus: '' } });
+  const formLists = el('div', { attrs: { hidden: true } });
+  const form = el('form', { class: 'sheet-form', attrs: { 'aria-label': 'Add a row', novalidate: true }, dataset: { sheetForm: '' }, on: { submit: (e) => { e.preventDefault(); addFromForm(); } } },
+    el('div', { class: 'actions' },
+      el('button', { class: 'primary', attrs: { type: 'submit' }, dataset: { sheetFormAdd: '' }, text: 'Add this row' }),
+      el('button', { attrs: { type: 'button' }, dataset: { sheetFormClear: '' }, text: 'Clear', on: { click: () => renderForm(true) } }),
+      formSay),
+    el('table', { class: 'sheet-form-table' },
+      el('thead', {}, el('tr', {}, el('th', { attrs: { scope: 'col' }, text: 'Fill in' }), el('th', { attrs: { scope: 'col' }, text: 'Example' }), el('th', { attrs: { scope: 'col' }, text: 'What it is, and what it takes' }))),
+      formBody),
+    formLists);
   const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
   root.replaceChildren(el('div', { class: 'sheet-board-inner' },
-    el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton),
+    el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton, formToggle),
     el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Leave id empty on a new row. Nothing changes until Check and apply, which lists every change first.' }),
-    alert, problemList, status, note, scroll, choices));
+    form, alert, problemList, status, note, scroll, choices));
 
   // ---- the dialog: what the edits change ----
   const dialogNote = el('p', { class: 'hint', dataset: { sheetDialogNote: '' } });
@@ -102,6 +124,59 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       ...(problems.length > 30 ? [el('li', { text: `… and ${problems.length - 30} more` })] : []));
   }
 
+  /** Draw the form for the shown sheet (again only when the sheet or its columns changed, so typing is kept). */
+  function renderForm(clear = false) {
+    const rows = rowsNow();
+    form.hidden = !formOn || !writable() || !rows.length || lower(current) === 'config'; // settings are changed in their rows, not added
+    if (form.hidden) { formFor = null; return; }
+    const key = `${current}\n${rows[0].map((h) => cellText(h)).join('\t')}`;
+    if (key === formFor && !clear) return;
+    formFor = key;
+    formSay.textContent = '';
+    const sheetsNow = edited();
+    const lists = [];
+    formBody.replaceChildren(...formFields(current, rows[0]).map((x, i) => {
+      const id = `sheet-form-${i}`;
+      const input = el('input', { attrs: { type: 'text', id, name: x.column, autocomplete: 'off', spellcheck: 'false', ...(x.needed ? { 'aria-required': 'true' } : {}), 'aria-describedby': `${id}-what ${id}-problem` }, dataset: { formField: x.column } });
+      const offered = lower(current) === 'config' ? null : columnChoices(current, x.column, sheetsNow, null);
+      if (offered?.length) { lists.push(el('datalist', { attrs: { id: `${id}-list` } }, ...offered.map((value) => el('option', { attrs: { value } })))); input.setAttribute('list', `${id}-list`); }
+      return el('tr', { dataset: { formRow: x.column } },
+        el('td', { class: 'sheet-form-field' }, el('div', {}, el('label', { attrs: { for: id }, text: `${x.title}${x.needed ? ' *' : ''}` }), input, el('p', { class: 'alert', attrs: { id: `${id}-problem` }, dataset: { formProblem: x.column } }))),
+        el('td', { class: 'sheet-form-example' }, x.example ? el('button', { class: 'link', attrs: { type: 'button', title: 'Put this example in the box' }, text: x.example, on: { click: () => { input.value = x.example; input.focus(); } } }) : null),
+        el('td', { class: 'sheet-form-what', attrs: { id: `${id}-what` } }, el('span', { text: x.what }), el('span', { class: 'sheet-form-takes', text: x.takes })));
+    }));
+    formLists.replaceChildren(...lists);
+  }
+  /** Read the form as one more row of the sheet; add it if the sheet's own rules find nothing wrong with it. */
+  function addFromForm() {
+    commit(null, { focus: false });
+    const rows = rowsNow();
+    const inputs = [...formBody.querySelectorAll('input[data-form-field]')];
+    const values = Object.fromEntries(inputs.map((i) => [i.dataset.formField, i.value]));
+    for (const p of formBody.querySelectorAll('[data-form-problem]')) p.textContent = '';
+    if (!inputs.some((i) => i.value.trim())) { formSay.textContent = 'Nothing is filled in yet.'; return; }
+    const row = formRow(rows[0], values);
+    const at = rows.length; // the new row's place; the sheet counts its heading as row 1
+    const found = (session.planSheets(edited().map((s) => (s.name === current ? { ...s, rows: [...rows, row] } : s))).problems ?? [])
+      .filter((p) => p.tab?.toLowerCase() === current.toLowerCase() && p.row === at + 1);
+    if (found.length) {
+      const general = [];
+      for (const p of found) {
+        const slot = [...formBody.querySelectorAll('[data-form-problem]')].find((x) => x.dataset.formProblem.toLowerCase() === (p.column ?? '').toLowerCase());
+        if (slot) slot.textContent = p.reason; else general.push(p.reason);
+      }
+      formSay.textContent = `Not added: ${found.length} thing${found.length === 1 ? '' : 's'} to correct.${general.length ? ` ${general.join('; ')}` : ''}`;
+      const first = found.map((p) => inputs.find((i) => i.dataset.formField.toLowerCase() === (p.column ?? '').toLowerCase())).find(Boolean);
+      first?.focus();
+      return;
+    }
+    edit((now) => [...now, row], { r: at, c: 0 });
+    renderForm(true);
+    formSay.textContent = `Added as row ${at + 1} below. Check and apply puts it in the workbook.`;
+    cellAt(at, 0)?.scrollIntoView?.({ block: 'nearest' });
+    formBody.querySelector('input')?.focus();
+  }
+
   function cellState(rows, written, r, c) {
     const head = cellText(rows[0][c]);
     const p = problems.find((x) => x.tab?.toLowerCase() === current?.toLowerCase() && x.row === r + 1 && (!x.column || x.column.toLowerCase() === head.toLowerCase()));
@@ -126,6 +201,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     editor = null;
     if (!sheetNamed(current)) current = list[0]?.name ?? null;
     renderBar();
+    renderForm();
     const rows = rowsNow();
     if (!rows.length) { table.replaceChildren(); return; }
     const written = writtenRows();

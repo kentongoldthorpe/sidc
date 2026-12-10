@@ -688,6 +688,23 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-pick select { min-width: 220px; }
 .sheet-board .import-problems { max-height: 9em; overflow: auto; }
 .sheet-board-inner > .sheet-scroll { flex: 1 1 auto; min-height: 120px; overflow: auto; border: 1px solid var(--color-border); }
+.sheet-board-inner > .sheet-form { flex: 0 1 auto; max-height: 50%; min-height: 0; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-2) var(--space-3); display: grid; gap: var(--space-2); }
+.sheet-board-inner > .sheet-form[hidden] { display: none; }
+.sheet-form-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
+.sheet-form-table th { text-align: left; font-weight: 600; padding: 2px var(--space-2); }
+.sheet-form-table td { padding: 3px var(--space-2); vertical-align: top; border-top: 1px solid var(--color-border); }
+.sheet-form-field { width: 42%; }
+.sheet-form-field > div { display: grid; grid-template-columns: 10.5rem 1fr; gap: 2px var(--space-2); align-items: center; }
+.sheet-form-field label { font-weight: 600; }
+.sheet-form-field input { width: 100%; box-sizing: border-box; min-width: 0; }
+.sheet-form-field .alert { grid-column: 1 / -1; }
+.sheet-form-field .alert:empty { display: none; }
+.sheet-form-example { width: 20%; overflow-wrap: anywhere; }
+.sheet-form-example button { text-align: left; font-family: ui-monospace, Consolas, monospace; }
+.sheet-form-what span { display: block; }
+.sheet-form-takes { color: var(--color-text-muted); }
+.sheet-form .actions { align-items: center; position: sticky; top: calc(-1 * var(--space-2)); z-index: 2; background: var(--color-surface); padding: var(--space-1) 0; }
+.sheet-form .actions .status { margin: 0; }
 .sheet-scroll:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .sheet-grid { border-collapse: separate; border-spacing: 0; font-size: 0.8125rem; }
 .sheet-grid th, .sheet-grid td { border-right: 1px solid var(--color-border); border-bottom: 1px solid var(--color-border); padding: 2px 6px; height: 24px; box-sizing: border-box; white-space: nowrap; max-width: 360px; overflow: hidden; text-overflow: ellipsis; text-align: left; }
