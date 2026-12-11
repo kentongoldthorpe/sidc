@@ -21,10 +21,10 @@ window.COA_BUILDER_TUTORIAL = {
       minutes: 2,
       steps: [
         { say: 'Open the practice order (the link above) in another tab or print it. Every fact you type comes from it.' },
-        { say: 'Four panes that never move. Top left: a form for one row. Top right: a picture of that row. Bottom left: the sheet, a table. Bottom right: the terminal, with the command line under it.' },
-        { say: 'Click in the command line (or press Alt+3), type help and press Enter. The terminal lists every command.', type: 'help', done: { ran: 'help' } },
+        { say: 'Four quarters that never move. Top left: a form for one row. Under it: the command line, with what was done listed below it, newest first. Top right: a picture of the row. Under that: the sheet, a table.' },
+        { say: 'Click in the command line (F6 goes round the panes), type help and press Enter. Every command is listed under it.', type: 'help', done: { ran: 'help' } },
         { say: 'A workbook is a set of sheets. List them.', type: 'sheets', done: { ran: 'sheets' } },
-        { say: 'Go to the Systems sheet. Type "go sys" and press Tab: it finishes the name. Then Enter.', type: 'go Systems', done: { shown: 'Systems' } },
+        { say: 'Go to the Systems sheet. Type "go sys" and press Tab: it finishes the name. Then Enter. Words can be cut short where nothing else starts the same ("g sys" does it too), and ? lists what can come next.', type: 'go Systems', done: { shown: 'Systems' } },
       ],
     },
     {
@@ -32,9 +32,9 @@ window.COA_BUILDER_TUTORIAL = {
       minutes: 4,
       steps: [
         { say: 'Paragraph 1c of the order lists the weapons. Each is a row in Systems. A unit that has one gets its range ring on the map. Add the tank gun with one command.', type: 'add name=Tank gun role=direct maxRange=2.5 km', done: { sheet: 'Systems', row: { name: 'Tank gun' } } },
-        { say: 'The row is in the sheet, coloured as an edit. Nothing is changed in the workbook yet. Now use the form instead: in the top left type ATGM, direct and 4 km in Name, Role and Maximum range, then press Add row. The terminal shows the command your click was.', done: { sheet: 'Systems', row: { name: 'ATGM' } } },
+        { say: 'The row is in the sheet, coloured as an edit. Nothing is changed in the workbook yet. Now use the form instead: in the top left type ATGM, direct and 4 km in Name, Role and Maximum range, then press Add this row. Watch the command line while you type: the form writes its own command there, so the form and the command are the same thing.', done: { sheet: 'Systems', row: { name: 'ATGM' } } },
         { say: 'Add the mortar. It fires indirect and has a minimum range.', type: 'add name=Mortar role=indirect maxRange=7 km minRange=500', done: { sheet: 'Systems', row: { name: 'Mortar' } } },
-        { say: 'Click the Tank gun row in the sheet. The preview (top right) draws its ring. To change a cell, click it and type.', done: null },
+        { say: 'Click the Tank gun row in the sheet. The picture (top right) draws its ring. To change a cell, click it and type.', done: null },
         { say: 'Put the edits in the workbook: type apply. A list of what will change opens. Read it, then press Apply.', type: 'apply', done: { sheet: 'Systems', rows: 3, applied: true } },
       ],
     },
@@ -45,7 +45,7 @@ window.COA_BUILDER_TUTORIAL = {
         { say: 'A type is a kind of unit: its symbol and its equipment, written once and used by every unit of that kind. Go to Types.', type: 'go Types', done: { shown: 'Types' } },
         { say: 'The symbol is written in words: a side, a kind, a size. Equipment is a system\'s name, x, and how many.', type: 'add name=Tank platoon sidc=hostile armor platoon equipment=Tank gun x3', done: { sheet: 'Types', row: { name: 'Tank platoon' } } },
         { say: 'Type this one as far as "sidc=hostile armor company hq" and look at the preview before you press Enter: use set instead of add to fill the form without adding.', type: 'set name=Company HQ sidc=hostile armor company hq equipment=Tank gun x1', done: { ran: 'set' } },
-        { say: 'The preview shows the symbol. Now add it: add with nothing after it adds the form as it stands.', type: 'add', done: { sheet: 'Types', row: { name: 'Company HQ' } } },
+        { say: 'The picture (top right) shows the symbol. Now add it: add with nothing after it adds the form as it stands.', type: 'add', done: { sheet: 'Types', row: { name: 'Company HQ' } } },
         { say: 'The antitank platoon. (A unit with two kinds of equipment has them separated by a semicolon: Tank gun x3; ATGM x1.)', type: 'add name=AT platoon sidc=hostile antitank platoon equipment=ATGM x3', done: { sheet: 'Types', row: { name: 'AT platoon' } } },
         { say: 'The mortar platoon.', type: 'add name=Mortar platoon sidc=hostile mortar platoon equipment=Mortar x2', done: { sheet: 'Types', row: { name: 'Mortar platoon' } } },
         { say: 'The battalion headquarters has no weapons in the order.', type: 'add name=Battalion HQ sidc=hostile armor battalion hq', done: { sheet: 'Types', row: { name: 'Battalion HQ' } } },
@@ -83,7 +83,7 @@ window.COA_BUILDER_TUTORIAL = {
       minutes: 4,
       steps: [
         { say: 'Paragraph 1d of the order gives the control measures. Lines are in their own sheet.', type: 'go COA_1_line', done: { shown: 'COA_1_line' } },
-        { say: 'A phase line: its kind is PL, its points are grids separated by semicolons. Watch the preview draw it.', type: 'add label=PL RED kind=PL points=11S NV 4000 2800; 11S NV 4000 2300; 11S NV 4000 1800', done: { sheet: 'COA_1_line', row: { label: 'PL RED' } } },
+        { say: 'A phase line: its kind is PL, its points are grids separated by semicolons. Watch the picture draw it.', type: 'add label=PL RED kind=PL points=11S NV 4000 2800; 11S NV 4000 2300; 11S NV 4000 1800', done: { sheet: 'COA_1_line', row: { label: 'PL RED' } } },
         { say: 'Areas.', type: 'go COA_1_polygon', done: { shown: 'COA_1_polygon' } },
         { say: 'An engagement area: its corners in order.', type: 'add label=EA FOX kind=EA points=11S NV 4100 2600; 11S NV 4400 2600; 11S NV 4400 2000; 11S NV 4100 2000', done: { sheet: 'COA_1_polygon', row: { label: 'EA FOX' } } },
         { say: 'Points.', type: 'go COA_1_point', done: { shown: 'COA_1_point' } },
@@ -97,7 +97,7 @@ window.COA_BUILDER_TUTORIAL = {
       steps: [
         { say: 'Press Map at the top of the window, then click COA 1 in the left panel: the map goes to it. The units are at their grids with their symbols and range rings, and the control measures are drawn. Come back with Sheets.' },
         { say: 'Nothing is kept until you save. Tools, Workbook, New field desk: pick an empty folder, and the app writes one CSV file per sheet there. Those files are the work; the app is a way to see and fill them.' },
-        { say: 'For speed later: type vim on for vim keys in the sheet (vim off to stop), zoom to give one pane the whole space, and tutorial to open or close this bar. That is the whole loop: order, tables, apply, map.' },
+        { say: 'For speed later: type vim on for vim keys in the sheet (vim off to stop). Alt+] and Alt+[ go through the screens: all four, the input side, the data side, each pane alone, then the map. tutorial opens or closes this bar. That is the whole loop: order, tables, apply, map.' },
       ],
     },
   ],

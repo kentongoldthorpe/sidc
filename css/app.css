@@ -696,29 +696,53 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .tutorial-tick { margin-right: auto; font-size: 0.85rem; color: var(--color-text-muted); }
 .tutorial-bar.is-done .tutorial-tick { color: var(--color-accent); font-weight: 700; }
 .tutorial-busy { color: var(--color-danger, #b3261e); font-size: 0.85rem; }
-.sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.sheet-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+.sheet-bar > [data-sheet-apply] { margin-left: auto; }
+.menu { position: relative; }
+.menu-opener { padding: 2px var(--space-3); }
+.menu-opener[aria-expanded="true"] { border-color: var(--color-accent); }
+.menu-list { position: absolute; z-index: 30; top: calc(100% + 2px); left: 0; min-width: 15rem; display: grid; padding: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); }
+.menu-list[hidden] { display: none; }
+.menu-item { display: flex; justify-content: space-between; gap: var(--space-4); width: 100%; border: 0; border-radius: 4px; background: none; text-align: left; padding: 4px var(--space-2); white-space: nowrap; }
+.menu-item:hover:not(:disabled), .menu-item:focus-visible { background: var(--color-accent); color: var(--color-surface); }
+.menu-item[aria-current="true"] { font-weight: 700; }
+.menu-key { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; opacity: 0.75; }
+.sheet-view-name { font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; color: var(--color-text-muted); }
+.sheet-link { font-size: 0.75rem; }
+.sheet-log-entry { padding: 2px 0; border-bottom: 1px dotted var(--color-border); }
+.sheet-log-entry:first-child { background: color-mix(in srgb, var(--color-accent) 7%, transparent); }
 .sheet-pick { display: flex; align-items: center; gap: var(--space-2); font-weight: 600; }
 .sheet-pick select { min-width: 220px; }
 .sheet-board .import-problems { max-height: 9em; overflow: auto; }
 .sheet-board-inner > .sheet-panes { flex: 1 1 auto; min-height: 0; }
 .sheet-board-inner { container: sheets / inline-size; }
 /* Four panes (D128): form | preview over sheet | terminal, the command line under the terminal. */
-.sheet-panes { display: grid; gap: var(--space-2); grid-template: "form preview" minmax(0, 1fr) "sheet term" minmax(0, 1fr) "sheet cmd" auto / minmax(0, 1.5fr) minmax(0, 1fr); }
+.sheet-panes { display: grid; gap: var(--space-2); grid-template: "form preview" minmax(0, 1fr) "term sheet" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
 .sheet-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: var(--space-1); border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-1) var(--space-2) var(--space-2); overflow: hidden; }
 .sheet-pane > * { margin: 0; flex: none; }
 .sheet-pane > :empty { display: none; }
 .sheet-pane-form { grid-area: form; } .sheet-pane-preview { grid-area: preview; } .sheet-pane-sheet { grid-area: sheet; } .sheet-pane-term { grid-area: term; }
-.sheet-cmd { grid-area: cmd; display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 2px var(--space-2); font-family: ui-monospace, Consolas, monospace; }
+/* The form and its command line are one thing: no gap between them, one border colour. */
+.sheet-panes[data-view="all"] .sheet-pane-form, .sheet-panes[data-view="input"] .sheet-pane-form { border-bottom-left-radius: 0; border-bottom-right-radius: 0; margin-bottom: calc(-1 * var(--space-2)); }
+.sheet-panes[data-view="all"] .sheet-pane-term, .sheet-panes[data-view="input"] .sheet-pane-term { border-top-left-radius: 0; border-top-right-radius: 0; border-top-style: dashed; }
+/* The screens (D131): 1 all four, 2 the input side, 3 the data side, then one pane each. */
+.sheet-panes[data-view="input"] { grid-template: "form" minmax(0, 1fr) "term" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="data"] { grid-template: "preview" minmax(0, 1fr) "sheet" minmax(0, 1.6fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="term"] { grid-template: "term" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="form"] { grid-template: "form" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="sheet"] { grid-template: "sheet" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="input"] > :not(.sheet-pane-form):not(.sheet-pane-term),
+.sheet-panes[data-view="data"] > :not(.sheet-pane-preview):not(.sheet-pane-sheet),
+.sheet-panes[data-view="term"] > :not(.sheet-pane-term),
+.sheet-panes[data-view="form"] > :not(.sheet-pane-form),
+.sheet-panes[data-view="sheet"] > :not(.sheet-pane-sheet) { display: none; }
+.sheet-cmd { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 2px var(--space-2); font-family: ui-monospace, Consolas, monospace; }
 .sheet-cmd:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
 .sheet-cmd input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; padding: 4px 0; outline: none; }
 .sheet-cmd-prompt { color: var(--color-text-muted); }
 .sheet-vim-mark { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.75rem; font-weight: 700; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: 4px; white-space: nowrap; }
 .sheet-vim-mark[hidden] { display: none; }
 .sheet-pane-head { display: flex; justify-content: space-between; align-items: center; font-size: 0.75rem; font-weight: 600; color: var(--color-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.sheet-pane-head button { font-size: 0.9rem; padding: 0 var(--space-1); text-decoration: none; }
-.sheet-tabs { grid-area: tabs; display: none; gap: var(--space-1); }
-.sheet-tabs button { padding: 2px var(--space-3); font-size: 0.8125rem; }
-.sheet-tabs button[aria-selected="true"] { background: var(--color-accent); color: var(--color-surface); border-color: var(--color-accent); }
 .sheet-pane > .sheet-scroll { flex: 1 1 auto; min-height: 60px; overflow: auto; border: 1px solid var(--color-border); }
 .sheet-pane > .sheet-form { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; gap: var(--space-2); align-content: start; }
 .sheet-pane > .sheet-form[hidden] { display: none; }
@@ -744,34 +768,6 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-log-line.is-problem { color: var(--color-danger); }
 .sheet-log-line.is-options { color: var(--color-text-muted); }
 /* Switched off: the sheet alone. */
-.sheet-panes.is-plain { grid-template: "sheet" minmax(0, 1fr) / minmax(0, 1fr); }
-.sheet-panes.is-plain > :not(.sheet-pane-sheet) { display: none; }
-.sheet-panes.is-plain .sheet-pane-head { display: none; }
-/* Half a window: the preview as a strip beside the form; the sheet and the terminal share the bottom as tabs. */
-@container sheets (min-width: 560.02px) and (max-width: 900px) {
-  .sheet-panes:not(.is-plain):not(.is-zoomed) { grid-template: "form preview" minmax(0, 1fr) "tabs tabs" auto "sheet sheet" minmax(0, 1fr) "cmd cmd" auto / minmax(0, 1fr) 170px; }
-  .sheet-panes:not(.is-plain):not(.is-zoomed) .sheet-tabs { display: flex; }
-  .sheet-panes:not(.is-plain):not(.is-zoomed) .sheet-tabs [data-tab="form"], .sheet-panes:not(.is-plain):not(.is-zoomed) .sheet-tabs [data-tab="preview"] { display: none; }
-  .sheet-panes:not(.is-plain):not(.is-zoomed) .sheet-pane-term { grid-area: sheet; display: none; }
-  .sheet-panes:not(.is-plain):not(.is-zoomed)[data-tab="term"] .sheet-pane-term { display: flex; }
-  .sheet-panes:not(.is-plain):not(.is-zoomed)[data-tab="term"] .sheet-pane-sheet { display: none; }
-}
-/* A quarter of a window, or one pane zoomed: one pane at a time, the command line always there. */
-.sheet-panes.is-zoomed { grid-template: "tabs" auto "body" minmax(0, 1fr) "cmd" auto / minmax(0, 1fr); }
-.sheet-panes.is-zoomed .sheet-tabs { display: flex; }
-.sheet-panes.is-zoomed .sheet-pane { grid-area: body; display: none; }
-.sheet-panes.is-zoomed[data-tab="form"] .sheet-pane-form, .sheet-panes.is-zoomed[data-tab="preview"] .sheet-pane-preview, .sheet-panes.is-zoomed[data-tab="sheet"] .sheet-pane-sheet, .sheet-panes.is-zoomed[data-tab="term"] .sheet-pane-term { display: flex; }
-@container sheets (max-width: 560px) {
-  .sheet-panes:not(.is-plain) { grid-template: "tabs" auto "body" minmax(0, 1fr) "cmd" auto / minmax(0, 1fr); }
-  .sheet-panes:not(.is-plain) .sheet-tabs { display: flex; }
-  .sheet-panes:not(.is-plain) .sheet-tabs [data-tab] { display: inline-block; }
-  .sheet-panes:not(.is-plain) .sheet-pane { grid-area: body; display: none; }
-  .sheet-panes:not(.is-plain)[data-tab="form"] .sheet-pane-form, .sheet-panes:not(.is-plain)[data-tab="preview"] .sheet-pane-preview, .sheet-panes:not(.is-plain)[data-tab="sheet"] .sheet-pane-sheet, .sheet-panes:not(.is-plain)[data-tab="term"] .sheet-pane-term { display: flex; }
-}
-.sheet-form-table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
-.sheet-form-table th { text-align: left; font-weight: 600; padding: 2px var(--space-2); }
-.sheet-form-table td { padding: 3px var(--space-2); vertical-align: top; border-top: 1px solid var(--color-border); }
-.sheet-form-field { width: 42%; }
 .sheet-pane-form { container: sheetform / inline-size; }
 @container sheetform (max-width: 760px) { .sheet-form-field > div { grid-template-columns: 1fr !important; } .sheet-form-table .sheet-form-field { width: 38%; } }
 .sheet-form-field > div { display: grid; grid-template-columns: minmax(6rem, 38%) 1fr; gap: 2px var(--space-2); align-items: center; }

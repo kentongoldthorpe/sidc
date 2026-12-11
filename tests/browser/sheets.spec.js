@@ -18,9 +18,11 @@ import { readTutorial } from '../../src/adapters/files/tutorial.js';
 const BN = '10061000161211000000';
 let cleanups = [];
 afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
+/** The last thing the command line said: the newest entry is first, its last line is what was done. */
+const latest = (host) => host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child')?.textContent.trim() ?? '';
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start({ tutorial = null, tutorialProblem = null } = {}) {
+async function start({ tutorial = null, tutorialProblem = null, openMap = null } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -39,7 +41,7 @@ async function start({ tutorial = null, tutorialProblem = null } = {}) {
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, openMap });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
@@ -244,10 +246,9 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     dialog().querySelector('[data-sheet-apply-go]').click();
     await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
     assert.equal((await t.client.ask('system.list')).value[0].maxRange, 5000);
-    // switched off, the grid has the room
-    const toggle = t.host.querySelector('input[name="sheet-form"]');
-    toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.equal(form.hidden, true);
+    // the sheet alone, when the grid needs the room
+    t.host.querySelector('[data-view="sheet"]').click();
+    assert.equal(form.getBoundingClientRect().height, 0);
   });
 
   it('the terminal drives the same things as the clicks, and every click is echoed as its command (D128)', async () => {
@@ -258,7 +259,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     const type = async (text) => { input.value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await waitFor(() => log().includes(`> ${text}`)); };
     await type('go systems');
     assert.equal(t.host.querySelector('select').value, 'Systems');
-    assert.match(log().at(-1), /^Systems: 0 rows\.$/);
+    assert.equal(latest(t.host), 'Systems: 0 rows.');
     // a wrong value is refused with the reason; nothing is added
     await type('add name=Tank gun role=laser maxRange=4 km');
     assert.ok(t.host.querySelector('[data-sheet-log] .sheet-log-line.is-problem'), 'said in the log as a problem');
@@ -280,11 +281,11 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     input.value = '';
     // a click says what it was
     t.host.querySelector('[data-sheet-form-clear]').click();
-    assert.equal(log().at(-1), '> clear');
+    assert.equal(latest(t.host), '> clear');
     t.pick('Types');
     assert.ok(log().includes('> go Types'));
     await type('frobnicate');
-    assert.ok(t.host.querySelector('[data-sheet-log] .sheet-log-line:last-child').classList.contains('is-problem'), 'an unknown word is said, not guessed');
+    assert.ok(t.host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child').classList.contains('is-problem'), 'an unknown word is said, not guessed');
     // apply from the command line opens the same list of changes
     await type('apply');
     await waitFor(() => dialog());
@@ -292,39 +293,131 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
   });
 
-  it('four panes: a pane can have the whole space, one tab is shown where there is no room, and keys go between them (D128)', async () => {
-    const t = await start();
+  it('four quadrants, and the screens in turn: all four, the input side, the data side, each pane, the map (D131)', async () => {
+    let mapOpened = 0;
+    const t = await start({ openMap: () => { mapOpened += 1; } });
     t.pick('Systems');
     const panes = t.host.querySelector('[data-sheet-panes]');
-    const shown = () => ['form', 'preview', 'sheet', 'term'].filter((n) => panes.querySelector(`[data-pane="${n}"]`).getBoundingClientRect().height > 0);
-    assert.deepEqual(shown(), ['form', 'preview', 'sheet', 'term']);
-    panes.querySelector('[data-zoom="sheet"]').click();
-    assert.ok(panes.classList.contains('is-zoomed'));
-    assert.deepEqual(shown(), ['sheet']);
-    assert.ok(t.host.querySelector('[data-sheet-cmd]').getBoundingClientRect().height > 0, 'the command line stays');
-    panes.querySelector('[data-zoom="sheet"]').click();
-    assert.deepEqual(shown(), ['form', 'preview', 'sheet', 'term']);
-    // keys: Alt+1 the form, Alt+3 the command line, : from the grid, Alt+Z zoom
-    press(t.host.querySelector('.sheet-board-inner'), '1', { altKey: true });
+    const box = (n) => panes.querySelector(`[data-pane="${n}"]`).getBoundingClientRect();
+    const shown = () => ['form', 'preview', 'term', 'sheet'].filter((n) => box(n).height > 0);
+    const name = () => t.host.querySelector('[data-sheet-view-name]').textContent;
+    const alt = (key) => press(document.body, key, { altKey: true });
+    // the default: the form over the command line on the left, the picture over the sheet on the right
+    assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+    assert.ok(box('form').left < box('preview').left && box('form').top < box('term').top, 'form top left');
+    assert.ok(Math.abs(box('term').left - box('form').left) < 2 && box('term').top >= box('form').bottom - 12, 'the command line is under the form');
+    assert.ok(Math.abs(box('sheet').left - box('preview').left) < 2 && box('sheet').top > box('preview').top, 'the sheet is under the picture');
+    assert.ok(Math.abs(box('form').width - box('preview').width) < 4, 'the halves are equal');
+    assert.ok(panes.querySelector('[data-pane="term"] [data-sheet-cmd]'), 'the command line is the top of its pane');
+    // next and back, as desktops
+    alt(']');
+    assert.equal(name(), '2 input');
+    assert.deepEqual(shown(), ['form', 'term']);
+    alt(']');
+    assert.deepEqual(shown(), ['preview', 'sheet']);
+    alt(']'); assert.deepEqual(shown(), ['term']);
+    alt(']'); assert.deepEqual(shown(), ['form']);
+    alt(']'); assert.deepEqual(shown(), ['sheet']);
+    alt(']');
+    assert.equal(mapOpened, 1, 'the seventh is the map');
+    assert.equal(name(), '6 sheet', 'Sheets stays where it was behind it');
+    alt('1');
+    assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+    alt('[');
+    assert.equal(mapOpened, 2, 'back from the first is the map');
+    assert.ok(latest(t.host).startsWith('The map.'), 'a key is echoed as its command');
+    // by the menu and by command; zoom is the same thing by pane
+    t.host.querySelector('[data-menu="view"]').click();
+    assert.equal(t.host.querySelector('[data-menu="view"]').getAttribute('aria-expanded'), 'true');
+    t.host.querySelector('[data-view="data"]').click();
+    assert.deepEqual(shown(), ['preview', 'sheet']);
+    assert.equal(t.host.querySelector('[data-menu="view"]').getAttribute('aria-expanded'), 'false', 'choosing closes the menu');
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const type = (text) => { cmd.querySelector('input').value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+    type('view 2'); assert.deepEqual(shown(), ['form', 'term']);
+    type('zoom sheet'); assert.deepEqual(shown(), ['sheet']);
+    type('view back'); assert.deepEqual(shown(), ['form']);
+    type('zoom'); assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+    // F6 goes round the panes that take typing; ":" in the sheet goes to the command line, and shows it if it is not there
+    t.grid.focus();
+    press(t.grid, 'F6');
     assert.equal(document.activeElement.dataset.formField, 'name');
-    press(document.activeElement, '3', { altKey: true });
+    press(document.activeElement, 'F6');
     assert.equal(document.activeElement.name, 'sheet-command');
     press(document.activeElement, 'Escape');
     assert.equal(document.activeElement, t.grid);
+    type('view sheet');
     press(t.grid, ':');
     assert.equal(document.activeElement.name, 'sheet-command');
-    press(document.activeElement, 'z', { altKey: true });
-    assert.deepEqual(shown(), ['term']);
-    press(document.activeElement, 'z', { altKey: true });
-    // a tab is the pane shown when there is room for one
-    panes.querySelector('[data-tab="preview"]').click();
-    assert.equal(panes.dataset.tab, 'preview');
-    assert.equal(panes.querySelector('[data-tab="preview"]').getAttribute('aria-selected'), 'true');
-    // switched off: the sheet alone
-    const toggle = t.host.querySelector('input[name="sheet-form"]');
-    toggle.checked = false; toggle.dispatchEvent(new Event('change', { bubbles: true }));
-    assert.deepEqual(shown(), ['sheet']);
-    assert.equal(t.host.querySelector('[data-sheet-cmd]').getBoundingClientRect().height, 0);
+    assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+  });
+
+  it('the row actions are menus in the bar, each saying the key or command that does the same (D131)', async () => {
+    const t = await start();
+    t.pick('ORBAT_21_BDE');
+    const opener = t.host.querySelector('[data-menu="row"]');
+    const list = opener.nextElementSibling;
+    assert.equal(list.hidden, true);
+    opener.click();
+    assert.equal(list.hidden, false);
+    assert.deepEqual(texts(list, '.menu-item').map((x) => x.replace(/\s+/g, ' ')), ['Add rowo in vim', 'Delete rowdd in vim', 'Move upAlt+Up', 'Move downAlt+Down']);
+    assert.equal(document.activeElement, t.host.querySelector('[data-sheet-add-row]'), 'the first that can be done has the keys');
+    press(document.activeElement, 'Escape');
+    assert.equal(list.hidden, true);
+    assert.equal(document.activeElement, opener);
+    t.click(1, t.column('label'));
+    opener.click();
+    t.host.querySelector('[data-sheet-delete-row]').click();
+    assert.equal(list.hidden, true);
+    assert.equal(t.cell(1, t.column('label')).textContent, '2 BN', 'the row was deleted');
+    t.host.querySelector('[data-menu="edit"]').click();
+    document.body.click();
+    assert.equal(t.host.querySelector('[data-menu="edit"]').getAttribute('aria-expanded'), 'false', 'a click elsewhere closes it');
+    assert.ok(t.host.querySelector('.sheet-bar > [data-sheet-apply]'), 'Check and apply stays a button in the bar');
+  });
+
+  it('the form and the command line are one thing: filling the form writes the line, typing the line fills the form (D131)', async () => {
+    const t = await start();
+    t.pick('Systems');
+    const input = t.host.querySelector('input[name="sheet-command"]');
+    const box = (name) => t.host.querySelector(`input[data-form-field="${name}"]`);
+    const fill = (name, text) => { box(name).value = text; box(name).dispatchEvent(new Event('input', { bubbles: true })); };
+    fill('name', 'Tank gun');
+    assert.equal(input.value, 'add name=Tank gun');
+    fill('role', 'direct'); fill('maxRange', '2.5 km');
+    assert.equal(input.value, 'add name=Tank gun role=direct maxRange=2.5 km');
+    t.host.querySelector('[data-sheet-form-add]').click();
+    assert.equal(input.value, '', 'added: the line is empty with the form');
+    assert.equal(t.cell(1, t.column('name')).textContent, 'Tank gun');
+    // the other way: a line typed, words cut short, shows in the boxes as it is typed
+    input.focus();
+    input.value = 'ad na=ATGM ro=dir';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.deepEqual([box('name').value, box('role').value, box('maxRange').value], ['ATGM', 'dir', '']);
+    press(input, 'Tab');
+    assert.equal(input.value, 'ad na=ATGM ro=direct ');
+    assert.equal(box('role').value, 'direct', 'Tab finishes the word in the box too');
+    // ? lists what can come next and is not typed; inside a value it is a ?
+    const q = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+    input.dispatchEvent(q);
+    assert.equal(q.defaultPrevented, true);
+    assert.equal(latest(t.host), 'A column: maxRange=  minRange=  arc=');
+    input.value = 'ad na=What';
+    const q2 = new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true });
+    input.dispatchEvent(q2);
+    assert.equal(q2.defaultPrevented, false);
+    // a line that is refused comes back to be corrected, and the form shows where
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    input.value = 'add name=Mortar role=laser maxRange=7 km';
+    cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assert.equal(input.value, 'add name=Mortar role=laser maxRange=7 km');
+    assert.match(t.host.querySelector('[data-form-problem="role"]').textContent, /direct/);
+    // what is being typed in the line is not written over by the form
+    input.value = 'go ty';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    box('name').focus();
+    fill('name', 'Mortar 2');
+    assert.equal(input.value, 'go ty');
   });
 
   it('the preview draws the row being looked at: a symbol for a unit, said plainly when it cannot (D128)', async () => {
@@ -408,7 +501,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     press(t.grid, 'n');
     assert.deepEqual(at(), [2, label], 'the only match: round to itself');
     type('find howitzer');
-    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /"howitzer" is not in ORBAT_21_BDE/);
+    assert.match(latest(t.host), /"howitzer" is not in ORBAT_21_BDE/);
     // off again
     type('vim off');
     assert.equal(mark.hidden, true);
@@ -466,7 +559,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.match(part('where').textContent, /1 of 2: The screen · step 1 of 2/);
     assert.equal(part('busy').hidden, false, 'starting again in a workbook that now has work in it is said');
     type('lesson 7');
-    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /There are 2 lessons/);
+    assert.match(latest(t.host), /There are 2 lessons/);
     type('tutorial off');
     assert.equal(bar.hidden, true);
     type('tutorial');
@@ -478,11 +571,11 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     const cmd = t.host.querySelector('[data-sheet-cmd]');
     const type = (text) => { cmd.querySelector('input').value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
     type('tutorial');
-    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /There is no tutorial folder beside the app/);
+    assert.match(latest(t.host), /There is no tutorial folder beside the app/);
     assert.equal(t.host.querySelector('[data-tutorial]').hidden, true);
     const u = await start({ tutorialProblem: 'lesson 2, step 1 does not say what to do' });
     const cmd2 = u.host.querySelector('[data-sheet-cmd]');
     cmd2.querySelector('input').value = 'tutorial'; cmd2.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    assert.match(texts(u.host, '[data-sheet-log] .sheet-log-line').at(-1), /cannot be used: lesson 2, step 1 does not say what to do/);
+    assert.match(latest(u.host), /cannot be used: lesson 2, step 1 does not say what to do/);
   });
 });

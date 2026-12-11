@@ -161,8 +161,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
   const sheetsView = session
-    ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem })
-    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, destroy() {} };
+    ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem, openMap: () => setWorkspace('map') })
+    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
@@ -278,6 +278,17 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
 
   // ---- workspace: Map | Threat models (remembered per browser) ----
   const switchInputs = [...root.querySelectorAll('[data-workspace-switch] input')];
+  // The map is the last of the Sheets screens (D131): from it, the same keys go back to the others.
+  const onScreenKey = (e) => {
+    if (!session || root.dataset.workspace !== 'map' || !e.altKey || e.ctrlKey || e.metaKey) return;
+    const to = e.key === ']' ? 'all' : e.key === '[' ? 'sheet' : /^[1-6]$/.test(e.key) ? ['all', 'input', 'data', 'term', 'form', 'sheet'][Number(e.key) - 1] : null;
+    if (!to) return;
+    e.preventDefault();
+    setWorkspace('sheets');
+    sheetsView.view(to);
+  };
+  root.ownerDocument.addEventListener('keydown', onScreenKey);
+  cleanups.push(() => root.ownerDocument.removeEventListener('keydown', onScreenKey));
   const setWorkspace = (name) => {
     root.dataset.workspace = name;
     switchInputs.forEach((input) => { input.checked = input.value === name; });

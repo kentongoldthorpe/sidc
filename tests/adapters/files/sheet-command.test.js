@@ -1,7 +1,7 @@
 // D128: the command line of the Sheets workspace: a row on one line, and words that move about.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCommand, commandFor, completeCommand, findSheet, COMMANDS } from '../../../src/adapters/files/sheet-command.js';
+import { parseCommand, commandFor, completeCommand, findSheet, whatNext, viewAfter, VIEW_NAMES, COMMANDS } from '../../../src/adapters/files/sheet-command.js';
 
 const sheets = ['COAs', 'Types', 'Systems', 'COA_1_units', 'COA_1_line', 'COA_2_units', 'Gaps', 'Threat COAs'];
 const columns = ['label', 'sidc', 'higherFormation', 'type', 'task', 'purpose', 'mgrs'];
@@ -36,7 +36,7 @@ describe('a command typed in the Sheets workspace', () => {
   });
   it('the other words', () => {
     assert.deepEqual(['help', '?', 'sheets', 'clear', 'apply', 'undo', 'discard', ''].map((t) => parseCommand(t, ctx).verb), ['help', 'help', 'sheets', 'clear', 'apply', 'undo', 'discard', 'none']);
-    assert.deepEqual([parseCommand('term', ctx), parseCommand('zoom', ctx), parseCommand('zoom sheet', ctx)], [{ verb: 'focus', pane: 'term' }, { verb: 'zoom', pane: null }, { verb: 'zoom', pane: 'sheet' }]);
+    assert.deepEqual([parseCommand('term', ctx), parseCommand('zoom', ctx), parseCommand('zoom sheet', ctx)], [{ verb: 'focus', pane: 'term' }, { verb: 'view', view: 'all' }, { verb: 'view', view: 'sheet' }]);
     assert.match(parseCommand('zoom map', ctx).error, /zoom takes form, preview, sheet, term/);
     assert.ok(COMMANDS.every(([word, what]) => word && what));
   });
@@ -79,5 +79,48 @@ describe('a command typed in the Sheets workspace', () => {
     assert.deepEqual(parseCommand('back', ctx), { verb: 'back' });
     assert.deepEqual(parseCommand('lesson 3', ctx), { verb: 'lesson', number: 3 });
     assert.match(parseCommand('lesson three', ctx).error, /lesson 3/);
+  });
+
+  it('reads a word cut short where no other starts the same, as a router does (D131)', () => {
+    assert.deepEqual(parseCommand('disc', ctx), { verb: 'discard' });
+    assert.deepEqual(parseCommand('ap', ctx), { verb: 'apply' });
+    assert.deepEqual(parseCommand('u', ctx), { verb: 'undo' });
+    assert.deepEqual(parseCommand('g sys', ctx), { verb: 'go', sheet: 'Systems' });
+    assert.deepEqual(parseCommand('ad lab=1/A ty=Tank platoon', ctx), { verb: 'add', values: { label: '1/A', type: 'Tank platoon' } });
+    assert.match(parseCommand('s', ctx).error, /"s" could be sheets, set, sheet, Systems/);
+    assert.match(parseCommand('add t=x', ctx).error, /"t" is not a column/, 'type and task: not cut short enough');
+    assert.deepEqual(parseCommand('gaps', ctx), { verb: 'go', sheet: 'Gaps' }, 'a sheet by its name still goes there');
+    assert.equal(completeCommand('ad lab=1/A ty=Ta', { ...ctx, choicesFor: (c) => (c === 'type' ? ['Tank platoon', 'Company HQ'] : null) }).text, 'ad lab=1/A ty=Tank platoon ', 'Tab finishes the word after words cut short');
+    assert.equal(completeCommand('g sy', ctx).text, 'g Systems ');
+    assert.deepEqual(parseCommand('types', ctx), { verb: 'go', sheet: 'Types' });
+  });
+
+  it('view: the screens by number, name, next and back; zoom is the same thing by pane (D131)', () => {
+    assert.deepEqual(VIEW_NAMES, ['all', 'input', 'data', 'term', 'form', 'sheet', 'map']);
+    assert.deepEqual(parseCommand('view 2', ctx), { verb: 'view', view: 'input' });
+    assert.deepEqual(parseCommand('view map', ctx), { verb: 'view', view: 'map' });
+    assert.deepEqual(parseCommand('view d', ctx), { verb: 'view', view: 'data' });
+    assert.deepEqual(parseCommand('view next', ctx), { verb: 'view', step: 1 });
+    assert.deepEqual(parseCommand('view back', ctx), { verb: 'view', step: -1 });
+    assert.match(parseCommand('view 9', ctx).error, /1 all, 2 input, 3 data, 4 term, 5 form, 6 sheet, 7 map/);
+    assert.deepEqual(parseCommand('zoom sheet', ctx), { verb: 'view', view: 'sheet' });
+    assert.deepEqual(parseCommand('zoom preview', ctx), { verb: 'view', view: 'data' });
+    assert.deepEqual(parseCommand('zoom', ctx), { verb: 'view', view: 'all' });
+    assert.equal(viewAfter('all', 1), 'input');
+    assert.equal(viewAfter('all', -1), 'map', 'back from the first is the map');
+    assert.equal(viewAfter('map', 1), 'all');
+  });
+
+  it('? says what can come next, and is a ? inside a value (D131)', () => {
+    const more = { ...ctx, choicesFor: (c) => (c === 'type' ? ['Tank platoon', 'Company HQ'] : null) };
+    assert.ok(whatNext('', more).options.includes('add'));
+    assert.deepEqual(whatNext('s', more).options, ['sheets', 'set', 'sheet', 'Systems']);
+    assert.deepEqual(whatNext('go coa_1', more).options, ['COA_1_units', 'COA_1_line']);
+    assert.deepEqual(whatNext('add ', more).options, columns.map((c) => `${c}=`));
+    assert.deepEqual(whatNext('add label=1/A t', more).options, ['type=', 'task=']);
+    assert.deepEqual(whatNext('add type=', more), { what: 'type takes', options: ['Tank platoon', 'Company HQ'] });
+    assert.equal(whatNext('add label=Who', more), null, 'a ? in a name is typed');
+    assert.equal(whatNext('find wh', more), null);
+    assert.deepEqual(whatNext('view ', more).options.slice(0, 2), ['1 all', '2 input']);
   });
 });
