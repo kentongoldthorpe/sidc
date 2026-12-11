@@ -13,13 +13,14 @@ import { createWorkbookSession, BLANK_PROJECT } from '../../src/adapters/ui/work
 import { createRecoveryStore } from '../../src/adapters/ui/recovery-store.js';
 import { mountSheetsView } from '../../src/adapters/ui/views/sheets-view.js';
 import { FakeStorage } from '../support/fake-storage.js';
+import { readTutorial } from '../../src/adapters/files/tutorial.js';
 
 const BN = '10061000161211000000';
 let cleanups = [];
 afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start() {
+async function start({ tutorial = null, tutorialProblem = null } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -38,7 +39,7 @@ async function start() {
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board') });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
@@ -415,5 +416,73 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     press(t.grid, 'j');
     assert.equal(t.grid.querySelector('input.sheet-editor').value, 'j');
     press(t.grid.querySelector('input.sheet-editor'), 'Escape');
+  });
+
+  it('the tutorial: a bar that says one step, ticks it when the sheets show it done, and is driven from the terminal (D130)', async () => {
+    const tutorial = readTutorial({ format: 'coa-builder/tutorial', title: 'Practice', intro: 'Two lessons.', order: 'tutorial/practice-order.html', lessons: [
+      { title: 'The screen', steps: [{ say: 'Read this.' }, { say: 'Go to Systems.', type: 'go Systems', done: { shown: 'Systems' } }] },
+      { title: 'Weapons', steps: [
+        { say: 'Add the gun.', type: 'add name=Tank gun role=direct maxRange=2.5 km', done: { sheet: 'Systems', row: { name: 'Tank gun' } } },
+        { say: 'Apply.', type: 'apply', done: { sheet: 'Systems', rows: 1, applied: true } }] },
+    ] }).tutorial;
+    const t = await start({ tutorial });
+    const bar = t.host.querySelector('[data-tutorial]');
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const input = cmd.querySelector('input[name="sheet-command"]');
+    const type = (text) => { input.value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+    const part = (name) => bar.querySelector(`[data-tutorial-${name}]`);
+    assert.equal(bar.hidden, true, 'closed until asked for');
+    type('tutorial');
+    assert.equal(bar.hidden, false);
+    assert.match(part('where').textContent, /1 of 2: The screen · step 1 of 2/);
+    assert.equal(part('say').textContent, 'Read this.');
+    assert.equal(part('type').closest('p').hidden, true, 'nothing to type in a step to read');
+    assert.equal(part('order').getAttribute('href'), 'tutorial/practice-order.html');
+    assert.equal(part('busy').hidden, true, 'no weapons, kinds of unit or COAs yet: nothing to warn of');
+    part('next').click();
+    assert.equal(part('type').textContent, 'go Systems');
+    assert.equal(part('tick').textContent, 'Not done yet.');
+    assert.equal(part('next').textContent, 'Skip');
+    part('put').click();
+    assert.equal(input.value, 'go Systems');
+    assert.equal(document.activeElement, input, 'Enter is theirs to press');
+    type(input.value);
+    assert.equal(part('tick').textContent, 'Done.');
+    assert.equal(part('next').textContent, 'Next');
+    type('next');
+    assert.match(part('where').textContent, /2 of 2: Weapons · step 1 of 2/);
+    type('add name=Tank gun role=direct maxRange=2.5 km');
+    assert.equal(part('tick').textContent, 'Done.', 'an edit counts');
+    type('next');
+    assert.equal(part('tick').textContent, 'Not done yet.', 'applied means in the workbook');
+    type('apply');
+    await waitFor(() => dialog());
+    dialog().querySelector('[data-sheet-apply-go]').click();
+    await waitFor(() => part('tick').textContent === 'Done.');
+    assert.equal(part('next').textContent, 'Finish');
+    type('back');
+    assert.match(part('where').textContent, /step 1 of 2/);
+    type('lesson 1');
+    assert.match(part('where').textContent, /1 of 2: The screen · step 1 of 2/);
+    assert.equal(part('busy').hidden, false, 'starting again in a workbook that now has work in it is said');
+    type('lesson 7');
+    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /There are 2 lessons/);
+    type('tutorial off');
+    assert.equal(bar.hidden, true);
+    type('tutorial');
+    assert.match(part('where').textContent, /1 of 2: The screen/, 'opened where it was left');
+  });
+
+  it('with no tutorial folder the command says so; a folder with a mistake says where (D130)', async () => {
+    const t = await start();
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const type = (text) => { cmd.querySelector('input').value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
+    type('tutorial');
+    assert.match(texts(t.host, '[data-sheet-log] .sheet-log-line').at(-1), /There is no tutorial folder beside the app/);
+    assert.equal(t.host.querySelector('[data-tutorial]').hidden, true);
+    const u = await start({ tutorialProblem: 'lesson 2, step 1 does not say what to do' });
+    const cmd2 = u.host.querySelector('[data-sheet-cmd]');
+    cmd2.querySelector('input').value = 'tutorial'; cmd2.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    assert.match(texts(u.host, '[data-sheet-log] .sheet-log-line').at(-1), /cannot be used: lesson 2, step 1 does not say what to do/);
   });
 });

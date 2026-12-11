@@ -24,6 +24,7 @@ import { formFields, formRow } from '../../files/sheet-form.js';
 import { previewOf } from '../../files/sheet-preview.js';
 import { parseCommand, commandFor, completeCommand, COMMANDS, PANES } from '../../files/sheet-command.js';
 import { vimKey, findCell, VIM_KEYS } from '../../files/sheet-vim.js';
+import { mountTutorial } from './tutorial-view.js';
 import { mountSheetPreview } from './sheet-preview-view.js';
 
 const same = (a, b) => cellsChanged(a, b) === 0;
@@ -34,7 +35,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView }) {
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -114,9 +115,14 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       alert, problemList, status, note, scroll),
     pane('term', 'Terminal', log),
     cmd);
+  const tutorialHost = el('div', { class: 'tutorial-host' });
   root.replaceChildren(el('div', { class: 'sheet-board-inner' },
     el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select), addButton, deleteButton, upButton, downButton, undoButton, discardButton, applyButton, formToggle),
-    panes, choices));
+    tutorialHost, panes, choices));
+  const ran = []; // every command run, typed or clicked: the tutorial looks here
+  const tutorialView = mountTutorial(tutorialHost, { tutorial, problem: tutorialProblem, prefs,
+    state: () => ({ shown: current, sheets: edited(), applied: all, ran }),
+    putCommand: (text) => { focusPane('term'); cmdInput.value = text; } });
 
   /** Which panes show: all four, the sheet alone (switched off), or one (zoomed, or no room for more). */
   function layout() {
@@ -153,7 +159,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     log.scrollTop = log.scrollHeight;
   }
   /** A command, as typed or as the click that did the same. */
-  const echo = (text) => line(`> ${text}`, 'is-command');
+  const echo = (text) => { ran.push(text); if (ran.length > 500) ran.shift(); line(`> ${text}`, 'is-command'); tutorialView.refresh(); };
   /** What it did: { ok, text } or plain text. */
   const say = (result) => { if (!result) return; const r = typeof result === 'string' ? { ok: true, text: result } : result; if (r.text) line(r.text, r.ok ? '' : 'is-problem'); };
   const fieldColumns = () => (writable() && rowsNow().length ? formFields(current, rowsNow()[0]).map((x) => x.column) : []);
@@ -178,6 +184,10 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
     if (c.verb === 'focus') { focusPane(c.pane); return; }
     if (c.verb === 'zoom') { say(zoom(c.pane ?? (paneInUse() === 'term' ? 'sheet' : paneInUse()))); return; }
+    if (c.verb === 'tutorial') { if (c.on && !formOn) { say({ ok: false, text: 'Tick "Form, preview and terminal" first.' }); return; } say(c.on ? tutorialView.open() : tutorialView.close()); return; }
+    if (c.verb === 'next') { say(tutorialView.next()); return; }
+    if (c.verb === 'back') { say(tutorialView.back()); return; }
+    if (c.verb === 'lesson') { say(tutorialView.lesson(c.number)); return; }
     if (c.verb === 'vim') {
       if (c.on !== null) { vimOn = c.on; vimPending = ''; prefs?.set('sheetVim', vimOn); layout(); }
       say(vimOn ? 'Vim keys are on in the sheet. vim off switches them off.' : 'Vim keys are off. vim on switches them on.');
@@ -401,6 +411,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     layout();
     renderBar();
     renderForm();
+    tutorialView.refresh();
     const rows = rowsNow();
     if (!rows.length) { table.replaceChildren(); return; }
     const written = writtenRows();
@@ -633,7 +644,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     ready: load(),
     show: load,
     pending: pendingCount,
+    tutorial: tutorialView,
     destroy() {
+      tutorialView.destroy();
       destroyed = true;
       offEvents();
       win.clearTimeout(reloadTimer);

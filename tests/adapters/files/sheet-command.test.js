@@ -71,4 +71,13 @@ describe('a command typed in the Sheets workspace', () => {
     assert.match(parseCommand('vim maybe', ctx).error, /vim on, or vim off/);
     assert.equal(completeCommand('vim o', ctx).options.join(' '), 'on off');
   });
+
+  it('the tutorial: open, close, next, back, a lesson by number (D130)', () => {
+    assert.deepEqual(parseCommand('tutorial', ctx), { verb: 'tutorial', on: true });
+    assert.deepEqual(parseCommand('tutorial off', ctx), { verb: 'tutorial', on: false });
+    assert.deepEqual(parseCommand('next', ctx), { verb: 'next' });
+    assert.deepEqual(parseCommand('back', ctx), { verb: 'back' });
+    assert.deepEqual(parseCommand('lesson 3', ctx), { verb: 'lesson', number: 3 });
+    assert.match(parseCommand('lesson three', ctx).error, /lesson 3/);
+  });
 });

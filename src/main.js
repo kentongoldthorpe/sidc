@@ -4,6 +4,7 @@
 // The app is an engine; the workbook file holds the work (D51). Each workbook runs in a fresh engine
 // over memory. On start, the last workbook comes back from this browser's recovery copy; work saved
 // in this browser (or by serve.ps1) before workbooks is offered for bringing in, and left as it was.
+import { loadTutorial } from './adapters/ui/tutorial-loader.js';
 import { createApplication } from './application/create-application.js';
 import { pickStorage } from './adapters/persistence/pick-storage.js';
 import { InMemoryDocumentRepository } from './adapters/persistence/in-memory-document-repository.js';
@@ -95,6 +96,8 @@ const session = createWorkbookSession({
   legacy: await findLegacy().catch(() => null),
 });
 
+const found = await loadTutorial(document); // the tutorial folder beside the app, if it is there (D130)
+
 /** Start (or restart) the app with a workbook. */
 async function show(spec) {
   const started = await session.begin(spec);
@@ -107,7 +110,7 @@ async function show(spec) {
   ui?.destroy();
   client?.close();
   client = started.client;
-  ui = mountUi({ client, L, root, prefs, session, welcome });
+  ui = mountUi({ client, L, root, prefs, session, welcome, tutorial: found.tutorial, tutorialProblem: found.problem });
   welcome = false;
   globalThis.coaBuilder = Object.freeze({ client, session });
 }

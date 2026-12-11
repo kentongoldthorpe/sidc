@@ -319,6 +319,8 @@ Views never build envelopes. They use the app client (`src/adapters/ui/app-clien
 
 **Vim keys** (D129): `src/adapters/files/sheet-vim.js` (pure) reads keys into actions (`vimKey`, with what was pressed before for pairs and counts) and searches the rows (`findCell`). `sheets-view.js` asks it only when vim is on, and does each action through the same functions the buttons and arrows use.
 
+**Tutorial** (D130): `src/adapters/files/tutorial.js` (pure) checks a tutorial's data (`readTutorial`), says whether a step is done from the sheets (`stepDone`) and moves through the steps. `src/adapters/ui/tutorial-loader.js` finds the folder by loading `tutorial/tutorial.js` as a script. `src/adapters/ui/views/tutorial-view.js` is the bar; `sheets-view.js` gives it the state of the sheets and the commands run, and nothing else. The lessons themselves are not part of the app: `tutorial/` is content, packaged beside it.
+
 **Field desk log** (D119): `adapters/files/desk-log.js` (`logRows`, `logFile`) makes `LOG.csv`; `file-access.js` `saveFolder` writes only files that differ and calls the `log` it is given with the changes; `workbook-session.js` supplies it.
 
 **Sheet validation** (D118): `adapters/files/sheet-choices.js` (`columnChoices`) says what a column takes; `sheets-view.js` offers it in a `datalist` on the cell editor and re-reads the drafts with `session.planSheets` 350 ms after an edit, marking problems in their cells.

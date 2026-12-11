@@ -21,10 +21,11 @@ export const COMMANDS = Object.freeze([
   ['zoom [PANE]', 'give one pane the whole space; again to put it back'],
   ['find TEXT   (or /TEXT)', 'go to the next cell holding the text'],
   ['vim on | off', 'vim keys in the sheet: h j k l, i, x, dd, o, u, gg, G, /, n (vim alone says which, and lists them)'],
+  ['tutorial [off] | next | back | lesson N', 'the tutorial, where its folder is beside the app'],
   ['help', 'this list'],
 ]);
 export const PANES = Object.freeze(['form', 'preview', 'sheet', 'term']);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'find', 'vim', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -89,6 +90,12 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
     if (!rest) return { verb: 'zoom', pane: null };
     return PANES.includes(lower(rest)) ? { verb: 'zoom', pane: lower(rest) } : { error: `zoom takes ${PANES.join(', ')}` };
   }
+  if (verb === 'tutorial') {
+    if (!rest || lower(rest) === 'on') return { verb: 'tutorial', on: true };
+    return lower(rest) === 'off' ? { verb: 'tutorial', on: false } : { error: 'tutorial, or tutorial off' };
+  }
+  if (verb === 'next' || verb === 'back') return rest ? { error: `${verb} takes nothing after it` } : { verb };
+  if (verb === 'lesson') return /^\d+$/.test(rest) ? { verb: 'lesson', number: Number(rest) } : { error: 'lesson and its number: lesson 3' };
   if (verb === 'find') return rest ? { verb: 'find', text: rest } : { error: 'find TEXT' };
   if (verb === 'vim') {
     if (!rest) return { verb: 'vim', on: null };

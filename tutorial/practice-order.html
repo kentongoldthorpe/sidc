@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Practice order (COA Builder tutorial)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 16px/1.5 system-ui, "Segoe UI", Arial, sans-serif; color: #1b1f1b; background: #fff; max-width: 52rem; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 1.4rem; margin-bottom: 0; }
+  h2 { font-size: 1.05rem; margin-top: 1.6rem; }
+  .mark { text-align: center; font-weight: 700; letter-spacing: 0.06em; border: 2px solid #1b1f1b; padding: 4px; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: 0.5rem 0; }
+  th, td { border: 1px solid #8a918a; padding: 4px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef1ee; }
+  .note { color: #4a524a; }
+  @media print { body { font-size: 11pt; } }
+  @media (prefers-color-scheme: dark) { body { background: #151815; color: #e6eae6; } th { background: #252a25; } th, td { border-color: #5a625a; } .mark { border-color: #e6eae6; } .note { color: #a9b1a9; } }
+</style>
+</head>
+<body>
+<p class="mark">PRACTICE ONLY. EVERYTHING HERE IS INVENTED.</p>
+<h1>Practice order 01</h1>
+<p class="note">For the COA Builder tutorial. The units, weapons, ranges and places are made up so that there is something to type. Paragraph 1 is the only part the tutorial uses.</p>
+
+<h2>1. Situation</h2>
+<h2>1a. Area</h2>
+<p>Grid zone 11S, square NV. Three roads run east to west: the north road, the centre road and the south road.</p>
+
+<h2>1b. Enemy units</h2>
+<div class="scroll">
+<table>
+<tr><th>Unit</th><th>Under</th><th>Kind</th><th>Grid</th><th>Task</th><th>Purpose</th></tr>
+<tr><td>1 BN</td><td></td><td>Battalion HQ</td><td>11S NV 5400 2400</td><td></td><td></td></tr>
+<tr><td>A CO</td><td>1 BN</td><td>Company HQ</td><td>11S NV 4800 2300</td><td>Defend</td><td>Hold the high ground east of PL RED</td></tr>
+<tr><td>1/A</td><td>A CO</td><td>Tank platoon</td><td>11S NV 4500 2700</td><td>Block</td><td>Stop movement east on the north road</td></tr>
+<tr><td>2/A</td><td>A CO</td><td>Tank platoon</td><td>11S NV 4500 2300</td><td>Block</td><td>Stop movement east on the centre road</td></tr>
+<tr><td>3/A</td><td>A CO</td><td>Tank platoon</td><td>11S NV 4550 1900</td><td>Block</td><td>Stop movement east on the south road</td></tr>
+<tr><td>AT/1 BN</td><td>1 BN</td><td>AT platoon</td><td>11S NV 4750 2550</td><td>Destroy</td><td>Destroy armour in EA FOX</td></tr>
+<tr><td>MORT/1 BN</td><td>1 BN</td><td>Mortar platoon</td><td>11S NV 5100 2200</td><td>Suppress</td><td>Fire on EA FOX</td></tr>
+</table>
+</div>
+
+<h2>1c. Enemy weapons</h2>
+<div class="scroll">
+<table>
+<tr><th>Weapon</th><th>Fires</th><th>Maximum range</th><th>Minimum range</th><th>Held by</th></tr>
+<tr><td>Tank gun</td><td>direct</td><td>2.5 km</td><td></td><td>Tank platoon: 3. Company HQ: 1.</td></tr>
+<tr><td>ATGM</td><td>direct</td><td>4 km</td><td></td><td>AT platoon: 3.</td></tr>
+<tr><td>Mortar</td><td>indirect</td><td>7 km</td><td>500 m</td><td>Mortar platoon: 2.</td></tr>
+</table>
+</div>
+
+<h2>1d. Control measures</h2>
+<div class="scroll">
+<table>
+<tr><th>Name</th><th>What</th><th>Grids</th></tr>
+<tr><td>PL RED</td><td>Phase line</td><td>11S NV 4000 2800; 11S NV 4000 2300; 11S NV 4000 1800</td></tr>
+<tr><td>EA FOX</td><td>Engagement area (corners in order)</td><td>11S NV 4100 2600; 11S NV 4400 2600; 11S NV 4400 2000; 11S NV 4100 2000</td></tr>
+<tr><td>CP 1</td><td>Checkpoint</td><td>11S NV 4250 2300</td></tr>
+</table>
+</div>
+<p class="mark">PRACTICE ONLY. EVERYTHING HERE IS INVENTED.</p>
+</body>
+</html>

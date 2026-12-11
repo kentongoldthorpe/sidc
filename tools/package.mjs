@@ -1,6 +1,6 @@
 // Builds the release zip for an offline machine:  npm run package  [-- --out <dir>] [--build <iso time>]
 //   dist/coa-builder-<version>.zip  →  coa-builder-<version>/ { index.html, coa-builder.html (opens from
-//                                      the file, no server), coa-builder.js, css, src, vendor, docs,
+//                                      the file, no server), coa-builder.js, css, src, vendor, tutorial, docs,
 //                                      serve.ps1, serve.cmd, serve.py, README.md, CHANGELOG.md }
 // Tests, tools, data and repository files are left out. src/shared/version.js gets the build time.
 // No dependencies: the zip format is written here (deflate from node:zlib, CRC-32 below).
@@ -10,7 +10,7 @@ import { deflateRawSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const INCLUDE = ['index.html', 'coa-builder.html', 'coa-builder.js', 'css', 'src', 'vendor', 'docs', 'serve.ps1', 'serve.cmd', 'serve.py', 'README.md', 'CHANGELOG.md'];
+const INCLUDE = ['index.html', 'coa-builder.html', 'coa-builder.js', 'css', 'src', 'vendor', 'tutorial', 'docs', 'serve.ps1', 'serve.cmd', 'serve.py', 'README.md', 'CHANGELOG.md'];
 const VERSION_FILE = 'src/shared/version.js';
 
 const arg = (name, fallback) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : fallback; };

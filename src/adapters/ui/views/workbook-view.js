@@ -10,9 +10,10 @@ import { editCount, changeRows } from './plan-preview.js';
 /**
  * @param {{ client: object, session: object, root: HTMLElement, bar: HTMLElement, summary?: HTMLElement|null, headerName?: HTMLElement|null,
  *           saveFile: (blob: Blob, name: string) => Promise<void>|void, win?: Window, now?: () => string, welcome?: boolean }} options
+ *   tutorial: { title, minutes, start() } when a tutorial folder is beside the app (D130): offered on the start screen.
  *   welcome: show the start screen (D123): the app has just been opened with nothing to carry on with.
  */
-export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false }) {
+export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false, tutorial = null }) {
   let destroyed = false;
   let project = null;
   const doc = root.ownerDocument;
@@ -98,7 +99,8 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
       el('ul', { class: 'start-choices' },
         choice('new-desk', 'New field desk…', 'Pick an empty folder. The app writes one CSV file per table there (units, lines, systems, settings…), for you and others to fill in.', () => saveFolder({ fresh: true }), true),
         choice('open-desk', 'Open field desk…', 'Carry on from a folder of CSV files. What changed in the files is shown before it is applied.', pickFolder),
-        choice('open-workbook', 'Open workbook…', 'Carry on from one Excel file (.xlsx) that holds the same tables as sheets.', pickOpen)),
+        choice('open-workbook', 'Open workbook…', 'Carry on from one Excel file (.xlsx) that holds the same tables as sheets.', pickOpen),
+        ...(tutorial ? [choice('tutorial', 'Tutorial', `${tutorial.title}: ${tutorial.minutes ? `about ${tutorial.minutes} minutes, ` : ''}in a practice workbook that is not saved unless you save it.`, tutorial.start)] : [])),
       el('div', { class: 'actions' }, el('button', { class: 'link', attrs: { type: 'button' }, dataset: { start: 'later' }, text: 'Look around first (nothing is saved until you save)', on: { click: () => startDialog.close() } }))));
   doc.body.append(unsaved, openDialog, startDialog);
   if (welcome) startDialog.showModal();
