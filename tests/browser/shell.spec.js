@@ -345,4 +345,42 @@ describe('the panel width (D61)', () => {
     const again = add('Test group');
     await waitFor(() => again.fs.dataset.folded === 'true');
   });
+
+  it('in Sheets the data has the whole width: Tools is a menu in the top bar, and a section opens over the edge until closed (D132)', async () => {
+    const app = await mount();
+    const toggle = app.querySelector('.panel-toggle');
+    const panel = app.querySelector('#side-panel');
+    const go = (name) => { const input = app.querySelector(`[data-workspace-switch] input[value="${name}"]`); input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })); };
+    assert.equal(panel.dataset.open, 'true', 'docked beside the map');
+    go('sheets');
+    assert.equal(panel.dataset.open, 'false');
+    assert.equal(toggle.textContent, 'Tools ▾');
+    const board = app.querySelector('#sheet-board');
+    assert.ok(Math.abs(board.getBoundingClientRect().width - app.querySelector('.app-main').getBoundingClientRect().width) < 2, 'the board has the whole width');
+    // the menu lists the sections that belong here
+    toggle.click();
+    const list = app.querySelector('[data-tools-menu]');
+    assert.equal(list.hidden, false);
+    assert.deepEqual([...list.querySelectorAll('button')].map((b) => b.dataset.tool), ['workbook', 'process', 'unit-templates', 'systems']);
+    list.querySelector('[data-tool="systems"]').click();
+    assert.equal(list.hidden, true);
+    assert.equal(panel.dataset.open, 'true');
+    assert.equal(app.querySelector('[data-section="systems"]').dataset.open, 'true', 'the section picked is open');
+    assert.equal(getComputedStyle(panel).position, 'absolute', 'over the screen, not beside it');
+    assert.ok(Math.abs(board.getBoundingClientRect().width - app.querySelector('.app-main').getBoundingClientRect().width) < 2, 'the board keeps the whole width');
+    // closed by its button, by Escape, by a click on the screen
+    app.querySelector('[data-panel-close]').click();
+    assert.equal(panel.dataset.open, 'false');
+    toggle.click(); list.querySelector('[data-tool="process"]').click();
+    panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    assert.equal(panel.dataset.open, 'false');
+    toggle.click(); list.querySelector('[data-tool="process"]').click();
+    board.click();
+    assert.equal(panel.dataset.open, 'false');
+    // back at the map it is docked as it was
+    go('map');
+    assert.equal(panel.dataset.open, 'true');
+    assert.equal(toggle.textContent, 'Tools');
+    assert.equal(getComputedStyle(panel).position, 'static');
+  });
 });

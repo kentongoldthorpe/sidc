@@ -95,7 +95,57 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     map.invalidateSize();
   };
   setPanelOpen(!isNarrow());
-  listen(panelToggle, 'click', () => setPanelOpen(panelToggle.getAttribute('aria-expanded') !== 'true'));
+  // In Sheets the whole width is for the data (D132): Tools is a menu in the top bar, and the section
+  // picked from it opens over the screen's left edge until it is closed. Elsewhere the panel is docked.
+  const doc = root.ownerDocument;
+  const floating = () => root.dataset.workspace === 'sheets';
+  let toolsWrap = panelToggle.parentElement.classList.contains('menu') ? panelToggle.parentElement : null;
+  if (!toolsWrap) { toolsWrap = doc.createElement('span'); toolsWrap.className = 'menu tools-menu'; panelToggle.replaceWith(toolsWrap); toolsWrap.append(panelToggle); }
+  const toolsList = doc.createElement('div');
+  toolsList.className = 'menu-list';
+  toolsList.setAttribute('role', 'menu');
+  toolsList.dataset.toolsMenu = '';
+  toolsList.hidden = true;
+  toolsWrap.append(toolsList);
+  const panelClose = doc.createElement('button');
+  panelClose.type = 'button';
+  panelClose.className = 'panel-close link';
+  panelClose.textContent = 'Close tools (Esc)';
+  panelClose.dataset.panelClose = '';
+  panel.prepend(panelClose);
+  cleanups.push(() => { toolsList.remove(); panelClose.remove(); });
+  const closeToolsMenu = () => { toolsList.hidden = true; };
+  function openToolsMenu() {
+    const sections = [...panel.querySelectorAll('.panel-section')].filter((x) => !x.dataset.workspace || x.dataset.workspace === root.dataset.workspace);
+    toolsList.replaceChildren(...sections.map((x) => {
+      const b = doc.createElement('button');
+      b.type = 'button';
+      b.className = 'menu-item';
+      b.setAttribute('role', 'menuitem');
+      b.dataset.tool = x.dataset.section;
+      b.textContent = x.querySelector('.section-name')?.textContent ?? x.dataset.section;
+      b.addEventListener('click', () => { closeToolsMenu(); openSection(x.dataset.section); });
+      return b;
+    }));
+    toolsList.hidden = false;
+    toolsList.querySelector('button')?.focus();
+  }
+  listen(panelToggle, 'click', () => {
+    if (!floating()) { setPanelOpen(panelToggle.getAttribute('aria-expanded') !== 'true'); return; }
+    if (panelToggle.getAttribute('aria-expanded') === 'true') { setPanelOpen(false); return; }
+    if (toolsList.hidden) openToolsMenu(); else closeToolsMenu();
+  });
+  listen(panelClose, 'click', () => { setPanelOpen(false); panelToggle.focus(); });
+  listen(toolsWrap, 'keydown', (e) => {
+    if (toolsList.hidden) return;
+    const all = [...toolsList.querySelectorAll('button')];
+    if (e.key === 'Escape') { e.preventDefault(); closeToolsMenu(); panelToggle.focus(); } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); all[(all.indexOf(doc.activeElement) + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length]?.focus(); }
+  });
+  listen(doc, 'click', (e) => {
+    if (!e.target.closest?.('.tools-menu')) closeToolsMenu();
+    if (floating() && panel.dataset.open === 'true' && !e.target.closest?.('#side-panel, .tools-menu, dialog') && doc.body.contains(e.target)) setPanelOpen(false);
+  });
+  listen(panel, 'keydown', (e) => { if (e.key === 'Escape' && floating() && !e.defaultPrevented) { setPanelOpen(false); panelToggle.focus(); } });
 
   // ---- groups inside a section fold away too (D114) ----
   const groups = mountCollapsibleGroups({ root: panel, prefs: uiPrefs });
@@ -289,7 +339,13 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   };
   root.ownerDocument.addEventListener('keydown', onScreenKey);
   cleanups.push(() => root.ownerDocument.removeEventListener('keydown', onScreenKey));
+  let dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; // the panel's state outside Sheets
   const setWorkspace = (name) => {
+    const was = root.dataset.workspace;
+    if (name === 'sheets' && was !== 'sheets') { dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; setPanelOpen(false); }
+    if (name !== 'sheets' && was === 'sheets') setPanelOpen(dockedOpen);
+    closeToolsMenu();
+    panelToggle.textContent = name === 'sheets' ? 'Tools ▾' : 'Tools';
     root.dataset.workspace = name;
     switchInputs.forEach((input) => { input.checked = input.value === name; });
     uiPrefs.set('workspace', name);
