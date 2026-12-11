@@ -11,12 +11,13 @@ describe('process', () => {
     const { client } = createTestApp();
     const host = sandbox();
     const went = [];
-    const view = mountProcessView({ client, root: host, onGo: (s) => went.push(s) });
+    const view = mountProcessView({ client, root: host, onGo: (i) => went.push(i.sheet ?? `${i.mode}/${i.section}`) });
     cleanups.push(() => { view.destroy(); host.remove(); });
     await view.ready;
     assert.match(host.querySelector('[data-process-next]').textContent, /step 1.*Area of operations drawn/);
     host.querySelector('[data-go-next]').click();
-    assert.deepEqual(went, ['map']);
+    assert.deepEqual(went, ['AO']);
+    assert.equal(host.querySelector('[data-go-next]').textContent, 'Open: AO sheet', 'the button says where: a sheet');
     assert.equal(host.querySelector('[data-process-step="1"]').open, true, 'the step with the next item is open');
     assert.equal(host.querySelector('[data-process-step="3"]').open, false);
     assert.equal(host.querySelector('[data-process-item="nais"]').dataset.done, 'false');
@@ -24,7 +25,7 @@ describe('process', () => {
     await client.send('graphic.add', { coaId: layer.id, expectedRevision: 1, kind: 'nai', label: '1', points: [{ mgrs: '18S UJ 2300 0600' }, { mgrs: '18S UJ 2400 0600' }, { mgrs: '18S UJ 2400 0700' }] });
     await waitFor(() => host.querySelector('[data-process-item="nais"]').dataset.done === 'true');
     host.querySelector('[data-process-item="nais"] [data-go]').click();
-    assert.deepEqual(went, ['map', 'layers']);
+    assert.deepEqual(went, ['AO', 'map/layers']);
   });
 
   it('keeps the gaps: open ones first, closed ones struck through, counted in step 1', async () => {

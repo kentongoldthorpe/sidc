@@ -14,17 +14,19 @@
 <body>
   <div id="app" class="app">
     <header class="app-header">
-      <button type="button" class="panel-toggle" aria-controls="side-panel" aria-expanded="true">Tools</button>
+      <button type="button" class="panel-toggle" aria-controls="side-panel" aria-expanded="true" aria-haspopup="menu">Tools ▾</button>
       <h1 class="app-title">COA Builder</h1>
       <span class="project-badge" data-project-name title="The open project"></span>
-      <div class="segmented workspace-switch" role="radiogroup" aria-label="Workspace" data-workspace-switch>
-        <label><input type="radio" name="workspace" value="map" checked><span>Map</span></label>
-        <label><input type="radio" name="workspace" value="threat"><span>Threat models</span></label>
-        <label><input type="radio" name="workspace" value="weather"><span>Weather</span></label>
+      <div class="segmented workspace-switch" role="radiogroup" aria-label="Mode" data-workspace-switch>
         <label><input type="radio" name="workspace" value="sheets"><span>Sheets</span></label>
+        <label><input type="radio" name="workspace" value="mcoo"><span>MCOO</span></label>
+        <label><input type="radio" name="workspace" value="weather"><span>Weather</span></label>
+        <label><input type="radio" name="workspace" value="threat"><span>Threat models</span></label>
+        <label><input type="radio" name="workspace" value="map" checked><span>Map</span></label>
+        <label><input type="radio" name="workspace" value="export"><span>Export</span></label>
       </div>
       <div class="workbook-bar" data-region="workbook-bar" role="status" aria-label="Workbook"></div>
-      <div class="header-history" data-region="history" data-workspace="map"></div>
+      <div class="header-history" data-region="history" data-workspace="map mcoo export"></div>
     </header>
     <main class="app-main">
       <aside id="side-panel" class="panel" aria-label="Tools" data-open="true">
@@ -44,7 +46,7 @@
           </h2>
           <div id="section-process" class="section-body" data-region="process"></div>
         </section>
-        <section class="panel-section" data-section="coas" data-workspace="map" data-open="true">
+        <section class="panel-section" data-section="coas" data-workspace="map export" data-open="true">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-coas">
               <span class="section-name">COAs</span><span class="section-summary" data-summary></span>
@@ -54,7 +56,7 @@
           <div class="section-body" data-region="coa-version"></div>
           <div class="section-body" data-region="coa-sync"></div>
         </section>
-        <section class="panel-section" data-section="layers" data-workspace="map" data-open="true">
+        <section class="panel-section" data-section="layers" data-workspace="map mcoo" data-open="true">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-layers">
               <span class="section-name">Map layers</span><span class="section-summary" data-summary></span>
@@ -65,7 +67,7 @@
           <div id="section-map" class="section-body" data-region="map-layers"></div>
           <div class="section-body" data-region="underlay"></div>
         </section>
-        <section class="panel-section" data-section="terrain" data-workspace="map" data-open="false">
+        <section class="panel-section" data-section="terrain" data-workspace="mcoo" data-open="false">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="false" aria-controls="section-terrain">
               <span class="section-name">Terrain</span><span class="section-summary" data-summary></span>
@@ -105,7 +107,7 @@
           </h2>
           <div id="section-units" class="section-body" data-region="symbol-editor"></div>
         </section>
-        <section class="panel-section" data-section="graphics" data-workspace="map" data-open="true">
+        <section class="panel-section" data-section="graphics" data-workspace="map mcoo" data-open="true">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-graphics">
               <span class="section-name">Lines &amp; areas</span><span class="section-summary" data-summary></span>
@@ -121,7 +123,7 @@
           </h2>
           <div id="section-event-matrix" class="section-body" data-region="event-matrix"></div>
         </section>
-        <section class="panel-section" data-section="export" data-workspace="map" data-open="true">
+        <section class="panel-section" data-section="export" data-workspace="export" data-open="true">
           <h2 class="section-heading">
             <button type="button" class="section-toggle" aria-expanded="true" aria-controls="section-export">
               <span class="section-name">Export</span><span class="section-summary" data-summary></span>
@@ -188,7 +190,7 @@
           <div id="section-weather-criteria" class="section-body" data-region="weather-criteria"></div>
         </section>
       </aside>
-      <div id="map" class="map" role="region" aria-label="Map" data-workspace="map"></div>
+      <div id="map" class="map" role="region" aria-label="Map" data-workspace="map mcoo export"></div>
       <div id="template-canvas" class="map template-canvas" role="region" aria-label="Threat template canvas (metres, no terrain)" data-workspace="threat"></div>
       <div id="weather-board" class="map weather-board" role="region" aria-label="Weather: forecast, light data and effects matrix" data-workspace="weather"></div>
       <div id="sheet-board" class="map sheet-board" role="region" aria-label="Sheets: the workbook's tables, to edit" data-workspace="sheets"></div>

@@ -4,7 +4,7 @@
 import { el, describeError } from './dom.js';
 import { gapOpen } from '../../../domain/gaps.js';
 
-/** @param {{ client: object, root: HTMLElement, summary?: HTMLElement|null, onGo?: (section: string) => void }} options */
+/** @param {{ client: object, root: HTMLElement, summary?: HTMLElement|null, onGo?: (item: { sheet?: string, mode?: string, section: string }) => void }} options */
 export function mountProcessView({ client, root, summary = null, onGo = () => {} }) {
   let destroyed = false;
   let process = null;
@@ -21,12 +21,16 @@ export function mountProcessView({ client, root, summary = null, onGo = () => {}
   root.replaceChildren(el('div', { class: 'stack' },
     next, steps,
     el('fieldset', { class: 'group', dataset: { gaps: '' } }, el('legend', { text: 'Gaps and assumptions' }),
-      el('p', { class: 'hint', text: 'What the order or the data does not say, and what you assume meanwhile. Open until its status starts with decided, answered, closed, done or resolved. In the workbook this is the Gaps sheet.' }),
+      el('p', { class: 'hint', text: 'What the order or the data does not say, and what you assume meanwhile. Open until its status starts with decided, answered, closed, done or resolved. It is the Gaps sheet.' }),
       alert, list,
       el('div', { class: 'actions' }, el('button', { attrs: { type: 'button' }, dataset: { addGap: '' }, text: 'Add gap', on: { click: () => { editing = 'new'; renderEditor(); } } })),
       editor, status)));
 
-  const go = (section, text) => (section === 'process' ? null : el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Go to: ${text}` }, dataset: { go: section }, text: 'Go', on: { click: () => onGo(section) } }));
+  // Where an item is done (D133): a sheet, else a mode's tools. The words on the button say which.
+  const MODES = { map: 'Map', mcoo: 'MCOO', threat: 'Threat models', weather: 'Weather', export: 'Export', sheets: 'Sheets' };
+  const place = (i) => (i.sheet ? `${i.sheet.replace(/_$/, '')} sheet` : MODES[i.mode] ?? 'Tools');
+  const hasPlace = (i) => Boolean(i.sheet) || i.section !== 'process';
+  const go = (i) => (!hasPlace(i) ? null : el('button', { class: 'link', attrs: { type: 'button', 'aria-label': `Go to: ${i.text} (${place(i)})`, title: place(i) }, dataset: { go: i.sheet ?? i.section }, text: 'Go', on: { click: () => onGo(i) } }));
 
   function renderProcess() {
     if (!process) { next.replaceChildren(); steps.replaceChildren(); return; }
@@ -35,8 +39,8 @@ export function mountProcessView({ client, root, summary = null, onGo = () => {}
     next.replaceChildren(...(n
       ? [el('p', { class: 'process-next-title' }, el('span', { class: 'hint', text: `Next · step ${n.step}` }), el('strong', { text: n.text })),
         el('p', { class: 'hint', text: n.detail }),
-        n.section === 'process' ? null : el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { goNext: n.section }, text: 'Go there', on: { click: () => onGo(n.section) } }))]
-      : [el('p', { class: 'process-next-title' }, el('strong', { text: 'Every step has its data.' })), el('p', { class: 'hint', text: 'Check the open gaps, then make the products in Export.' })]));
+        !hasPlace(n) ? null : el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { goNext: n.sheet ?? n.section }, text: `Open: ${place(n)}`, on: { click: () => onGo(n) } }))]
+      : [el('p', { class: 'process-next-title' }, el('strong', { text: 'Every step has its data.' })), el('p', { class: 'hint', text: 'Check the open gaps, then make the products in Export.' }), el('div', { class: 'actions' }, el('button', { class: 'primary', attrs: { type: 'button' }, dataset: { goNext: 'export' }, text: 'Open: Export', on: { click: () => onGo({ mode: 'export', section: 'export' }) } }))]));
     steps.replaceChildren(...process.steps.map((s) => {
       const done = s.items.filter((i) => i.done).length;
       const open = opened.has(`${s.n}:1`) || (!opened.has(`${s.n}:0`) && n?.step === s.n);
@@ -45,7 +49,7 @@ export function mountProcessView({ client, root, summary = null, onGo = () => {}
         el('ul', { class: 'process-items' }, ...s.items.map((i) => el('li', { class: i.done ? 'is-done' : n?.key === i.key ? 'is-next' : '', dataset: { processItem: i.key, done: String(i.done) } },
           el('span', { class: 'process-mark', attrs: { 'aria-hidden': 'true' }, text: i.done ? '✓' : '○' }),
           el('span', { class: 'process-text' }, el('span', { text: i.text }), el('span', { class: 'visually-hidden', text: i.done ? ' (done)' : ' (to do)' }), el('span', { class: 'hint', text: i.detail })),
-          go(i.section, i.text)))));
+          go(i)))));
       box.addEventListener('toggle', () => { opened.delete(`${s.n}:1`); opened.delete(`${s.n}:0`); opened.add(`${s.n}:${box.open ? 1 : 0}`); });
       return box;
     }));

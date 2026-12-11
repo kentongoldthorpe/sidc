@@ -293,6 +293,21 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
   });
 
+  it('a step of the guide opens its sheet: by name, or by the start of it; the command is echoed; none says so (D133)', async () => {
+    const t = await start();
+    const shown = () => t.host.querySelector('select[name="sheet"]').value;
+    assert.equal(t.view.go('Systems'), true);
+    assert.equal(shown(), 'Systems');
+    assert.match(t.host.querySelector('[data-sheet-log]').textContent, /go Systems/);
+    assert.equal(t.view.go('orbat_'), true, 'the first order of battle');
+    assert.match(shown(), /^ORBAT_/);
+    t.view.view('form');
+    assert.equal(t.view.go('Gaps'), true);
+    assert.ok(t.host.querySelector('[data-pane="sheet"]').getBoundingClientRect().height > 0, 'the sheet is on screen');
+    assert.equal(t.view.go('No such sheet'), false);
+    assert.equal(shown(), 'Gaps');
+  });
+
   it('four quadrants, and the screens in turn: all four, the input side, the data side, each pane, the map (D131)', async () => {
     let mapOpened = 0;
     const t = await start({ openMap: () => { mapOpened += 1; } });

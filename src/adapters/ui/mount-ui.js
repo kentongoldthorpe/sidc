@@ -99,6 +99,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // picked from it opens over the screen's left edge until it is closed. Elsewhere the panel is docked.
   const doc = root.ownerDocument;
   const floating = () => root.dataset.workspace === 'sheets';
+  // Modes (D133): Map, MCOO and Export are the same map with different tools beside it.
+  const MAP_MODES = ['map', 'mcoo', 'export'];
+  const onMap = (name = root.dataset.workspace) => MAP_MODES.includes(name);
+  const modesOf = (x) => (x.dataset.workspace ?? '').split(/\s+/).filter(Boolean);
+  const inMode = (x, name = root.dataset.workspace) => !x.dataset.workspace || modesOf(x).includes(name);
   let toolsWrap = panelToggle.parentElement.classList.contains('menu') ? panelToggle.parentElement : null;
   if (!toolsWrap) { toolsWrap = doc.createElement('span'); toolsWrap.className = 'menu tools-menu'; panelToggle.replaceWith(toolsWrap); toolsWrap.append(panelToggle); }
   const toolsList = doc.createElement('div');
@@ -110,14 +115,22 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const panelClose = doc.createElement('button');
   panelClose.type = 'button';
   panelClose.className = 'panel-close link';
-  panelClose.textContent = 'Close tools (Esc)';
+  panelClose.textContent = 'Close tools';
   panelClose.dataset.panelClose = '';
   panel.prepend(panelClose);
   cleanups.push(() => { toolsList.remove(); panelClose.remove(); });
   const closeToolsMenu = () => { toolsList.hidden = true; };
   function openToolsMenu() {
-    const sections = [...panel.querySelectorAll('.panel-section')].filter((x) => !x.dataset.workspace || x.dataset.workspace === root.dataset.workspace);
-    toolsList.replaceChildren(...sections.map((x) => {
+    const sections = [...panel.querySelectorAll('.panel-section')].filter((x) => inMode(x));
+    const open = panelToggle.getAttribute('aria-expanded') === 'true';
+    const whole = doc.createElement('button');
+    whole.type = 'button';
+    whole.className = 'menu-item';
+    whole.setAttribute('role', 'menuitem');
+    whole.dataset.toolPanel = open ? 'hide' : 'show';
+    whole.textContent = open ? 'Hide the tools' : 'Show the tools';
+    whole.addEventListener('click', () => { closeToolsMenu(); setPanelOpen(!open); panelToggle.focus(); });
+    toolsList.replaceChildren(whole, ...sections.map((x) => {
       const b = doc.createElement('button');
       b.type = 'button';
       b.className = 'menu-item';
@@ -131,8 +144,6 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     toolsList.querySelector('button')?.focus();
   }
   listen(panelToggle, 'click', () => {
-    if (!floating()) { setPanelOpen(panelToggle.getAttribute('aria-expanded') !== 'true'); return; }
-    if (panelToggle.getAttribute('aria-expanded') === 'true') { setPanelOpen(false); return; }
     if (toolsList.hidden) openToolsMenu(); else closeToolsMenu();
   });
   listen(panelClose, 'click', () => { setPanelOpen(false); panelToggle.focus(); });
@@ -212,7 +223,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
   const sheetsView = session
     ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem, openMap: () => setWorkspace('map') })
-    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, destroy() {} };
+    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, go: () => false, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
@@ -274,7 +285,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountLayersView({ client, root: root.querySelector('[data-region="layers"]'), layers, selection, activeCoa, summary: summary('layers'), onZoom: (points) => map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 15 }) }), // Epic 8
     mountLayersOnMap({ L, map, layers, selection }),
     mountSystemsView({ client, root: root.querySelector('[data-region="systems"]'), summary: summary('systems') }), // D63
-    mountProcessView({ client, root: root.querySelector('[data-region="process"]'), summary: summary('process'), onGo: (name) => openSection(name) }), // D75
+    mountProcessView({ client, root: root.querySelector('[data-region="process"]'), summary: summary('process'), onGo: (item) => goTo(item) }), // D75
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
     mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs, saveFile }), // Epic 8
@@ -330,7 +341,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const switchInputs = [...root.querySelectorAll('[data-workspace-switch] input')];
   // The map is the last of the Sheets screens (D131): from it, the same keys go back to the others.
   const onScreenKey = (e) => {
-    if (!session || root.dataset.workspace !== 'map' || !e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!session || !onMap() || !e.altKey || e.ctrlKey || e.metaKey) return;
     const to = e.key === ']' ? 'all' : e.key === '[' ? 'sheet' : /^[1-6]$/.test(e.key) ? ['all', 'input', 'data', 'term', 'form', 'sheet'][Number(e.key) - 1] : null;
     if (!to) return;
     e.preventDefault();
@@ -345,21 +356,29 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     if (name === 'sheets' && was !== 'sheets') { dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; setPanelOpen(false); }
     if (name !== 'sheets' && was === 'sheets') setPanelOpen(dockedOpen);
     closeToolsMenu();
-    panelToggle.textContent = name === 'sheets' ? 'Tools ▾' : 'Tools';
     root.dataset.workspace = name;
     switchInputs.forEach((input) => { input.checked = input.value === name; });
     uiPrefs.set('workspace', name);
-    if (name !== 'map') { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
+    if (!onMap(name)) { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
     if (name !== 'threat') { canvas.picker.cancel(); canvas.drawer.cancel(); }
     resizer?.restore();
-    if (name === 'threat') canvas.invalidate(); else if (name === 'map') map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
+    if (name === 'threat') canvas.invalidate(); else if (onMap(name)) map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
+  // Go to where a step is done (D133): its sheet if the workbook has it, else the mode and its tools section.
+  function goTo({ sheet = null, mode = null, section = null } = {}) {
+    if (sheet && session && sheetsView.go(sheet)) {
+      if (root.dataset.workspace !== 'sheets') setWorkspace('sheets'); else setPanelOpen(false);
+      return;
+    }
+    if (section && section !== 'process') openSection(section, mode); else if (mode) setWorkspace(mode);
+  }
   // Go to a section (the Process list, D75): its workspace, opened, scrolled to, its heading focused.
-  function openSection(name) {
+  function openSection(name, mode = null) {
     const section = root.querySelector(`[data-section="${name}"]`);
     if (!section) return;
-    if (section.dataset.workspace && section.dataset.workspace !== root.dataset.workspace) setWorkspace(section.dataset.workspace);
+    if (mode && inMode(section, mode) && mode !== root.dataset.workspace) setWorkspace(mode);
+    if (!inMode(section)) setWorkspace(modesOf(section)[0]);
     if (panelToggle.getAttribute('aria-expanded') !== 'true') setPanelOpen(true);
     sectionOpeners.get(name)?.();
     section.scrollIntoView({ block: 'start' });
@@ -372,7 +391,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     onResize: () => { win.cancelAnimationFrame(resizeFrame); resizeFrame = win.requestAnimationFrame(() => { map.invalidateSize(); canvas.map.invalidateSize(); }); },
   });
   cleanups.push(() => resizer.destroy());
-  setWorkspace(['threat', 'weather', ...(session ? ['sheets'] : [])].includes(uiPrefs.get('workspace', 'map')) ? uiPrefs.get('workspace', 'map') : 'map');
+  const startMode = uiPrefs.get('workspace', session ? 'sheets' : 'map'); // with a workbook open, the work starts in its sheets
+  setWorkspace(['mcoo', 'export', 'threat', 'weather', ...(session ? ['sheets'] : [])].includes(startMode) ? startMode : 'map');
 
   return {
     map,

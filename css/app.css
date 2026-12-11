@@ -87,11 +87,12 @@ body {
 .panel[data-open="false"] { display: none; }
 /* Sheets (D132): the data has the whole width; Tools opens over the left edge from its menu in the top bar. */
 .panel-close { display: none; }
+.panel-toggle { white-space: nowrap; }
+.app[data-workspace="sheets"] .panel-close { display: block; position: sticky; top: 0; z-index: 1; width: 100%; text-align: right; padding: var(--space-1) var(--space-3); background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
 .app[data-workspace="sheets"] .app-main { grid-template-columns: minmax(0, 1fr) !important; position: relative; }
 .app[data-workspace="sheets"] .panel { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: min(420px, 92vw); box-shadow: 4px 0 18px rgb(0 0 0 / 0.22); border-right: 1px solid var(--color-border); }
 .app[data-workspace="sheets"] .panel-resizer { display: none; }
 .app[data-workspace="sheets"] .map { grid-column: 1; }
-.app[data-workspace="sheets"] .panel-close { display: block; position: sticky; top: 0; z-index: 1; width: 100%; text-align: right; padding: var(--space-1) var(--space-3); background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
 .tools-menu { display: inline-block; }
 /* The panel's width handle (D61): on its right edge; drag it, or arrow keys when focused. */
 .panel-resizer {
@@ -399,12 +400,14 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .system-editor:empty { display: none; }
 
 /* Workspaces: Map | Threat models */
-.app:not([data-workspace="threat"]) [data-workspace="threat"],
-.app:not([data-workspace="weather"]) [data-workspace="weather"],
-.app:not([data-workspace="sheets"]) [data-workspace="sheets"],
-.app[data-workspace="threat"] [data-workspace="map"],
-.app[data-workspace="weather"] [data-workspace="map"],
-.app[data-workspace="sheets"] [data-workspace="map"] { display: none !important; }
+/* A part belongs to the modes its data-workspace names (D133: one or several); with none it shows in every mode. */
+.app:not([data-workspace]) [data-workspace]:not([data-workspace~="map"]),
+.app[data-workspace="map"] [data-workspace]:not([data-workspace~="map"]),
+.app[data-workspace="mcoo"] [data-workspace]:not([data-workspace~="mcoo"]),
+.app[data-workspace="export"] [data-workspace]:not([data-workspace~="export"]),
+.app[data-workspace="threat"] [data-workspace]:not([data-workspace~="threat"]),
+.app[data-workspace="weather"] [data-workspace]:not([data-workspace~="weather"]),
+.app[data-workspace="sheets"] [data-workspace]:not([data-workspace~="sheets"]) { display: none !important; }
 .workspace-switch { flex: none; }
 .workspace-switch label { flex: none; }
 .workspace-switch span { padding: 3px var(--space-3); overflow: visible; text-overflow: clip; }

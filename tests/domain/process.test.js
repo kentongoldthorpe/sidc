@@ -12,7 +12,16 @@ describe('the IPOE process', () => {
   it('starts with nothing done and the area of operations next', () => {
     const p = ipoeProcess({});
     assert.deepEqual([p.done, p.total, p.steps.length], [0, 16, 4]);
-    assert.deepEqual([p.next.step, p.next.key, p.next.section], [1, 'ao', 'map']);
+    assert.deepEqual([p.next.step, p.next.key, p.next.sheet], [1, 'ao', 'AO']);
+  });
+  it('says where each item is done, once: a sheet, or a mode and its tools (D133)', () => {
+    const items = ipoeProcess({}).steps.flatMap((s) => s.items);
+    assert.ok(items.every((i) => i.sheet || (i.mode && i.section)), 'every item has a place');
+    const at = (key) => { const i = items.find((x) => x.key === key); return i.sheet ?? `${i.mode}/${i.section}`; };
+    assert.deepEqual(['ao', 'gaps', 'systems', 'coas', 'phases', 'events'].map(at), ['AO', 'Gaps', 'Systems', 'Threat COAs', 'Phases', 'Events']);
+    assert.deepEqual(['aoi', 'terrain', 'nais'].map(at), ['mcoo/layers', 'mcoo/terrain', 'map/layers']);
+    const sheets = items.filter((i) => i.sheet).length;
+    assert.ok(sheets >= 12, `most of the work is in sheets (${sheets} of ${items.length})`);
   });
   it('ticks an item when the data that makes it exists', () => {
     const restricted = DRAFT_CLASSES.find((c) => c.id === 'restricted');

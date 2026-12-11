@@ -732,6 +732,16 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     show: load,
     pending: pendingCount,
     tutorial: tutorialView,
+    /** Show a sheet by its name, or by the start of it when it ends in "_" (D133: a step of the guide). False when there is none. */
+    go(name) {
+      const want = lower(name);
+      const found = list.find((x) => lower(x.name) === want) ?? (want.endsWith('_') ? list.find((x) => lower(x.name).startsWith(want)) : null);
+      if (!found) return false;
+      echo(`go ${found.name}`);
+      goSheet(found.name);
+      if (!shows('sheet')) setView('all');
+      return true;
+    },
     /** Show a screen by name (from the map: back to Sheets). */
     view: (name) => setView(name),
     destroy() {

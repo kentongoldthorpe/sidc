@@ -30,6 +30,8 @@ async function mount({ width = 1200, ...options } = {}) {
 
 const panel = (root) => root.querySelector('#side-panel');
 const panelToggle = (root) => root.querySelector('[aria-controls="side-panel"]');
+// Tools is a menu in every mode (D133): its first item hides or shows the whole panel.
+const togglePanel = (root) => { panelToggle(root).click(); root.querySelector('[data-tools-menu] [data-tool-panel]').click(); };
 const section = (root, name) => root.querySelector(`[data-section="${name}"]`);
 const sectionToggle = (root, name) => section(root, name).querySelector('.section-toggle');
 const sectionBody = (root, name) => section(root, name).querySelector('.section-body');
@@ -61,10 +63,10 @@ describe('app shell (layout v2)', () => {
 
   it('hides and shows the whole panel from the header button', async () => {
     const root = await mount();
-    panelToggle(root).click();
+    togglePanel(root);
     assert.ok(!isShown(panel(root)));
     assert.equal(panelToggle(root).getAttribute('aria-expanded'), 'false');
-    panelToggle(root).click();
+    togglePanel(root);
     assert.ok(isShown(panel(root)));
   });
 
@@ -91,7 +93,7 @@ describe('app shell (layout v2)', () => {
 
   it('on a narrow screen hides the panel while picking a position on the map, then brings it back', async () => {
     const root = await mount({ narrow: true });
-    panelToggle(root).click();
+    togglePanel(root);
     assert.ok(isShown(panel(root)));
     ui.picker.request(() => {});
     assert.ok(!isShown(panel(root)), 'panel should step aside for the map');
@@ -101,11 +103,11 @@ describe('app shell (layout v2)', () => {
 
   it('closing the panel on a wide screen gives the map the whole width (it used to shrink to nothing)', async () => {
     const root = await mount({ width: 1000 });
-    panelToggle(root).click();
+    togglePanel(root);
     assert.ok(!isShown(panel(root)));
     const mapBox = root.querySelector('#map').getBoundingClientRect();
     assert.ok(Math.abs(mapBox.width - 1000) < 2, `map width ${mapBox.width}`);
-    panelToggle(root).click();
+    togglePanel(root);
     assert.ok(root.querySelector('#map').getBoundingClientRect().width < 1000, 'and shares it again when reopened');
   });
 
@@ -136,7 +138,7 @@ describe('app shell (layout v2)', () => {
 
   it('on a narrow screen hides the panel while drawing a line, then brings it back; drawing and picking exclude each other', async () => {
     const root = await mount({ narrow: true });
-    panelToggle(root).click();
+    togglePanel(root);
     ui.drawer.request({ shape: 'line' }, () => {});
     assert.ok(!isShown(panel(root)), 'panel should step aside for the map');
     ui.drawer.cancel();
@@ -208,8 +210,17 @@ describe('app shell (layout v2)', () => {
     const prefs = createMemoryPrefs();
     const root = await mount({ prefs });
     const shownSections = () => [...root.querySelectorAll('[data-section]')].filter(isShown).map((s) => s.dataset.section);
-    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'terrain', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix', 'export']);
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'layers', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix']);
     assert.ok(isShown(root.querySelector('#map')) && !isShown(root.querySelector('#template-canvas')));
+    // MCOO and Export (D133): the same map, with the tools of that work beside it
+    const pick = (name) => { const input = root.querySelector(`[data-workspace-switch] input[value="${name}"]`); input.checked = true; input.dispatchEvent(new Event('change', { bubbles: true })); };
+    assert.deepEqual([...root.querySelectorAll('[data-workspace-switch] input')].map((i) => i.value), ['sheets', 'mcoo', 'weather', 'threat', 'map', 'export']);
+    pick('mcoo');
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'layers', 'terrain', 'unit-templates', 'systems', 'graphics']);
+    assert.ok(isShown(root.querySelector('#map')) && isShown(root.querySelector('[data-region="history"]')), 'the map and its undo stay');
+    pick('export');
+    assert.deepEqual(shownSections(), ['workbook', 'process', 'coas', 'unit-templates', 'systems', 'export']);
+    assert.ok(isShown(root.querySelector('#map')));
     const threat = root.querySelector('[data-workspace-switch] input[value="threat"]');
     threat.checked = true;
     threat.dispatchEvent(new Event('change', { bubbles: true }));
@@ -253,7 +264,7 @@ describe('app shell (layout v2)', () => {
     panelToggle(root).click();
     assert.equal(panelToggle(root).getAttribute('aria-expanded'), 'true', 'old toggle listener still attached');
     ui = mountUi({ client: fakeClient(), L: window.L, root, narrow: false, prefs: createMemoryPrefs() });
-    panelToggle(root).click();
+    togglePanel(root);
     assert.equal(panelToggle(root).getAttribute('aria-expanded'), 'false');
   });
 
@@ -315,6 +326,7 @@ describe('the panel width (D61)', () => {
 
   it('folds the groups inside a section: click the group title; a few start folded, and it is remembered (D114)', async () => {
     const prefs = createMemoryPrefs();
+    prefs.set('workspace', 'export'); // where the Export section is (D133)
     let root = await mount({ prefs });
     const body = root.querySelector('[data-region="export"]');
     const add = (text) => {
@@ -354,14 +366,13 @@ describe('the panel width (D61)', () => {
     assert.equal(panel.dataset.open, 'true', 'docked beside the map');
     go('sheets');
     assert.equal(panel.dataset.open, 'false');
-    assert.equal(toggle.textContent, 'Tools ▾');
     const board = app.querySelector('#sheet-board');
     assert.ok(Math.abs(board.getBoundingClientRect().width - app.querySelector('.app-main').getBoundingClientRect().width) < 2, 'the board has the whole width');
     // the menu lists the sections that belong here
     toggle.click();
     const list = app.querySelector('[data-tools-menu]');
     assert.equal(list.hidden, false);
-    assert.deepEqual([...list.querySelectorAll('button')].map((b) => b.dataset.tool), ['workbook', 'process', 'unit-templates', 'systems']);
+    assert.deepEqual([...list.querySelectorAll('[data-tool]')].map((b) => b.dataset.tool), ['workbook', 'process', 'unit-templates', 'systems']);
     list.querySelector('[data-tool="systems"]').click();
     assert.equal(list.hidden, true);
     assert.equal(panel.dataset.open, 'true');
@@ -380,7 +391,21 @@ describe('the panel width (D61)', () => {
     // back at the map it is docked as it was
     go('map');
     assert.equal(panel.dataset.open, 'true');
-    assert.equal(toggle.textContent, 'Tools');
     assert.equal(getComputedStyle(panel).position, 'static');
+    // Tools is the same menu in every mode (D133): the sections of that mode, and the whole panel hidden or shown
+    toggle.click();
+    assert.deepEqual([...list.querySelectorAll('[data-tool]')].map((b) => b.dataset.tool), ['workbook', 'process', 'coas', 'layers', 'orbats', 'unit-templates', 'systems', 'units', 'graphics', 'event-matrix']);
+    list.querySelector('[data-tool-panel="hide"]').click();
+    assert.equal(panel.dataset.open, 'false');
+    go('mcoo');
+    toggle.click();
+    assert.deepEqual([...list.querySelectorAll('[data-tool]')].map((b) => b.dataset.tool), ['workbook', 'process', 'layers', 'terrain', 'unit-templates', 'systems', 'graphics']);
+    list.querySelector('[data-tool="terrain"]').click();
+    assert.equal(panel.dataset.open, 'true', 'picking a section shows the panel');
+    assert.equal(app.querySelector('[data-section="terrain"]').dataset.open, 'true');
+    assert.equal(app.dataset.workspace, 'mcoo', 'and stays in the mode');
+    go('export');
+    toggle.click();
+    assert.deepEqual([...list.querySelectorAll('[data-tool]')].map((b) => b.dataset.tool), ['workbook', 'process', 'coas', 'unit-templates', 'systems', 'export']);
   });
 });
