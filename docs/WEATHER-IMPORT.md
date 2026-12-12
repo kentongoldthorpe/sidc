@@ -133,3 +133,12 @@ illumination, and **at or above** it for the others. Missing data shows as **unk
 The **starter set** (Add example values) is there to show how the matrix works. Its numbers are
 **examples, not doctrine**: check each against your unit's references and the systems you actually
 have, then edit them. An edited example is no longer marked as one.
+
+## From a location (no file)
+
+Weather › Forecasts › Selected forecast › **From a location**. Type a grid (`11S NV 1234 5678`) or a latitude and longitude (`35.26, -116.68`), or press **AO centre**.
+
+- **Get NOAA forecast**: asks `api.weather.gov` for the point. United States and its territories only; needs the network. About seven days from now. Each half day keeps its worst hour: highest and lowest temperature, strongest wind (and its direction) and gust, lowest visibility and ceiling, total precipitation, the most severe kind of precipitation; cloud, humidity and dew point are means. Fog, haze and the like go in the notes. Local time is the point's own time zone. The light data for the same days is added too.
+- **Work out light data**: no network, any place, any days (1 to 60 from the first day). BMNT and EENT are nautical twilight (sun 12° below the horizon). Illumination is the lit part of the moon at 2400 local, the night that starts that evening. Times are local at the UTC offset typed (one offset for the whole run: split a run that crosses a clock change). Accuracy: sun a minute or two, moon a few minutes, up to about 65° latitude. A time that does not happen that day (no sunrise in the polar night, no moonrise) is left empty.
+
+Both add to the selected forecast and overwrite the same days; other days stay.

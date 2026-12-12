@@ -24,7 +24,7 @@ describe('Content-Security-Policy', () => {
     const d = directives(policy);
     assert.deepEqual(d['default-src'], ["'self'"]);
     assert.deepEqual(d['script-src'], ["'self'"]);
-    assert.deepEqual(d['connect-src'], ["'self'"]);
+    assert.deepEqual(d['connect-src'], ["'self'", 'https://api.weather.gov']); // the NOAA forecast, only when asked for (D134)
     assert.deepEqual(d['object-src'], ["'none'"]);
     assert.deepEqual(d['base-uri'], ["'none'"]);
     assert.deepEqual(d['img-src'], ["'self'", 'data:', 'blob:', 'https://tile.openstreetmap.org', 'https://basemap.nationalmap.gov']); // map tiles, only when chosen

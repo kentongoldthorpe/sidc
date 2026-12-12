@@ -22,7 +22,7 @@ const chooseFile = (input, text, name) => {
 };
 const FORECAST_CSV = 'date,period,wind_kt,ceiling_ft,precip,notes\n2026-11-25,0000-1200,10,3000,none,\n2026-11-25,1200-2400,42,800,rain,Front\n';
 
-async function workspace({ temperatureUnit } = {}) {
+async function workspace({ temperatureUnit, more = {} } = {}) {
   const fixture = createTestApp();
   const unit = temperatureUnit ? { temperatureUnit } : {};
   const host = sandbox();
@@ -33,7 +33,7 @@ async function workspace({ temperatureUnit } = {}) {
   const forecastSelection = createSelection(null);
   const saved = [];
   const views = [
-    mountWeatherForecastsView({ client: fixture.client, root: panel, forecastSelection, saveFile: async (blob, name) => { saved.push({ blob, name }); }, ...unit }),
+    mountWeatherForecastsView({ client: fixture.client, root: panel, forecastSelection, saveFile: async (blob, name) => { saved.push({ blob, name }); }, ...unit, ...more }),
     mountWeatherCriteriaView({ client: fixture.client, root: criteriaEl, ...unit }),
     mountWeatherBoard({ client: fixture.client, root: board, forecastSelection, ...unit }),
   ];
@@ -48,6 +48,56 @@ async function createForecast(s, name = 'AO IRON') {
 }
 
 describe('Weather workspace', () => {
+  it('from a location: the NOAA forecast for a point with its light data, and light data alone for anywhere (D134)', async () => {
+    const asked = [];
+    const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
+    const points = { properties: { gridId: 'VEF', forecastGridData: 'https://api.weather.gov/gridpoints/VEF/30,120', timeZone: 'America/Los_Angeles', relativeLocation: { properties: { city: 'Fort Irwin', state: 'CA' } } } };
+    const grid = { properties: { updateTime: '2026-12-12T05:10:00+00:00',
+      temperature: { uom: 'wmoUnit:degC', values: [{ validTime: '2026-12-12T08:00:00+00:00/P2D', value: 10 }] },
+      windSpeed: { uom: 'wmoUnit:km_h-1', values: [{ validTime: '2026-12-12T08:00:00+00:00/P2D', value: 18.52 }] } } };
+    let online = true;
+    const fetchFn = async (url) => { asked.push(url); if (!online) throw new TypeError('Failed to fetch'); return url.includes('/points/') ? answer(200, points) : answer(200, grid); };
+    const ao = { name: 'AO IRON', points: [{ lat: 35.2, lng: -116.7 }, { lat: 35.3, lng: -116.7 }, { lat: 35.3, lng: -116.6 }, { lat: 35.2, lng: -116.6 }] };
+    const s = await workspace({ more: { fetchFn, aoStore: { get: () => ao }, now: () => '2026-12-12T18:00:00Z', offsetHours: () => -8 } });
+    await createForecast(s);
+    const status = () => s.panel.querySelector('[role="status"]').textContent;
+    const alert = () => s.panel.querySelector('[role="alert"]').textContent;
+    // nothing typed: it says what is needed, and asks nobody
+    s.panel.querySelector('[data-weather-noaa]').click();
+    assert.match(alert(), /grid or a latitude/);
+    assert.equal(asked.length, 0);
+    // the AO centre, then the forecast
+    s.panel.querySelector('[data-weather-ao]').click();
+    assert.match(field(s.panel, 'weather-place').value, /^11S /);
+    s.panel.querySelector('[data-weather-noaa]').click();
+    await waitFor(() => /NOAA forecast near Fort Irwin, CA/.test(status()));
+    assert.match(asked[0], /^https:\/\/api\.weather\.gov\/points\/35\.25\d*,-116\.65\d*$/);
+    assert.match(status(), /4 periods, 2026-12-12 to 2026-12-13, with light data/);
+    let f = (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value;
+    assert.deepEqual([f.periods.length, f.periods[0].temperatureMaxC, f.periods[0].windSpeedKt, f.light.length], [4, 10, 10, 2]);
+    assert.match(f.light[0].sunrise, /^06[34]\d$/, 'sunrise at Fort Irwin in December, Pacific time');
+    assert.ok(f.light[0].illuminationPct >= 0 && f.light[0].bmnt < f.light[0].sunrise);
+    // light data alone: any place, any days, no network
+    asked.length = 0;
+    type(field(s.panel, 'weather-place'), '50.08, 14.43');
+    type(field(s.panel, 'weather-offset'), '1');
+    type(field(s.panel, 'weather-from'), '2027-01-10');
+    type(field(s.panel, 'weather-days'), '3');
+    s.panel.querySelector('[data-weather-light]').click();
+    await waitFor(() => /Light data worked out for 3 days from 2027-01-10/.test(status()));
+    assert.equal(asked.length, 0, 'worked out here');
+    f = (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value;
+    assert.deepEqual(f.light.map((l) => l.date), ['2026-12-12', '2026-12-13', '2027-01-10', '2027-01-11', '2027-01-12']);
+    assert.equal(f.periods.length, 4, 'the periods stay');
+    // off the network: it says so, and nothing changes
+    online = false;
+    s.panel.querySelector('[data-weather-noaa]').click();
+    await waitFor(() => /offline|does not allow/.test(alert()));
+    type(field(s.panel, 'weather-place'), 'nowhere');
+    s.panel.querySelector('[data-weather-light]').click();
+    assert.match(alert(), /is not a grid/);
+  });
+
   it('creates a forecast, imports a CSV, and shows it as a table of periods', async () => {
     const s = await workspace();
     await createForecast(s);

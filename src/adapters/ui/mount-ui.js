@@ -228,7 +228,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
   const temperatureUnit = createTemperatureUnit({ prefs: uiPrefs }); // °F unless changed (D78)
-  const forecastsView = mountWeatherForecastsView({ client, root: root.querySelector('[data-region="weather-forecasts"]'), forecastSelection, summary: summary('weather-forecasts'), saveFile, temperatureUnit });
+  const forecastsView = mountWeatherForecastsView({ client, root: root.querySelector('[data-region="weather-forecasts"]'), forecastSelection, summary: summary('weather-forecasts'), saveFile, temperatureUnit, aoStore });
   const criteriaView = mountWeatherCriteriaView({ client, root: root.querySelector('[data-region="weather-criteria"]'), summary: summary('weather-criteria'), temperatureUnit });
   const weatherBoard = mountWeatherBoard({ client, root: root.querySelector('#weather-board'), forecastSelection, temperatureUnit });
   const templatesView = mountUnitTemplatesView({ client, root: root.querySelector('[data-region="unit-templates"]'), saveFile, summary: summary('unit-templates') });

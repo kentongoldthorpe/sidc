@@ -24,7 +24,7 @@ describe('the app as a file (coa-builder.html)', () => {
     assert.match(built.html, /<script src="coa-builder\.js"><\/script>/);
     const policy = /Content-Security-Policy" content="([^"]*)"/.exec(built.html)[1];
     assert.match(policy, /script-src 'self' file:;/, 'local files are their own origin in some browsers');
-    assert.match(policy, /connect-src 'self';/, 'and nothing more from the network');
+    assert.match(policy, /connect-src 'self' https:\/\/api\.weather\.gov;/, 'and nothing more from the network than the NOAA forecast, when asked for');
   });
 
   it('holds every module the app imports, and only those', () => {
