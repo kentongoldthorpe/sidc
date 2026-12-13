@@ -357,6 +357,29 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.deepEqual([selected(), shown('[data-sheet-form]')], ['row', true]);
   });
 
+  it('the row being written in the form or the command line shows in the sheet, highlighted, before it is added (D140)', async () => {
+    const t = await start();
+    t.pick('Systems');
+    const draft = () => t.host.querySelector('tr[data-draft-row]');
+    const cells = () => [...draft().querySelectorAll('td')].map((x) => x.textContent);
+    assert.equal(draft(), null);
+    const name = t.host.querySelector('[data-sheet-form] [data-form-field="name"]');
+    name.value = 'Tank gun';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.deepEqual(cells().slice(0, 2), ['Tank gun', '']);
+    assert.ok(draft().querySelector('td').classList.contains('is-draft-cell'));
+    assert.equal(draft().querySelector('th').textContent, '+');
+    const cmd = t.host.querySelector('[data-sheet-term] input');
+    cmd.focus();
+    cmd.value = 'add name="ATGM" role=direct';
+    cmd.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.deepEqual(cells().slice(0, 2), ['ATGM', 'direct']);
+    name.value = '';
+    for (const i of t.host.querySelectorAll('[data-sheet-form] [data-form-field]')) i.value = '';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    assert.equal(draft(), null, 'an empty form leaves the row as it was');
+  });
+
   it('the terminal fills its quadrant: one box, the line on top and what was done under it; a click in it types (D135)', async () => {
     const t = await start();
     const pane = t.host.querySelector('[data-pane="term"]').getBoundingClientRect();

@@ -23622,7 +23622,33 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
   }
   /** D128: draw the row being typed; with the form empty, the row the grid is on. */
   let previewTimer = 0;
+  /** The row being written in the form or the command line, shown in the sheet's "+" row before it is added (D140). */
+  function paintDraft() {
+    const rows = rowsNow();
+    if (!rows.length || !writable()) return;
+    const r = rows.length;
+    const tr = cellAt(r, 0)?.parentElement;
+    if (!tr || editor?.r === r) return;
+    const values = form.hidden ? {} : formValues();
+    const any = Object.values(values).some((v) => v.trim());
+    const had = tr.classList.contains('is-draft');
+    if (!any && !had) return;
+    tr.classList.toggle('is-draft', any);
+    if (any) tr.dataset.draftRow = ''; else delete tr.dataset.draftRow;
+    const written = any ? null : writtenRows();
+    rows[0].forEach((h, c) => {
+      const td = cellAt(r, c);
+      if (!td) return;
+      if (!any) { paintCell(td, rows, written, r, c); return; }
+      const key = Object.keys(values).find((k) => lower(k) === lower(cellText(h)));
+      const text = key ? values[key].trim() : '';
+      td.textContent = text;
+      td.classList.toggle('is-draft-cell', Boolean(text));
+    });
+    if (any && !had) tr.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }
   function previewSoon() {
+    paintDraft();
     win.clearTimeout(previewTimer);
     previewTimer = win.setTimeout(() => {
       if (destroyed) return;

@@ -823,6 +823,10 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-grid td.is-locked { color: var(--color-text-muted); background: var(--color-bg); }
 .sheet-grid td.is-changed { background: #fff4ce; color: #1f1f1f; }
 .sheet-grid td.is-problem { background: #fde7e9; color: #1f1f1f; box-shadow: inset 0 0 0 1px var(--color-danger, #b3261e); }
+/* The row being written in the form or the command line (D140): shown in the "+" row before it is added. */
+.sheet-grid tr.is-draft td { background: #fff9c4; color: #1f1f1f; border-bottom: 2px dashed #b58900; font-style: italic; }
+.sheet-grid tr.is-draft td.is-draft-cell { background: #ffe14d; font-style: normal; font-weight: 600; }
+.sheet-grid tr.is-draft .sheet-row-number { background: #ffe14d; color: #1f1f1f; font-weight: 700; }
 .sheet-grid td.is-selected { box-shadow: inset 0 0 0 2px var(--color-accent); }
 .sheet-grid td:has(.sheet-editor) { padding: 0; overflow: visible; }
 .sheet-editor { width: 100%; min-width: 160px; height: 23px; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; padding: 2px 6px; font: inherit; }
