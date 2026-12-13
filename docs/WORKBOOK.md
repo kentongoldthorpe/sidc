@@ -73,6 +73,7 @@ Excel by that name adds what it names when the workbook is opened.
 | `Events` | The event matrix (D69): `nai`, `indicator`, `earliest`, `latest`, `coa`, `dp`, `notes`, `id` | Yes |
 | `Weapons` | The weapons of each unit | No: edit them in the app |
 | `Forecast`, `Light` | Weather, by `forecast`, in the weather CSV columns (`docs/WEATHER-IMPORT.md`) | Yes |
+| `Critical values` | What the weather is rated against: one row per rule (`name`, `group`, `factor`, `amber`, `red`); rows with the same `name` are one set. Values are in the factor's own unit (°C, kt, km, ft, mm, %); for `precipitation`, the types with a comma between. A new name adds a set; a set with no rows left is removed (D139) | Yes |
 | `_data` (hidden) | The project file itself, in chunks, and a hash of each sheet as written | **No** |
 
 `<NAME>` is the COA's or layer's name in capitals with `_` for spaces (the `COAs` sheet shows each

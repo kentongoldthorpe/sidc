@@ -19747,7 +19747,7 @@ const KIND = Object.freeze({ unit: 'Unit', line: 'Line', coa: 'COA' });
 const ACTION = Object.freeze({ add: 'Add', change: 'Change', remove: 'Remove' });
 
 /** How many things the preview (previewPlan) changes: none means the sheets are as the app wrote them. */
-const editCount = (p) => p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.systems?.length ?? 0) + (p.config?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
+const editCount = (p) => p.coas.length + p.forecasts.length + p.orbats.length + (p.types?.length ?? 0) + (p.systems?.length ?? 0) + (p.criteria?.length ?? 0) + (p.config?.length ?? 0) + (p.threatModels?.length ?? 0) + (p.sittemps?.length ?? 0) + (p.threatCoas?.length ?? 0) + (p.events ? 1 : 0) + (p.gaps ? 1 : 0) + (p.ao ? 1 : 0);
 
 /** The table's head and body for a preview. */
 function changeRows(p) {
@@ -19763,6 +19763,8 @@ function changeRows(p) {
           el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: t.name }), el('td', { text: t.detail }))),
         ...(p.systems ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'system' } },
           el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `System ${t.name}` }), el('td', { text: t.detail }))),
+        ...(p.criteria ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'criteria' } },
+          el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `Critical values ${t.name}` }), el('td', { text: t.detail }))),
         ...(p.types ?? []).map((t) => el('tr', { class: `change-${t.action}`, dataset: { change: 'type' } },
           el('td', { class: 'change-action', text: ACTION[t.action] }), el('td', { text: `Unit type ${t.name}` }), el('td', { text: t.detail }))),
         ...p.orbats.map((o) => el('tr', { class: 'change-change', dataset: { change: 'orbat' } },
@@ -20572,6 +20574,8 @@ Object.defineProperties(__exports, {
   "WEAPON_COLUMNS": { get: () => WEAPON_COLUMNS, enumerable: true },
   "FORECAST_COLUMNS": { get: () => FORECAST_COLUMNS, enumerable: true },
   "LIGHT_COLUMNS": { get: () => LIGHT_COLUMNS, enumerable: true },
+  "CRITERIA_COLUMNS": { get: () => CRITERIA_COLUMNS, enumerable: true },
+  "criterionRows": { get: () => criterionRows, enumerable: true },
   "AO_COLUMNS": { get: () => AO_COLUMNS, enumerable: true },
   "cellText": { get: () => cellText, enumerable: true },
   "sheetCodes": { get: () => sheetCodes, enumerable: true },
@@ -20621,6 +20625,7 @@ const { equipmentText, readEquipmentText } = __require("src/domain/equipment.js"
 const { parseTemplateFields } = __require("src/domain/unit-template.js");
 const { readCatalogueRows } = __require("src/domain/catalogue.js");
 const { WEAPON_ROLES } = __require("src/domain/weapon.js");
+const { parseCriterionFields, RULE_FACTORS, PRECIPITATION_TYPES } = __require("src/domain/weather.js");
 const { configRows, readConfigRows } = __require("src/adapters/files/config-sheet.js");
 const { parseMarking, DEFAULT_MARKING } = __require("src/domain/settings.js");
 const { leaves, leafName, cellKey, parseGrid, withGrid } = __require("src/domain/zone-grid.js");
@@ -20635,7 +20640,7 @@ const { readTypedPoints } = __require("src/domain/typed-points.js");
 
 const WORKBOOK_FORMAT = 'coa-builder/workbook';
 const WORKBOOK_VERSION = 2;
-const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', systems: 'Systems', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', gaps: 'Gaps', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', config: 'Config', data: '_data' });
+const TABS = Object.freeze({ readme: 'README', coas: 'COAs', ao: 'AO', types: 'Types', systems: 'Systems', threats: 'Threats', threatCoas: 'Threat COAs', phases: 'Phases', events: 'Events', gaps: 'Gaps', weapons: 'Weapons', forecast: 'Forecast', light: 'Light', criteria: 'Critical values', config: 'Config', data: '_data' });
 const SHEET_TYPES = Object.freeze(['units', 'line', 'polygon', 'point', 'ring']);
 const TYPE_OF_SHAPE = Object.freeze({ line: 'line', area: 'polygon', point: 'point', circle: 'ring', sector: 'ring' });
 const DEFAULT_KIND = Object.freeze({ line: 'line', polygon: 'area', point: 'point', ring: 'rangeRing' });
@@ -20673,8 +20678,13 @@ const RANK_WORDS = Object.freeze({ mostLikely: 'most likely', mostDangerous: 'mo
 const WEAPON_COLUMNS = Object.freeze(['sheet', 'unit', 'weapon', 'role', 'maxRange', 'minRange', 'arc', 'unit_id']);
 const FORECAST_COLUMNS = Object.freeze(['forecast', ...FORECAST_CSV_COLUMNS]);
 const LIGHT_COLUMNS = Object.freeze(['forecast', ...LIGHT_CSV_COLUMNS]);
+// Critical values (D139): one row per rule; rows with the same name are one set. amber and red are numbers in
+// the factor's own unit (°C, kt, km, ft, mm, %), or precipitation types with a comma between.
+const CRITERIA_COLUMNS = Object.freeze(['name', 'group', 'factor', 'amber', 'red']);
+const levelCell = (v) => (v === undefined ? '' : Array.isArray(v) ? v.join(', ') : v);
+const criterionRows = (c) => (c.rules.length ? c.rules.map((r) => [c.name, c.group ?? '', r.factor, levelCell(r.amber), levelCell(r.red)]) : [[c.name, c.group ?? '', '', '', '']]);
 const AO_COLUMNS = Object.freeze(['name', 'point', 'mgrs', 'lat', 'lng']);
-const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'gap', 'why', 'assumption', 'status', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'phase', 'time', 'unit', 'model', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'out', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
+const TEXT_COLUMNS = Object.freeze(['name', 'sheet', 'label', 'sidc', 'mgrs', 'points', 'center', 'dtg', 'quantity', 'type', 'equipment', 'id', 'gap', 'why', 'assumption', 'status', 'zone', 'lane', 'task', 'purpose', 'part of', 'axis', 'threat model', 'play', 'anchor', 'positions', 'phase', 'time', 'unit', 'model', 'rank', 'who', 'what', 'when', 'where', 'why', 'how', 'end state', 'out', 'nai', 'indicator', 'earliest', 'latest', 'coa', 'dp', 'notes', 'forecast', 'group', 'factor', 'date', 'period', 'bmnt', 'sunrise', 'sunset', 'eent', 'moonrise', 'moonset', 'unit_id']);
 
 /**
  * A cell as text, the way rows are compared: numbers at the 15 significant digits spreadsheets keep
@@ -20827,6 +20837,7 @@ function workbookTabs(project) {
   tabs[TABS.weapons] = [WEAPON_COLUMNS, ...coas.flatMap((c) => c.symbols.flatMap((s) => (s.weapons ?? []).map((w) => [codes.get(c.id), s.label, w.name ?? '', w.role ?? '', w.maxRange ?? '', w.minRange ?? '', w.arc ?? '', s.id])))];
   tabs[TABS.forecast] = [FORECAST_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(forecastRows)];
   tabs[TABS.light] = [LIGHT_COLUMNS, ...(project.weatherForecasts ?? []).flatMap(lightRows)];
+  tabs[TABS.criteria] = [CRITERIA_COLUMNS, ...(project.weatherCriteria ?? []).flatMap(criterionRows)];
   return tabs;
 }
 
@@ -20871,9 +20882,10 @@ function workbookSheets(project, { savedAt, look = {} }) {
     [TABS.gaps, 'Gaps: one row per thing the order or the data does not say: the gap, why it matters, the assumption used meanwhile, and a status as you write it (open until it starts with decided, answered, closed, done or resolved).'],
     [TABS.weapons, 'Weapons of each unit (to read: edit them in the app).'],
     [`${TABS.forecast}, ${TABS.light}`, 'Weather, by forecast.'],
+    [TABS.criteria, `Critical values: what the weather is rated against. One row per rule: the name of the set (rows with the same name are one set), its group, the factor (${RULE_FACTORS.join(', ')}), and the amber and red values in the factor's own unit (°C, kt, km, ft, mm, %). For precipitation, the types (${PRECIPITATION_TYPES.filter((t) => t !== 'none').join(', ')}) with a comma between. A new name adds a set; a set with no rows left is removed.`],
     [],
     ['A sheet named this way that is not in the workbook yet adds what it names: COA_3_units adds COA 3, EVENT_TEMP_polygon a layer EVENT TEMP, ORBAT_21_APC an order of battle.'],
-    ['Threat COAs (the plays), a template\'s lines and areas, critical values and slide settings are in the file too (in _data): edit them in the app.'],
+    ['Threat COAs (the plays), a template\'s lines and areas and slide settings are in the file too (in _data): edit them in the app.'],
   ];
   const sheet = (name, rows) => {
     const columns = rows[0] ?? [];
@@ -21625,6 +21637,51 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     }
   }
 
+  // Critical values (D139): rows of one name are one set; a set whose rows differ is replaced by them.
+  let criteria = null;
+  const criteriaSheet = byName(TABS.criteria);
+  const criteriaTab = criteriaSheet ? readSheet(criteriaSheet, problems) : null;
+  if (criteriaTab && isEdited(criteriaTab)) {
+    edited.push(TABS.criteria);
+    criteria = { added: [], changed: [], removed: [] };
+    const before = new Map((project.weatherCriteria ?? []).map((c) => [c.name.toLowerCase(), c]));
+    const sets = new Map();
+    for (const { line, cells } of criteriaTab.rows) {
+      const name = (cells.name ?? '').trim();
+      if (!name) { problems.push({ tab: TABS.criteria, row: line, column: 'name', reason: 'is required (the set this rule belongs to)' }); continue; }
+      const key = name.toLowerCase();
+      if (!sets.has(key)) sets.set(key, { name, group: '', line, rules: [], lines: [], bad: false });
+      const set = sets.get(key);
+      if ((cells.group ?? '').trim() && !set.group) set.group = cells.group.trim();
+      const factor = (cells.factor ?? '').trim();
+      if (!factor && !(cells.amber ?? '').trim() && !(cells.red ?? '').trim()) continue; // a set with no rules yet
+      const level = (column) => {
+        const text = (cells[column] ?? '').trim();
+        if (!text) return undefined;
+        if (factor === 'precipitation') return text.split(/[,;]/).map((t) => t.trim()).filter(Boolean).map((t) => PRECIPITATION_TYPES.find((k) => k.toLowerCase() === t.toLowerCase()) ?? t);
+        if (NUMERIC.test(text)) return Number(text);
+        problems.push({ tab: TABS.criteria, row: line, column, reason: `"${text}" is not a number` }); set.bad = true;
+        return undefined;
+      };
+      const amber = level('amber'); const red = level('red');
+      set.rules.push({ factor: RULE_FACTORS.find((f) => f.toLowerCase() === factor.toLowerCase()) ?? factor, ...(amber === undefined ? {} : { amber }), ...(red === undefined ? {} : { red }) });
+      set.lines.push(line);
+    }
+    for (const [key, set] of sets) {
+      if (set.bad) continue;
+      const fields = { name: set.name, group: set.group, rules: set.rules };
+      const checked = parseCriterionFields(fields);
+      if (checked.problems.length) {
+        problems.push(...checked.problems.map((q) => { const m = /^rules\[(\d+)\]\.?(.*)$/.exec(q.field); return { tab: TABS.criteria, row: m ? set.lines[Number(m[1])] ?? set.line : set.line, column: m ? m[2] : q.field, reason: q.reason }; }));
+        continue;
+      }
+      const was = before.get(key);
+      if (!was) criteria.added.push({ name: set.name, fields: checked.value, line: set.line });
+      else if (JSON.stringify({ name: was.name, group: was.group, rules: was.rules }) !== JSON.stringify({ name: checked.value.name, group: checked.value.group ?? '', rules: checked.value.rules })) criteria.changed.push({ id: was.id, name: set.name, fields: checked.value, line: set.line });
+    }
+    criteria.removed = [...before.entries()].filter(([key]) => !sets.has(key)).map(([, c]) => ({ id: c.id, name: c.name }));
+  }
+
   // The area of operations: corners in row order; an unchanged row keeps its exact point.
   let ao;
   const aoSheet = byName(TABS.ao);
@@ -21651,7 +21708,7 @@ function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
 
   const unknown = sheets.filter((s) => readSheetName(s.name).kind === 'unknown' && !/^(units|lines)$/i.test(s.name.trim()));
   if (unknown.length) notes.push(`Sheets not read (their names do not follow the convention NAME_units, NAME_line, NAME_polygon, NAME_point, NAME_ring or ORBAT_NAME): ${unknown.map((s) => s.name).join(', ')}.`);
-  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), ...(systems ? { systems } : {}), ...(config ? { config } : {}), ...(look ? { look } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems: onePerSymbol(problems), notes };
+  return { project, edited, coas: changedCoas, orbats, threatModels, placements, replaces, ...(threatCoas ? { threatCoas } : {}), ...(phases ? { phases } : {}), ...(events ? { events } : {}), ...(gaps ? { gaps } : {}), ...(types ? { types } : {}), ...(systems ? { systems } : {}), ...(criteria ? { criteria } : {}), ...(config ? { config } : {}), ...(look ? { look } : {}), typesAfter: templates, forecasts: [...forecasts.values()], ...(ao ? { ao } : {}), problems: onePerSymbol(problems), notes };
 }
 
 const contentOf = ({ name, description, frame, symbols, graphics }) => ({ name, description: description ?? '', ...(frame ? { frame } : {}), symbols, graphics });
@@ -22246,6 +22303,7 @@ const { TABS, SHEET_TYPES, cellText } = __require("src/adapters/files/workbook.j
 const { KIND_CODES, SIDE_CODES } = __require("src/adapters/export/worksheets.js");
 const { GRAPHIC_KINDS } = __require("src/domain/graphic.js");
 const { WEAPON_ROLES } = __require("src/domain/weapon.js");
+const { RULE_FACTORS } = __require("src/domain/weather.js");
 const { configChoices } = __require("src/adapters/files/config-sheet.js");
 const { SYMBOL_WORDS } = __require("src/domain/symbol-words.js");
 
@@ -22304,6 +22362,11 @@ function columnChoices(sheetName, column, sheets, row = null) {
     return at < 0 ? null : configChoices(cellText(row[at]));
   }
   if (sheet === lower(TABS.systems) && col === 'role') return [...WEAPON_ROLES];
+  if (sheet === lower(TABS.criteria)) {
+    if (col === 'factor') return [...RULE_FACTORS];
+    if (col === 'name') return cap(columnOf(named(TABS.criteria), 'name'));
+    if (col === 'group') return cap(columnOf(named(TABS.criteria), 'group'));
+  }
   if (sheet === lower(TABS.gaps) && col === 'status') return ['open', 'decided', 'answered', 'closed'];
   return null;
 }
@@ -22381,6 +22444,13 @@ const SHEETS = Object.freeze({
     maxrange: f('Maximum range', '4 km', 'How far it reaches: the ring.', 'Metres, or a number and km', true),
     minrange: f('Minimum range', '400', 'Where its reach begins, if not at the unit.', 'Metres, or a number and km'),
     arc: f('Arc', '360', 'How wide it reaches. 360: all round.', 'Degrees, 1 to 360'),
+  },
+  [lower(TABS.criteria)]: {
+    name: f('Set', 'Rotary-wing aviation', 'What the weather is rated for. Rows with the same name are one set.', 'Text', true),
+    group: f('Group', 'Aviation', 'A heading the sets are listed under.', 'Text'),
+    factor: f('Factor', 'windSpeedKt', 'What is measured. One row per factor.', 'One of the listed factors', true),
+    amber: f('Amber at', '30', 'Where it becomes marginal, in the factor\'s own unit (°C, kt, km, ft, mm, %). For precipitation: the types, with a comma between.', 'A number, or precipitation types'),
+    red: f('Red at', '40', 'Where it becomes unfavourable. Past amber, in the worse direction.', 'A number, or precipitation types'),
   },
   [lower(TABS.gaps)]: {
     gap: f('Gap', 'The order gives no time for the attack', 'What the order or the data does not say.', 'Text', true),
@@ -31638,6 +31708,9 @@ function previewPlan(plan) {
     systems: plan.systems ? [...plan.systems.added.map((s) => ({ action: 'add', name: s.name, detail: 'new system' })),
       ...plan.systems.changed.map((s) => ({ action: 'change', name: s.name, detail: 'name, role or ranges' })),
       ...plan.systems.removed.map((s) => ({ action: 'remove', name: s.name, detail: 'row deleted: units that name it lose its range rings' }))] : [],
+    criteria: plan.criteria ? [...plan.criteria.added.map((c) => ({ action: 'add', name: c.name, detail: `new set, ${c.fields.rules.length} rule${c.fields.rules.length === 1 ? '' : 's'}` })),
+      ...plan.criteria.changed.map((c) => ({ action: 'change', name: c.name, detail: `group or rules (${c.fields.rules.length} rule${c.fields.rules.length === 1 ? '' : 's'})` })),
+      ...plan.criteria.removed.map((c) => ({ action: 'remove', name: c.name, detail: 'no rows left: the weather is no longer rated against it' }))] : [],
     types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
       ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
       ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
@@ -31732,6 +31805,22 @@ async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {}) {
       if (!now.has(s.id)) continue;
       const r = await client.send('system.delete', { systemId: s.id, expectedRevision: now.get(s.id).revision });
       if (r.ok) applied.push(`system ${s.name} (removed)`); else fail(s, r);
+    }
+  }
+  if (plan.criteria) { // critical values (D139)
+    const listed = await client.ask('weather-criterion.list');
+    const now = new Map((listed.ok ? listed.value : []).map((c) => [c.id, c]));
+    const fail = (c, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Critical values', row: c.line ?? 0, column: q.field, reason: `${c.name}: ${q.reason}` })));
+    const gone = { ok: false, error: { message: 'is no longer in the project' } };
+    for (const c of plan.criteria.added) { const r = await client.send('weather-criterion.create', c.fields); if (r.ok) applied.push(`critical values ${c.name}`); else fail(c, r); }
+    for (const c of plan.criteria.changed) {
+      const r = now.has(c.id) ? await client.send('weather-criterion.update', { criterionId: c.id, expectedRevision: now.get(c.id).revision, ...c.fields }) : gone;
+      if (r.ok) applied.push(`critical values ${c.name}`); else fail(c, r);
+    }
+    for (const c of plan.criteria.removed) {
+      if (!now.has(c.id)) continue;
+      const r = await client.send('weather-criterion.delete', { criterionId: c.id, expectedRevision: now.get(c.id).revision });
+      if (r.ok) applied.push(`critical values ${c.name} (removed)`); else fail(c, r);
     }
   }
   if (plan.types) { // unit types (D66), before the orders of battle that name them

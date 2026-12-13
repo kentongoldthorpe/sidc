@@ -66,6 +66,13 @@ const SHEETS = Object.freeze({
     minrange: f('Minimum range', '400', 'Where its reach begins, if not at the unit.', 'Metres, or a number and km'),
     arc: f('Arc', '360', 'How wide it reaches. 360: all round.', 'Degrees, 1 to 360'),
   },
+  [lower(TABS.criteria)]: {
+    name: f('Set', 'Rotary-wing aviation', 'What the weather is rated for. Rows with the same name are one set.', 'Text', true),
+    group: f('Group', 'Aviation', 'A heading the sets are listed under.', 'Text'),
+    factor: f('Factor', 'windSpeedKt', 'What is measured. One row per factor.', 'One of the listed factors', true),
+    amber: f('Amber at', '30', 'Where it becomes marginal, in the factor\'s own unit (°C, kt, km, ft, mm, %). For precipitation: the types, with a comma between.', 'A number, or precipitation types'),
+    red: f('Red at', '40', 'Where it becomes unfavourable. Past amber, in the worse direction.', 'A number, or precipitation types'),
+  },
   [lower(TABS.gaps)]: {
     gap: f('Gap', 'The order gives no time for the attack', 'What the order or the data does not say.', 'Text', true),
     why: f('Why it matters', 'Event matrix', 'What cannot be done without it.', 'Text'),

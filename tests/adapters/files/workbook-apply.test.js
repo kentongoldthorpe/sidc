@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createHarness, okValue } from '../../support/app-harness.js';
 import { InMemoryDocumentRepository } from '../../../src/adapters/persistence/in-memory-document-repository.js';
 import { readXlsx, writeXlsx } from '../../../src/adapters/files/xlsx.js';
-import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, SYSTEM_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, GAP_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
+import { workbookSheets, TABS, UNIT_COLUMNS, ORBAT_COLUMNS, TYPE_COLUMNS, SYSTEM_COLUMNS, CRITERIA_COLUMNS, TM_UNIT_COLUMNS, ZONE_COLUMNS, EVENT_COLUMNS, GAP_COLUMNS, PHASE_COLUMNS, THREAT_COA_COLUMNS } from '../../../src/adapters/files/workbook.js';
 import { readWorkbookFile, previewPlan, applyPlan, workbookBytes } from '../../../src/adapters/files/workbook-apply.js';
 
 const INF = '10031000001211000000';
@@ -494,5 +494,54 @@ describe('threat COAs by phase in the workbook (D70)', () => {
     const s = await phased();
     const bad = await open(await edit(s.bytes, (sheets) => { rowsOf(sheets, TABS.phases).push(['Olvana', 'Mobile defense', 'Counterattack', 'H+4', 'Nobody', 'Battle zone', 'South'], ['Olvana', 'Mobile defense', 'Counterattack', '', 'RES', 'Rear', 'South']); }));
     assert.deepEqual(bad.result.problems.map((p) => [p.tab, p.row, p.column]), [['Phases', 3, 'unit'], ['Phases', 4, 'zone']]);
+  });
+});
+
+describe('critical values in the workbook (D139)', () => {
+  async function withCriteria() {
+    const h = createHarness();
+    okValue(await h.dispatch('coa.create', { name: 'COA 1' }));
+    okValue(await h.dispatch('weather-criterion.create', { name: 'Small UAS', group: 'ISR', rules: [{ factor: 'windSpeedKt', amber: 15, red: 25 }, { factor: 'precipitation', amber: ['rain', 'snow'], red: ['hail'] }] }));
+    okValue(await h.dispatch('weather-criterion.create', { name: 'Night vision', group: 'Sensors', rules: [{ factor: 'illuminationPct', amber: 25, red: 10 }] }));
+    return { h, bytes: await workbookBytes(clientOf(h), { savedAt: '2026-12-13T10:00:00Z' }) };
+  }
+  const edit = async (bytes, change) => { const { sheets } = await readXlsx(bytes); change(sheets); return writeXlsx(sheets); };
+  const rowsOf = (sheets, name) => sheets.find((x) => x.name === name).rows;
+  const listed = async (h) => okValue(await h.query('weather-criterion.list')).map((c) => [c.name, c.group, JSON.stringify(c.rules)]).sort();
+
+  it('writes one row per rule; opened unchanged it changes nothing', async () => {
+    const s = await withCriteria();
+    const { sheets } = await readXlsx(s.bytes);
+    assert.deepEqual(rowsOf(sheets, TABS.criteria).slice().sort(), [CRITERIA_COLUMNS,
+      ['Small UAS', 'ISR', 'windSpeedKt', 15, 25], ['Small UAS', 'ISR', 'precipitation', 'rain, snow', 'hail'], ['Night vision', 'Sensors', 'illuminationPct', 25, 10]].sort());
+    const o = await open(s.bytes);
+    assert.equal(o.read.plan.criteria, undefined);
+    assert.deepEqual(o.preview.criteria, []);
+  });
+
+  it('a new name adds a set, an edited row changes its set, a set with no rows left is removed', async () => {
+    const s = await withCriteria();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const rows = rowsOf(sheets, TABS.criteria);
+      rows.find((r) => r[2] === 'windSpeedKt')[3] = 12;
+      rows.splice(rows.findIndex((r) => r[0] === 'Night vision'), 1);
+      rows.push(['Air assault', 'Aviation', 'ceilingft', 1500, 1000], ['Air assault', '', 'precipitation', '', 'Hail; thunderstorm']);
+    }));
+    assert.deepEqual(o.read.problems ?? [], []);
+    assert.deepEqual(o.preview.criteria.map((x) => [x.action, x.name]), [['add', 'Air assault'], ['change', 'Small UAS'], ['remove', 'Night vision']]);
+    assert.deepEqual(o.result.problems, []);
+    assert.deepEqual(await listed(o.h), [
+      ['Air assault', 'Aviation', JSON.stringify([{ factor: 'ceilingFt', amber: 1500, red: 1000 }, { factor: 'precipitation', red: ['hail', 'thunderstorm'] }])],
+      ['Small UAS', 'ISR', JSON.stringify([{ factor: 'windSpeedKt', amber: 12, red: 25 }, { factor: 'precipitation', amber: ['rain', 'snow'], red: ['hail'] }])]]);
+  });
+
+  it('names what is wrong by row and column', async () => {
+    const s = await withCriteria();
+    const o = await open(await edit(s.bytes, (sheets) => {
+      const rows = rowsOf(sheets, TABS.criteria);
+      rows.push(['Bad', '', 'windSpeedKt', 'fast', 30], ['Worse', '', 'tides', 1, 2], ['Order', '', 'ceilingFt', 500, 1000], ['', '', 'windGustKt', 1, 2]);
+    }));
+    const n = rowsOf((await readXlsx(s.bytes)).sheets, TABS.criteria).length;
+    assert.deepEqual(o.read.problems.filter((q) => q.tab === TABS.criteria).map((q) => [q.row, q.column]).sort(), [[n + 1, 'amber'], [n + 2, 'factor'], [n + 3, 'red'], [n + 4, 'name']]);
   });
 });

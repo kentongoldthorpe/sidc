@@ -5,6 +5,7 @@ import { TABS, SHEET_TYPES, cellText } from './workbook.js';
 import { KIND_CODES, SIDE_CODES } from '../export/worksheets.js';
 import { GRAPHIC_KINDS } from '../../domain/graphic.js';
 import { WEAPON_ROLES } from '../../domain/weapon.js';
+import { RULE_FACTORS } from '../../domain/weather.js';
 import { configChoices } from './config-sheet.js';
 import { SYMBOL_WORDS } from '../../domain/symbol-words.js';
 
@@ -63,6 +64,11 @@ export function columnChoices(sheetName, column, sheets, row = null) {
     return at < 0 ? null : configChoices(cellText(row[at]));
   }
   if (sheet === lower(TABS.systems) && col === 'role') return [...WEAPON_ROLES];
+  if (sheet === lower(TABS.criteria)) {
+    if (col === 'factor') return [...RULE_FACTORS];
+    if (col === 'name') return cap(columnOf(named(TABS.criteria), 'name'));
+    if (col === 'group') return cap(columnOf(named(TABS.criteria), 'group'));
+  }
   if (sheet === lower(TABS.gaps) && col === 'status') return ['open', 'decided', 'answered', 'closed'];
   return null;
 }

@@ -304,6 +304,7 @@ CSV files, in and out (`docs/WEATHER-IMPORT.md`); the weather JSON (`coa-builder
 The values at which weather becomes marginal (amber) or unfavourable (red) for an operation or
 system (D36). Carried in: the project file; the weather JSON, with the effects matrix they give
 (also as a CSV).
+In the workbook: the `Critical values` sheet, one row per rule (D139).
 
 | Field | Type | Notes |
 |---|---|---|

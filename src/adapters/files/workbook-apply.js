@@ -72,6 +72,9 @@ export function previewPlan(plan) {
     systems: plan.systems ? [...plan.systems.added.map((s) => ({ action: 'add', name: s.name, detail: 'new system' })),
       ...plan.systems.changed.map((s) => ({ action: 'change', name: s.name, detail: 'name, role or ranges' })),
       ...plan.systems.removed.map((s) => ({ action: 'remove', name: s.name, detail: 'row deleted: units that name it lose its range rings' }))] : [],
+    criteria: plan.criteria ? [...plan.criteria.added.map((c) => ({ action: 'add', name: c.name, detail: `new set, ${c.fields.rules.length} rule${c.fields.rules.length === 1 ? '' : 's'}` })),
+      ...plan.criteria.changed.map((c) => ({ action: 'change', name: c.name, detail: `group or rules (${c.fields.rules.length} rule${c.fields.rules.length === 1 ? '' : 's'})` })),
+      ...plan.criteria.removed.map((c) => ({ action: 'remove', name: c.name, detail: 'no rows left: the weather is no longer rated against it' }))] : [],
     types: plan.types ? [...plan.types.added.map((t) => ({ action: 'add', name: t.name, detail: 'new type' })),
       ...plan.types.changed.map((t) => ({ action: 'change', name: t.name, detail: Object.keys(t.fields).map((k) => (k === 'details' ? 'equipment' : FIELD_WORDS[k] ?? k)).join(', ') })),
       ...plan.types.removed.map((t) => ({ action: 'remove', name: t.name, detail: 'row deleted: its units keep the name, with no equipment from it' }))] : [],
@@ -166,6 +169,22 @@ export async function applyPlan(client, plan, { fileName = 'workbook.xlsx' } = {
       if (!now.has(s.id)) continue;
       const r = await client.send('system.delete', { systemId: s.id, expectedRevision: now.get(s.id).revision });
       if (r.ok) applied.push(`system ${s.name} (removed)`); else fail(s, r);
+    }
+  }
+  if (plan.criteria) { // critical values (D139)
+    const listed = await client.ask('weather-criterion.list');
+    const now = new Map((listed.ok ? listed.value : []).map((c) => [c.id, c]));
+    const fail = (c, r) => problems.push(...(r.error.details?.problems ?? [{ field: '', reason: r.error.message }]).map((q) => ({ tab: 'Critical values', row: c.line ?? 0, column: q.field, reason: `${c.name}: ${q.reason}` })));
+    const gone = { ok: false, error: { message: 'is no longer in the project' } };
+    for (const c of plan.criteria.added) { const r = await client.send('weather-criterion.create', c.fields); if (r.ok) applied.push(`critical values ${c.name}`); else fail(c, r); }
+    for (const c of plan.criteria.changed) {
+      const r = now.has(c.id) ? await client.send('weather-criterion.update', { criterionId: c.id, expectedRevision: now.get(c.id).revision, ...c.fields }) : gone;
+      if (r.ok) applied.push(`critical values ${c.name}`); else fail(c, r);
+    }
+    for (const c of plan.criteria.removed) {
+      if (!now.has(c.id)) continue;
+      const r = await client.send('weather-criterion.delete', { criterionId: c.id, expectedRevision: now.get(c.id).revision });
+      if (r.ok) applied.push(`critical values ${c.name} (removed)`); else fail(c, r);
     }
   }
   if (plan.types) { // unit types (D66), before the orders of battle that name them
