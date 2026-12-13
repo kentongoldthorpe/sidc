@@ -98,7 +98,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // In Sheets the whole width is for the data (D132): Tools is a menu in the top bar, and the section
   // picked from it opens over the screen's left edge until it is closed. Elsewhere the panel is docked.
   const doc = root.ownerDocument;
-  const floating = () => root.dataset.workspace === 'sheets';
+  // With a workbook, Sheets is the one screen (D136): the map and the other boards are visuals in its Picture
+  // quadrant, the mode switch is gone, and the tools always open over the left edge.
+  const home = Boolean(session);
+  if (home) { root.dataset.home = 'sheets'; cleanups.push(() => { delete root.dataset.home; }); }
+  const floating = () => home || root.dataset.workspace === 'sheets';
   // Modes (D133): Map, MCOO and Export are the same map with different tools beside it.
   const MAP_MODES = ['map', 'mcoo', 'export'];
   const onMap = (name = root.dataset.workspace) => MAP_MODES.includes(name);
@@ -154,7 +158,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   });
   listen(doc, 'click', (e) => {
     if (!e.target.closest?.('.tools-menu')) closeToolsMenu();
-    if (floating() && panel.dataset.open === 'true' && !e.target.closest?.('#side-panel, .tools-menu, dialog') && doc.body.contains(e.target)) setPanelOpen(false);
+    const onVisual = home && root.dataset.workspace !== 'sheets' && e.target.closest?.('.sheet-pane-preview'); // work goes between the tools and the map: they stay
+    if (floating() && panel.dataset.open === 'true' && !onVisual && !e.target.closest?.('#side-panel, .tools-menu, dialog') && doc.body.contains(e.target)) setPanelOpen(false);
   });
   listen(panel, 'keydown', (e) => { if (e.key === 'Escape' && floating() && !e.defaultPrevented) { setPanelOpen(false); panelToggle.focus(); } });
 
@@ -222,8 +227,16 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
   const sheetsView = session
-    ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem, openMap: () => setWorkspace('map') })
-    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, go: () => false, destroy() {} };
+    ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem,
+        visuals: [
+          { name: 'map', label: 'Map', title: 'The map: courses of action, units, graphics', element: root.querySelector('#map') },
+          { name: 'mcoo', label: 'MCOO', title: 'The map with the terrain tools', element: root.querySelector('#map') },
+          { name: 'threat', label: 'Threat', title: 'The threat template canvas', element: root.querySelector('#template-canvas') },
+          { name: 'weather', label: 'Weather', title: 'The weather board: effects matrix, forecast, light data', element: root.querySelector('#weather-board') },
+          { name: 'export', label: 'Export', title: 'The map with the export tools', element: root.querySelector('#map') },
+        ],
+        onVisual: (name) => setWorkspace(name === 'row' ? 'sheets' : name) })
+    : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, visual() {}, go: () => false, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
   cleanups.push(forecastSelection.subscribe((id) => uiPrefs.set('weatherForecast', id)));
@@ -341,7 +354,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const switchInputs = [...root.querySelectorAll('[data-workspace-switch] input')];
   // The map is the last of the Sheets screens (D131): from it, the same keys go back to the others.
   const onScreenKey = (e) => {
-    if (!session || !onMap() || !e.altKey || e.ctrlKey || e.metaKey) return;
+    if (!session || home || !onMap() || !e.altKey || e.ctrlKey || e.metaKey) return;
     const to = e.key === ']' ? 'all' : e.key === '[' ? 'sheet' : /^[1-6]$/.test(e.key) ? ['all', 'input', 'data', 'term', 'form', 'sheet'][Number(e.key) - 1] : null;
     if (!to) return;
     e.preventDefault();
@@ -353,8 +366,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   let dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; // the panel's state outside Sheets
   const setWorkspace = (name) => {
     const was = root.dataset.workspace;
-    if (name === 'sheets' && was !== 'sheets') { dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; setPanelOpen(false); }
-    if (name !== 'sheets' && was === 'sheets') setPanelOpen(dockedOpen);
+    if (!home && name === 'sheets' && was !== 'sheets') { dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; setPanelOpen(false); }
+    if (!home && name !== 'sheets' && was === 'sheets') setPanelOpen(dockedOpen);
+    if (home) sheetsView.visual(name === 'sheets' ? 'row' : name);
     closeToolsMenu();
     root.dataset.workspace = name;
     switchInputs.forEach((input) => { input.checked = input.value === name; });
@@ -365,6 +379,15 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     if (name === 'threat') canvas.invalidate(); else if (onMap(name)) map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
+  if (home) {
+    // the boards live in the Picture quadrant now: they follow its size (a screen change, the window), and go back on destroy
+    const main = root.querySelector('.app-main');
+    const boards = ['#map', '#template-canvas', '#weather-board'].map((q) => root.querySelector(q));
+    const Observer = root.ownerDocument.defaultView.ResizeObserver;
+    const watch = Observer ? new Observer(() => { if (onMap()) map.invalidateSize(); else if (root.dataset.workspace === 'threat') canvas.invalidate(); }) : null;
+    boards.forEach((b) => watch?.observe(b));
+    cleanups.push(() => { watch?.disconnect(); boards.forEach((b) => main.insertBefore(b, root.querySelector('#sheet-board'))); });
+  }
   // Go to where a step is done (D133): its sheet if the workbook has it, else the mode and its tools section.
   function goTo({ sheet = null, mode = null, section = null } = {}) {
     if (sheet && session && sheetsView.go(sheet)) {
@@ -393,6 +416,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   cleanups.push(() => resizer.destroy());
   const startMode = uiPrefs.get('workspace', session ? 'sheets' : 'map'); // with a workbook open, the work starts in its sheets
   setWorkspace(['mcoo', 'export', 'threat', 'weather', ...(session ? ['sheets'] : [])].includes(startMode) ? startMode : 'map');
+  if (home) setPanelOpen(false); // the screen is the sheets; the tools come when asked for
 
   return {
     map,

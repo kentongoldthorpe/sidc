@@ -18,7 +18,8 @@ export const COMMANDS = Object.freeze([
   ['undo', 'take back the last edit'],
   ['discard', 'drop this sheet\'s edits'],
   ['form | preview | sheet | term', 'go to that pane'],
-  ['view N | NAME | next | back', 'the screens in turn: 1 all four, 2 input (form, command line), 3 data (picture, sheet), 4 term, 5 form, 6 sheet, 7 map'],
+  ['view N | NAME | next | back', 'the screens in turn: 1 all four, 2 input (form, command line), 3 data (picture, sheet), 4 term, 5 form, 6 sheet, 7 picture'],
+  ['visual NAME', 'what the picture shows: row (the row drawn), map, mcoo, threat, weather, export'],
   ['zoom [PANE]', 'give one pane the whole screen; zoom alone: all four again'],
   ['?', 'what can come next (a word may be cut short where no other starts the same: disc, sh, lab=)'],
   ['find TEXT   (or /TEXT)', 'go to the next cell holding the text'],
@@ -30,14 +31,14 @@ export const PANES = Object.freeze(['form', 'preview', 'sheet', 'term']);
 /** The screens, in the order next and back go through them (D131). Each: [name, the panes it shows]. */
 export const VIEWS = Object.freeze([
   ['all', PANES], ['input', ['form', 'term']], ['data', ['preview', 'sheet']],
-  ['term', ['term']], ['form', ['form']], ['sheet', ['sheet']], ['map', []],
+  ['term', ['term']], ['form', ['form']], ['sheet', ['sheet']], ['picture', ['preview']], // the picture alone: the map and the other visuals, expanded (D136)
 ].map(([name, panes]) => Object.freeze({ name, panes: Object.freeze(panes) })));
 export const VIEW_NAMES = Object.freeze(VIEWS.map((v) => v.name));
 /** The screen `by` steps on from this one, going round at the ends. */
 export const viewAfter = (name, by = 1) => VIEW_NAMES[(((Math.max(0, VIEW_NAMES.indexOf(name)) + by) % VIEWS.length) + VIEWS.length) % VIEWS.length];
 /** The screen that is one pane alone. */
-export const viewOfPane = (pane) => (pane === 'preview' ? 'data' : pane);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
+export const viewOfPane = (pane) => (pane === 'preview' ? 'picture' : pane);
+const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -111,6 +112,7 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
   if (verb === 'help' || verb === '?') return { verb: 'help' };
   if (['sheets', 'clear', 'apply', 'undo', 'discard'].includes(verb)) return rest ? { error: `${verb} takes nothing after it` } : { verb };
   if (PANES.includes(verb)) return { verb: 'focus', pane: verb };
+  if (verb === 'visual') return /^[a-z]+$/i.test(rest.trim()) ? { verb: 'visual', name: lower(rest) } : { error: 'visual takes one name: row, map, mcoo, threat, weather or export' };
   if (verb === 'zoom') {
     if (!rest) return { verb: 'view', view: 'all' };
     return PANES.includes(lower(rest)) ? { verb: 'view', view: viewOfPane(lower(rest)) } : { error: `zoom takes ${PANES.join(', ')}` };
@@ -119,6 +121,7 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
     const w = lower(rest);
     if (w === 'next' || w === 'back') return { verb: 'view', step: w === 'next' ? 1 : -1 };
     if (/^\d+$/.test(w) && VIEWS[Number(w) - 1]) return { verb: 'view', view: VIEWS[Number(w) - 1].name };
+    if (w === 'map') return { verb: 'view', view: 'picture' }; // its old name
     const named = VIEW_NAMES.filter((n) => n.startsWith(w));
     if (w && (VIEW_NAMES.includes(w) || named.length === 1)) return { verb: 'view', view: VIEW_NAMES.includes(w) ? w : named[0] };
     return { error: `view takes a number or a name: ${VIEWS.map((v, i) => `${i + 1} ${v.name}`).join(', ')}; or next, back` };
@@ -174,6 +177,7 @@ export function completeCommand(text, { sheets = [], columns = [], choicesFor = 
   if (verb === 'zoom') return finish(head, rest, PANES);
   if (verb === 'view') return finish(head, rest, [...VIEW_NAMES, 'next', 'back']);
   if (verb === 'vim') return finish(head, rest, ['on', 'off']);
+  if (verb === 'visual') return finish(head, rest, ['row', 'map', 'mcoo', 'threat', 'weather', 'export']);
   if (verb === 'set' || verb === 'add') {
     const found = assignments(rest, columns);
     const last = found.at(-1);

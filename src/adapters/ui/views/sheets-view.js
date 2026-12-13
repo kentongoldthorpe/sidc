@@ -39,7 +39,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, openMap = null }) {
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {} }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -87,7 +87,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     formLists);
   const scroll = el('div', { class: 'sheet-scroll', attrs: { tabindex: '0', role: 'grid', 'aria-label': 'Sheet cells' }, dataset: { sheetGrid: '' } }, table);
   // ---- the panes ----
-  let view = VIEW_NAMES.includes(prefs?.get('sheetView', 'all')) && prefs?.get('sheetView', 'all') !== 'map' ? prefs.get('sheetView', 'all') : 'all'; // the screen shown (D131)
+  let view = VIEW_NAMES.includes(prefs?.get('sheetView', 'all')) ? prefs.get('sheetView', 'all') : 'all'; // the screen shown (D131)
   let vimOn = prefs?.get('sheetVim', false) ?? false; // vim keys in the grid: switched on and off in the terminal (D129)
   let vimPending = '';
   let lastFind = '';
@@ -106,13 +106,36 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const linkNote = el('p', { class: 'hint sheet-link', text: 'The form writes this line as it is filled; a line typed here fills the form. Enter runs it. Tab finishes a word, ? lists what can come next.' });
   // The terminal fills its quadrant (D135): the line on top, what was done under it, one box; a click anywhere in it types.
   const term = el('div', { class: 'sheet-term', dataset: { sheetTerm: '' }, on: { click: (e) => { if (!e.target.closest('input, button, a') && !String(win.getSelection?.() ?? '')) cmdInput.focus(); } } }, cmd, log);
+  // The Picture quadrant's visuals (D136): the row's picture, or one of the app's own (the map, the threat
+  // template, the weather board), each a folder tab; the whole quadrant expands to the screen and back.
+  let visual = 'row';
+  const visualHost = el('div', { class: 'sheet-visual', dataset: { sheetVisual: '' }, attrs: { hidden: true } });
+  for (const element of new Set(visuals.map((v) => v.element))) visualHost.append(element);
+  const tab = (name, label, title) => el('button', { class: 'folder-tab', attrs: { type: 'button', role: 'tab', 'aria-selected': String(name === 'row'), title }, dataset: { visual: name }, text: label, on: { click: () => { echo(`visual ${name}`); say(pickVisual(name)); } } });
+  const visualTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'What the picture shows' }, dataset: { visualTabs: '' } },
+    tab('row', 'Row', 'The row being typed, drawn'), ...visuals.map((v) => tab(v.name, v.label, v.title ?? v.label)));
+  const expandButton = el('button', { class: 'folder-tab pane-expand', attrs: { type: 'button', title: 'Expand the picture to the whole screen, and back (Alt+7, Alt+1)', 'aria-pressed': 'false' }, dataset: { expandPicture: '' }, text: '⤢ Expand',
+    on: { click: () => { const to = view === 'picture' ? 'all' : 'picture'; echo(`view ${to}`); say(setView(to)); } } });
+  function showVisual(name) {
+    visual = name === 'row' || visuals.some((v) => v.name === name) ? name : 'row';
+    previewHost.hidden = visual !== 'row';
+    visualHost.hidden = visual === 'row';
+    for (const b of visualTabs.children) b.setAttribute('aria-selected', String(b.dataset.visual === visual));
+  }
+  function pickVisual(name) {
+    if (name !== 'row' && !visuals.some((v) => v.name === name)) return { ok: false, text: `visual takes: row${visuals.map((v) => `, ${v.name}`).join('')}` };
+    showVisual(name);
+    onVisual(name);
+    return { ok: true, text: name === 'row' ? 'The picture of the row.' : `${visuals.find((v) => v.name === name).label} in the picture. Its tools are under Tools; Expand gives it the whole screen.` };
+  }
   const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
     pane('form', 'Entry form', form, formNone),
-    pane('preview', 'Picture of the row', previewHost),
+    pane('preview', 'Picture', previewHost, visualHost),
     pane('term', 'Command line and what was done', term, linkNote),
     pane('sheet', 'Sheet',
       el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
       alert, problemList, status, note, scroll));
+  panes.querySelector('.sheet-pane-preview .sheet-pane-head').append(visualTabs, expandButton);
   // ---- the bar: the sheet, and the actions as menus (each says the command or key that does the same) ----
   const menus = [];
   const closeMenus = (except = null) => { for (const m of menus) if (m !== except) m.shut(); };
@@ -133,7 +156,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     return wrap;
   }
   const item = (b, hint) => { b.setAttribute('role', 'menuitem'); b.classList.add('menu-item'); b.append(el('span', { class: 'menu-key', text: hint })); return b; };
-  const viewItems = VIEWS.map((v, i) => item(button(`${i + 1}  ${{ all: 'All four', input: 'Input: form and command line', data: 'Data: picture and sheet', term: 'Command line', form: 'Form', sheet: 'Sheet', map: 'Map' }[v.name]}`, () => { echo(`view ${i + 1}`); say(setView(v.name)); }, { dataset: { view: v.name } }), `Alt+${i + 1}`));
+  const viewItems = VIEWS.map((v, i) => item(button(`${i + 1}  ${{ all: 'All four', input: 'Input: form and command line', data: 'Data: picture and sheet', term: 'Command line', form: 'Form', sheet: 'Sheet', picture: 'Picture: the map or other visual, alone' }[v.name]}`, () => { echo(`view ${i + 1}`); say(setView(v.name)); }, { dataset: { view: v.name } }), `Alt+${i + 1}`));
   const viewName = el('span', { class: 'sheet-view-name', attrs: { title: 'The screen shown. Alt+] next, Alt+[ back.' }, dataset: { sheetViewName: '' } });
   const bar = el('div', { class: 'sheet-bar' }, el('label', { class: 'sheet-pick' }, el('span', { text: 'Sheet' }), select),
     menu('Row', 'row', [item(addButton, 'o in vim'), item(deleteButton, 'dd in vim'), item(upButton, 'Alt+Up'), item(downButton, 'Alt+Down')]),
@@ -157,16 +180,14 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     vimMark.hidden = !vimOn;
     vimMark.textContent = vimPending ? `VIM ${vimPending}` : 'VIM';
     viewName.textContent = `${VIEW_NAMES.indexOf(view) + 1} ${view}`;
+    expandButton.setAttribute('aria-pressed', String(view === 'picture'));
+    expandButton.textContent = view === 'picture' ? '⤡ Back to four' : '⤢ Expand';
     for (const b of viewItems) b.setAttribute('aria-current', String(b.dataset.view === view));
   }
   const shows = (name) => VIEWS.find((v) => v.name === view).panes.includes(name);
   /** Go to a screen. The map is the app's own Map: this view only asks for it. */
   function setView(name) {
-    if (name === 'map') {
-      if (!openMap) return { ok: false, text: 'There is no map here.' };
-      openMap();
-      return { ok: true, text: 'The map. Alt+] comes back to all four.' };
-    }
+    if (name === 'picture' && visual === 'row' && visuals.some((v) => v.name === 'map')) pickVisual('map'); // the picture alone is, first of all, the map
     const had = paneInUse();
     view = name;
     prefs?.set('sheetView', view);
@@ -245,6 +266,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (c.verb === 'sheets') { say(list.map((s) => s.name).join('  ')); return; }
     if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
     if (c.verb === 'focus') { focusPane(c.pane); return; }
+    if (c.verb === 'visual') { say(pickVisual(c.name)); return; }
     if (c.verb === 'view') { say(setView(c.view ?? viewAfter(view, c.step))); return; }
     if (c.verb === 'tutorial') { say(c.on ? tutorialView.open() : tutorialView.close()); return; }
     if (c.verb === 'next') { say(tutorialView.next()); return; }
@@ -344,7 +366,6 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     const to = e.key === ']' ? viewAfter(view, 1) : e.key === '[' ? viewAfter(view, -1) : /^[1-7]$/.test(e.key) ? VIEW_NAMES[Number(e.key) - 1] : null;
     if (!to) return;
     e.preventDefault();
-    e.stopImmediatePropagation(); // the map's own listener for these keys must not take the same press back
     echo(`view ${VIEW_NAMES.indexOf(to) + 1}`);
     say(setView(to));
   };
@@ -751,7 +772,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       if (!shows('sheet')) setView('all');
       return true;
     },
-    /** Show a screen by name (from the map: back to Sheets). */
+    /** The visual the Picture quadrant shows, set from outside (the guide, the tools): 'row' or a visual's name. */
+    visual: (name) => showVisual(name),
+    /** Show a screen by name. */
     view: (name) => setView(name),
     destroy() {
       doc.removeEventListener('keydown', onKeys);

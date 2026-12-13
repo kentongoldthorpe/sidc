@@ -742,6 +742,8 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-panes[data-view="term"] { grid-template: "term" minmax(0, 1fr) / minmax(0, 1fr); }
 .sheet-panes[data-view="form"] { grid-template: "form" minmax(0, 1fr) / minmax(0, 1fr); }
 .sheet-panes[data-view="sheet"] { grid-template: "sheet" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="picture"] { grid-template: "preview" minmax(0, 1fr) / minmax(0, 1fr); }
+.sheet-panes[data-view="picture"] > :not(.sheet-pane-preview) { display: none; }
 .sheet-panes[data-view="input"] > :not(.sheet-pane-form):not(.sheet-pane-term),
 .sheet-panes[data-view="data"] > :not(.sheet-pane-preview):not(.sheet-pane-sheet),
 .sheet-panes[data-view="term"] > :not(.sheet-pane-term),
@@ -869,3 +871,37 @@ legend.group-toggle[aria-expanded="false"]::before { content: '\25B8\00A0'; }
 legend.group-toggle:hover, legend.group-toggle:focus-visible { color: var(--color-text); }
 fieldset[data-folded="true"] { padding-bottom: var(--space-1); }
 fieldset[data-folded="true"] > :not(legend) { display: none !important; }
+
+/* ---- Sheets is the one screen (D136) ---- */
+/* The boards are visuals in the Picture quadrant; the tools open over the left edge; the bars are low. */
+.app[data-home="sheets"] { --header-height: 32px; }
+.app[data-home="sheets"] .workspace-switch { display: none; }
+.app[data-home="sheets"] .app-main { grid-template-columns: minmax(0, 1fr) !important; position: relative; }
+.tools-menu .menu-list { z-index: 60; }
+.app[data-home="sheets"] .panel { position: absolute; z-index: 40; top: 0; bottom: 0; left: 0; width: min(420px, 92vw); box-shadow: 4px 0 18px rgb(0 0 0 / 0.22); border-right: 1px solid var(--color-border); }
+.app[data-home="sheets"] .panel-resizer { display: none; }
+.app[data-home="sheets"] .panel-close { display: block; position: sticky; top: 0; z-index: 1; width: 100%; text-align: right; padding: var(--space-1) var(--space-3); background: var(--color-surface); border-bottom: 1px solid var(--color-border); }
+.app[data-home="sheets"] #sheet-board { display: block !important; grid-column: 1; }
+.app[data-home="sheets"] .app-header { gap: var(--space-2); padding: 0 var(--space-2); }
+.app[data-home="sheets"] .app-title { font-size: 0.875rem; }
+.app[data-home="sheets"] .app-header button, .app[data-home="sheets"] .sheet-bar button, .app[data-home="sheets"] .sheet-bar select { min-height: 24px; padding-top: 1px; padding-bottom: 1px; font-size: 0.8125rem; }
+.app[data-home="sheets"] .sheet-board-inner { padding: var(--space-1) var(--space-2) var(--space-2); gap: var(--space-1); }
+.sheet-pane > .sheet-visual { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sheet-pane > .sheet-visual[hidden] { display: none; }
+.sheet-visual > .map { flex: 1 1 auto; min-height: 0; min-width: 0; position: relative; border: 1px solid var(--color-border); border-radius: 0 0 var(--radius) var(--radius); }
+
+/* Folder tabs: a low tab that sits on the edge of what it opens; the open one is joined to it. */
+.folder-tabs { display: flex; align-items: flex-end; gap: 2px; min-width: 0; }
+.folder-tab { min-height: 0; padding: 1px 10px; border: 1px solid var(--color-border); border-bottom-color: transparent; border-radius: 6px 6px 0 0; background: var(--color-bg); color: var(--color-text-muted); font-size: 0.75rem; font-weight: 600; line-height: 1.5; text-transform: none; letter-spacing: 0; white-space: nowrap; }
+.folder-tab:hover:not(:disabled) { color: var(--color-text); background: var(--color-surface); }
+.folder-tab[aria-selected="true"], .folder-tab[aria-pressed="true"] { background: var(--color-surface); color: var(--color-text); border-top: 2px solid var(--pane-color, var(--color-accent)); }
+.pane-expand { margin-left: auto; }
+/* Each quadrant has its colour, on its label and its top edge. */
+.sheet-pane-form { --pane-color: var(--color-accent); } .sheet-pane-term { --pane-color: var(--color-amber); } .sheet-pane-preview { --pane-color: var(--color-blue); } .sheet-pane-sheet { --pane-color: var(--color-violet); }
+.sheet-pane { border-top: 2px solid var(--pane-color, var(--color-border)); padding-top: 0; }
+.sheet-pane-head { gap: var(--space-2); align-items: flex-end; min-height: 20px; }
+.sheet-pane-head > span:first-child { align-self: flex-start; margin-left: calc(-1 * var(--space-2)); padding: 1px 10px 2px; border-radius: 0 0 6px 0; background: var(--pane-color, var(--color-text-muted)); color: var(--color-surface); letter-spacing: 0.06em; }
+.sheet-pane-preview .sheet-pane-head { border-bottom: 1px solid var(--color-border); }
+.sheet-pane-preview .folder-tabs { margin-bottom: -1px; }
+.sheet-term .sheet-cmd-prompt { color: var(--color-amber); font-weight: 700; }
+.sheet-log-line.is-command { color: var(--color-amber); }

@@ -96,19 +96,22 @@ describe('a command typed in the Sheets workspace', () => {
   });
 
   it('view: the screens by number, name, next and back; zoom is the same thing by pane (D131)', () => {
-    assert.deepEqual(VIEW_NAMES, ['all', 'input', 'data', 'term', 'form', 'sheet', 'map']);
+    assert.deepEqual(VIEW_NAMES, ['all', 'input', 'data', 'term', 'form', 'sheet', 'picture']);
     assert.deepEqual(parseCommand('view 2', ctx), { verb: 'view', view: 'input' });
-    assert.deepEqual(parseCommand('view map', ctx), { verb: 'view', view: 'map' });
+    assert.deepEqual(parseCommand('view map', ctx), { verb: 'view', view: 'picture' }, 'its old name still goes there');
+    assert.deepEqual(parseCommand('view pic', ctx), { verb: 'view', view: 'picture' });
+    assert.deepEqual(parseCommand('visual weather', ctx), { verb: 'visual', name: 'weather' });
+    assert.match(parseCommand('visual', ctx).error, /row, map, mcoo, threat, weather or export/);
     assert.deepEqual(parseCommand('view d', ctx), { verb: 'view', view: 'data' });
     assert.deepEqual(parseCommand('view next', ctx), { verb: 'view', step: 1 });
     assert.deepEqual(parseCommand('view back', ctx), { verb: 'view', step: -1 });
-    assert.match(parseCommand('view 9', ctx).error, /1 all, 2 input, 3 data, 4 term, 5 form, 6 sheet, 7 map/);
+    assert.match(parseCommand('view 9', ctx).error, /1 all, 2 input, 3 data, 4 term, 5 form, 6 sheet, 7 picture/);
     assert.deepEqual(parseCommand('zoom sheet', ctx), { verb: 'view', view: 'sheet' });
-    assert.deepEqual(parseCommand('zoom preview', ctx), { verb: 'view', view: 'data' });
+    assert.deepEqual(parseCommand('zoom preview', ctx), { verb: 'view', view: 'picture' });
     assert.deepEqual(parseCommand('zoom', ctx), { verb: 'view', view: 'all' });
     assert.equal(viewAfter('all', 1), 'input');
-    assert.equal(viewAfter('all', -1), 'map', 'back from the first is the map');
-    assert.equal(viewAfter('map', 1), 'all');
+    assert.equal(viewAfter('all', -1), 'picture', 'back from the first is the picture alone');
+    assert.equal(viewAfter('picture', 1), 'all');
   });
 
   it('? says what can come next, and is a ? inside a value (D131)', () => {

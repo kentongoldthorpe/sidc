@@ -9,6 +9,11 @@
   --color-map-bg: #e6e8e1;
   --color-danger: #b3261e;
   --color-selected: #e8efe1;
+  /* more colours (D136): one per quadrant, and for marks that are not the accent */
+  --color-amber: #9a5b00;
+  --color-blue: #1f5f8b;
+  --color-violet: #6b4a8f;
+  --color-teal: #1d6f6a;
 
   --space-1: 4px;
   --space-2: 8px;
@@ -32,6 +37,10 @@
     --color-map-bg: #252822;
     --color-danger: #f2b8b5;
     --color-selected: #2a3324;
+  --color-amber: #e0a84f;
+  --color-blue: #7fb4dc;
+  --color-violet: #b79ad6;
+  --color-teal: #6cc5bd;
   }
 }
 
@@ -45,4 +54,8 @@
   --color-map-bg: #252822;
   --color-danger: #f2b8b5;
   --color-selected: #2a3324;
+  --color-amber: #e0a84f;
+  --color-blue: #7fb4dc;
+  --color-violet: #b79ad6;
+  --color-teal: #6cc5bd;
 }

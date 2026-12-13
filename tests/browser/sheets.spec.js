@@ -22,7 +22,7 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const latest = (host) => host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child')?.textContent.trim() ?? '';
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start({ tutorial = null, tutorialProblem = null, openMap = null } = {}) {
+async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {} } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -41,7 +41,7 @@ async function start({ tutorial = null, tutorialProblem = null, openMap = null }
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, openMap });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
@@ -348,8 +348,10 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
   });
 
   it('four quadrants, and the screens in turn: all four, the input side, the data side, each pane, the map (D131)', async () => {
-    let mapOpened = 0;
-    const t = await start({ openMap: () => { mapOpened += 1; } });
+    const picked = [];
+    const mapEl = document.createElement('div');
+    mapEl.className = 'map'; // as the app's boards are
+    const t = await start({ visuals: [{ name: 'map', label: 'Map', element: mapEl }, { name: 'export', label: 'Export', element: mapEl }], onVisual: (name) => picked.push(name) });
     t.pick('Systems');
     const panes = t.host.querySelector('[data-sheet-panes]');
     const box = (n) => panes.querySelector(`[data-pane="${n}"]`).getBoundingClientRect();
@@ -373,13 +375,35 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     alt(']'); assert.deepEqual(shown(), ['form']);
     alt(']'); assert.deepEqual(shown(), ['sheet']);
     alt(']');
-    assert.equal(mapOpened, 1, 'the seventh is the map');
-    assert.equal(name(), '6 sheet', 'Sheets stays where it was behind it');
+    // the seventh is the picture alone (D136): the first time, with the map in it
+    assert.deepEqual(shown(), ['preview']);
+    assert.equal(name(), '7 picture');
+    assert.deepEqual(picked, ['map']);
+    assert.ok(mapEl.getBoundingClientRect().height > 0 && panes.querySelector('[data-pane="preview"]').contains(mapEl), 'the map is in the picture quadrant');
+    assert.equal(t.host.querySelector('[data-sheet-preview]').hidden, true, 'in place of the row drawn');
     alt('1');
     assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+    assert.ok(mapEl.getBoundingClientRect().height > 0, 'and stays there in the four');
     alt('[');
-    assert.equal(mapOpened, 2, 'back from the first is the map');
-    assert.ok(latest(t.host).startsWith('The map.'), 'a key is echoed as its command');
+    assert.deepEqual(shown(), ['preview'], 'back from the first is the picture alone');
+    assert.ok(latest(t.host).startsWith('Screen 7'), 'a key is echoed as its command');
+    // folder tabs on the quadrant say what it shows; Expand gives it the screen and back
+    const tabs = () => texts(t.host, '[data-visual-tabs] [role="tab"]');
+    const selected = () => t.host.querySelector('[data-visual-tabs] [aria-selected="true"]').dataset.visual;
+    assert.deepEqual(tabs(), ['Row', 'Map', 'Export']);
+    assert.equal(selected(), 'map');
+    t.host.querySelector('[data-expand-picture]').click();
+    assert.deepEqual(shown(), ['form', 'preview', 'term', 'sheet']);
+    t.host.querySelector('[data-visual="row"]').click();
+    assert.deepEqual([selected(), picked.at(-1), t.host.querySelector('[data-sheet-preview]').hidden], ['row', 'row', false]);
+    assert.match(t.host.querySelector('[data-sheet-log]').textContent, /> visual row/);
+    const run = async (text) => { const cmd = t.host.querySelector('[data-sheet-cmd]'); cmd.querySelector('input').value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await waitFor(() => t.host.querySelector('[data-sheet-log]').textContent.includes(`> ${text}`)); };
+    await run('visual export');
+    assert.deepEqual([selected(), picked.at(-1)], ['export', 'export']);
+    await run('visual moon');
+    assert.match(latest(t.host), /visual takes: row, map, export/);
+    t.view.visual('row'); // set from outside (the guide): shown, not announced again
+    assert.deepEqual([selected(), picked.at(-1)], ['row', 'export']);
     // by the menu and by command; zoom is the same thing by pane
     t.host.querySelector('[data-menu="view"]').click();
     assert.equal(t.host.querySelector('[data-menu="view"]').getAttribute('aria-expanded'), 'true');

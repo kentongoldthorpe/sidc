@@ -95,9 +95,9 @@ window.COA_BUILDER_TUTORIAL = {
       title: 'See it, and keep it',
       minutes: 2,
       steps: [
-        { say: 'Press Map at the top of the window, then click COA 1 in the left panel: the map goes to it. The units are at their grids with their symbols and range rings, and the control measures are drawn. Come back with Sheets.' },
+        { say: 'On the Picture quadrant, press the Map tab: the map takes the place of the row picture. Then Tools, COAs, and click COA 1: the map goes to it. The units are at their grids with their symbols and range rings, and the control measures are drawn. Expand gives the map the whole screen; the Row tab brings the row picture back.', type: 'visual map', done: { ran: 'visual map' } },
         { say: 'Nothing is kept until you save. Tools, Workbook, New field desk: pick an empty folder, and the app writes one CSV file per sheet there. Those files are the work; the app is a way to see and fill them.' },
-        { say: 'For speed later: type vim on for vim keys in the sheet (vim off to stop). Alt+] and Alt+[ go through the screens: all four, the input side, the data side, each pane alone, then the map. tutorial opens or closes this bar. That is the whole loop: order, tables, apply, map.' },
+        { say: 'For speed later: type vim on for vim keys in the sheet (vim off to stop). Alt+] and Alt+[ go through the screens: all four, the input side, the data side, each pane alone, then the picture alone (the map, expanded). tutorial opens or closes this bar. That is the whole loop: order, tables, apply, map.' },
       ],
     },
   ],
