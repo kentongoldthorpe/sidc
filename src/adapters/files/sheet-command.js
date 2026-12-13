@@ -19,6 +19,7 @@ export const COMMANDS = Object.freeze([
   ['discard', 'drop this sheet\'s edits'],
   ['form | preview | sheet | term', 'go to that pane'],
   ['view N | NAME | next | back', 'the screens in turn: 1 all four, 2 input (form, command line), 3 data (picture, sheet), 4 term, 5 form, 6 sheet, 7 picture'],
+  ['tool NAME', 'what the form quadrant shows: row (the form to add a row), or a tool by the name on its tab (coas, terrain, weather-forecasts …)'],
   ['visual NAME', 'what the picture shows: row (the row drawn), map, mcoo, threat, weather, export'],
   ['zoom [PANE]', 'give one pane the whole screen; zoom alone: all four again'],
   ['?', 'what can come next (a word may be cut short where no other starts the same: disc, sh, lab=)'],
@@ -38,7 +39,7 @@ export const VIEW_NAMES = Object.freeze(VIEWS.map((v) => v.name));
 export const viewAfter = (name, by = 1) => VIEW_NAMES[(((Math.max(0, VIEW_NAMES.indexOf(name)) + by) % VIEWS.length) + VIEWS.length) % VIEWS.length];
 /** The screen that is one pane alone. */
 export const viewOfPane = (pane) => (pane === 'preview' ? 'picture' : pane);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -112,6 +113,7 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
   if (verb === 'help' || verb === '?') return { verb: 'help' };
   if (['sheets', 'clear', 'apply', 'undo', 'discard'].includes(verb)) return rest ? { error: `${verb} takes nothing after it` } : { verb };
   if (PANES.includes(verb)) return { verb: 'focus', pane: verb };
+  if (verb === 'tool') return /^[a-z][a-z-]*$/i.test(rest.trim()) ? { verb: 'tool', name: lower(rest) } : { error: 'tool takes one name: row, or the name on a tab of the form quadrant' };
   if (verb === 'visual') return /^[a-z]+$/i.test(rest.trim()) ? { verb: 'visual', name: lower(rest) } : { error: 'visual takes one name: row, map, mcoo, threat, weather or export' };
   if (verb === 'zoom') {
     if (!rest) return { verb: 'view', view: 'all' };

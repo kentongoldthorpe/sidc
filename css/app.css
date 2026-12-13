@@ -905,3 +905,25 @@ fieldset[data-folded="true"] > :not(legend) { display: none !important; }
 .sheet-pane-preview .folder-tabs { margin-bottom: -1px; }
 .sheet-term .sheet-cmd-prompt { color: var(--color-amber); font-weight: 700; }
 .sheet-log-line.is-command { color: var(--color-amber); }
+
+/* ---- The tools are tabs of the Form quadrant; the top bar is the logo, the workbook, the sheet (D137) ---- */
+.app[data-home="sheets"] .tools-menu, .app[data-home="sheets"] .panel-toggle, .app[data-home="sheets"] .panel-close { display: none; }
+.app[data-home="sheets"] .panel { position: static; z-index: auto; width: auto; box-shadow: none; border: 0; background: none; overflow: visible; }
+.sheet-pane > .sheet-tool { flex: 1 1 auto; min-height: 0; overflow: auto; }
+.sheet-pane > .sheet-tool[hidden] { display: none; }
+.sheet-pane-form[data-tool]:not([data-tool="row"]) > .sheet-form, .sheet-pane-form[data-tool]:not([data-tool="row"]) > [data-sheet-form-none] { display: none; }
+.sheet-tool .panel-section { border: 0; }
+.sheet-tool .panel-section:not(.is-tool) { display: none !important; }
+.sheet-tool .panel-section > .section-heading { display: none; }
+.sheet-tool .panel-section .section-body { display: block !important; padding: var(--space-2) var(--space-1); }
+.sheet-pane-form .sheet-pane-head { border-bottom: 1px solid var(--color-border); }
+.sheet-pane-form .folder-tabs, .sheet-pane-preview .folder-tabs { margin-bottom: -1px; flex: 1 1 auto; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.workbook-opener { display: inline-flex; align-items: center; max-width: 22rem; font-weight: 600; }
+.workbook-opener .project-badge { color: inherit; }
+.workbook-pop { left: 0; width: min(420px, 92vw); max-height: 80vh; overflow: auto; z-index: 70; display: block; padding: var(--space-2); }
+.workbook-pop .panel-section { border: 0; }
+.workbook-pop .panel-section > .section-heading { display: none; }
+.workbook-pop .section-body { display: block !important; padding: 0; }
+.app-header > .sheet-bar { flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.app[data-home="sheets"] .workbook-bar { flex: none; }
+.app-header .sheet-pick > span { display: none; }

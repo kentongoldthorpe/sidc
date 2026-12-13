@@ -22577,6 +22577,7 @@ const COMMANDS = Object.freeze([
   ['discard', 'drop this sheet\'s edits'],
   ['form | preview | sheet | term', 'go to that pane'],
   ['view N | NAME | next | back', 'the screens in turn: 1 all four, 2 input (form, command line), 3 data (picture, sheet), 4 term, 5 form, 6 sheet, 7 picture'],
+  ['tool NAME', 'what the form quadrant shows: row (the form to add a row), or a tool by the name on its tab (coas, terrain, weather-forecasts …)'],
   ['visual NAME', 'what the picture shows: row (the row drawn), map, mcoo, threat, weather, export'],
   ['zoom [PANE]', 'give one pane the whole screen; zoom alone: all four again'],
   ['?', 'what can come next (a word may be cut short where no other starts the same: disc, sh, lab=)'],
@@ -22596,7 +22597,7 @@ const VIEW_NAMES = Object.freeze(VIEWS.map((v) => v.name));
 const viewAfter = (name, by = 1) => VIEW_NAMES[(((Math.max(0, VIEW_NAMES.indexOf(name)) + by) % VIEWS.length) + VIEWS.length) % VIEWS.length];
 /** The screen that is one pane alone. */
 const viewOfPane = (pane) => (pane === 'preview' ? 'picture' : pane);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -22670,6 +22671,7 @@ function parseCommand(text, { sheets = [], columns = [] } = {}) {
   if (verb === 'help' || verb === '?') return { verb: 'help' };
   if (['sheets', 'clear', 'apply', 'undo', 'discard'].includes(verb)) return rest ? { error: `${verb} takes nothing after it` } : { verb };
   if (PANES.includes(verb)) return { verb: 'focus', pane: verb };
+  if (verb === 'tool') return /^[a-z][a-z-]*$/i.test(rest.trim()) ? { verb: 'tool', name: lower(rest) } : { error: 'tool takes one name: row, or the name on a tab of the form quadrant' };
   if (verb === 'visual') return /^[a-z]+$/i.test(rest.trim()) ? { verb: 'visual', name: lower(rest) } : { error: 'visual takes one name: row, map, mcoo, threat, weather or export' };
   if (verb === 'zoom') {
     if (!rest) return { verb: 'view', view: 'all' };
@@ -23112,7 +23114,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {} }) {
+function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -23199,16 +23201,40 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
     if (name !== 'row' && !visuals.some((v) => v.name === name)) return { ok: false, text: `visual takes: row${visuals.map((v) => `, ${v.name}`).join('')}` };
     showVisual(name);
     onVisual(name);
-    return { ok: true, text: name === 'row' ? 'The picture of the row.' : `${visuals.find((v) => v.name === name).label} in the picture. Its tools are under Tools; Expand gives it the whole screen.` };
+    return { ok: true, text: name === 'row' ? 'The picture of the row.' : `${visuals.find((v) => v.name === name).label} in the picture. Its tools are tabs on the form quadrant; Expand gives it the whole screen.` };
+  }
+  // The Form quadrant's tools (D137): the form to add a row, or one of the app's tools for the visual shown
+  // (import an order of battle, draft the terrain, get a forecast …), each a folder tab on the quadrant.
+  let tool = 'row';
+  const toolHost = el('div', { class: 'sheet-tool', dataset: { sheetTool: '' }, attrs: { hidden: true } });
+  if (tools) toolHost.append(tools.element);
+  const toolTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'What the form quadrant shows' }, dataset: { toolTabs: '' } });
+  const toolList = () => tools?.list() ?? [];
+  function showTool(name) {
+    tool = name !== 'row' && toolList().some((t) => t.name === name) ? name : 'row';
+    toolHost.hidden = tool === 'row';
+    const pane = toolHost.closest('.sheet-pane');
+    if (pane) pane.dataset.tool = tool;
+    toolTabs.replaceChildren(...[{ name: 'row', label: 'Row', title: 'The form that adds a row to the sheet shown' }, ...toolList()].map((t) => el('button', { class: 'folder-tab', attrs: { type: 'button', role: 'tab', 'aria-selected': String(t.name === tool), title: t.title ?? t.label }, dataset: { tool: t.name }, text: t.label,
+      on: { click: () => { echo(`tool ${t.name}`); say(pickTool(t.name)); } } })));
+  }
+  function pickTool(name) {
+    if (name !== 'row' && !toolList().some((t) => t.name === name)) return { ok: false, text: `tool takes: row${toolList().map((t) => `, ${t.name}`).join('')}` };
+    if (name !== 'row') tools.open(name);
+    showTool(name);
+    if (!shows('form')) setView('all');
+    return { ok: true, text: name === 'row' ? 'The form to add a row.' : `${toolList().find((t) => t.name === name).label}, in the form quadrant.` };
   }
   const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
-    pane('form', 'Entry form', form, formNone),
+    pane('form', 'Entry form', form, formNone, toolHost),
     pane('preview', 'Picture', previewHost, visualHost),
     pane('term', 'Command line and what was done', term, linkNote),
     pane('sheet', 'Sheet',
       el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
       alert, problemList, status, note, scroll));
   panes.querySelector('.sheet-pane-preview .sheet-pane-head').append(visualTabs, expandButton);
+  panes.querySelector('.sheet-pane-form .sheet-pane-head').append(toolTabs);
+  showTool('row');
   // ---- the bar: the sheet, and the actions as menus (each says the command or key that does the same) ----
   const menus = [];
   const closeMenus = (except = null) => { for (const m of menus) if (m !== except) m.shut(); };
@@ -23340,6 +23366,7 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
     if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
     if (c.verb === 'focus') { focusPane(c.pane); return; }
     if (c.verb === 'visual') { say(pickVisual(c.name)); return; }
+    if (c.verb === 'tool') { say(pickTool(c.name)); return; }
     if (c.verb === 'view') { say(setView(c.view ?? viewAfter(view, c.step))); return; }
     if (c.verb === 'tutorial') { say(c.on ? tutorialView.open() : tutorialView.close()); return; }
     if (c.verb === 'next') { say(tutorialView.next()); return; }
@@ -23842,11 +23869,16 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
       if (!found) return false;
       echo(`go ${found.name}`);
       goSheet(found.name);
+      showTool('row');
       if (!shows('sheet')) setView('all');
       return true;
     },
     /** The visual the Picture quadrant shows, set from outside (the guide, the tools): 'row' or a visual's name. */
-    visual: (name) => showVisual(name),
+    visual: (name) => { showVisual(name); showTool(tool); },
+    /** The tool the Form quadrant shows, set from outside (the guide): 'row' or a tool's name. */
+    tool: (name) => showTool(name),
+    /** The bar (sheet, menus, apply): the app puts it in its top bar (D137). */
+    bar,
     /** Show a screen by name. */
     view: (name) => setView(name),
     destroy() {
@@ -30666,7 +30698,10 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   // ---- the panel ----
   const panel = root.querySelector('#side-panel');
   const panelToggle = root.querySelector('[aria-controls="side-panel"]');
-  const setPanelOpen = (open) => {
+  // With a workbook, Sheets is the one screen (D136) and the tools are tabs of its Form quadrant (D137).
+  const home = Boolean(session);
+  const setPanelOpen = (wanted) => {
+    const open = home ? true : wanted; // in the Form quadrant the tools are always there: the tab picked shows
     panelToggle.setAttribute('aria-expanded', String(open));
     panel.dataset.open = String(open);
     map.invalidateSize();
@@ -30677,9 +30712,8 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   const doc = root.ownerDocument;
   // With a workbook, Sheets is the one screen (D136): the map and the other boards are visuals in its Picture
   // quadrant, the mode switch is gone, and the tools always open over the left edge.
-  const home = Boolean(session);
   if (home) { root.dataset.home = 'sheets'; cleanups.push(() => { delete root.dataset.home; }); }
-  const floating = () => home || root.dataset.workspace === 'sheets';
+  const floating = () => !home && root.dataset.workspace === 'sheets';
   // Modes (D133): Map, MCOO and Export are the same map with different tools beside it.
   const MAP_MODES = ['map', 'mcoo', 'export'];
   const onMap = (name = root.dataset.workspace) => MAP_MODES.includes(name);
@@ -30812,7 +30846,12 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
           { name: 'weather', label: 'Weather', title: 'The weather board: effects matrix, forecast, light data', element: root.querySelector('#weather-board') },
           { name: 'export', label: 'Export', title: 'The map with the export tools', element: root.querySelector('#map') },
         ],
-        onVisual: (name) => setWorkspace(name === 'row' ? 'sheets' : name) })
+        onVisual: (name) => setWorkspace(name === 'row' ? 'sheets' : name),
+        tools: {
+          element: panel,
+          list: () => [...panel.querySelectorAll('.panel-section')].filter((x) => inMode(x) && x.dataset.section !== 'workbook').map((x) => ({ name: x.dataset.section, label: x.querySelector('.section-name')?.textContent ?? x.dataset.section })),
+          open: (name) => openSection(name),
+        } })
     : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, visual() {}, go: () => false, destroy() {} };
   // ---- Weather workspace (Epic 4): forecasts and critical values in the panel, the board beside ----
   const forecastSelection = createSelection(uiPrefs.get('weatherForecast', null));
@@ -30945,9 +30984,9 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     const was = root.dataset.workspace;
     if (!home && name === 'sheets' && was !== 'sheets') { dockedOpen = panelToggle.getAttribute('aria-expanded') === 'true'; setPanelOpen(false); }
     if (!home && name !== 'sheets' && was === 'sheets') setPanelOpen(dockedOpen);
-    if (home) sheetsView.visual(name === 'sheets' ? 'row' : name);
     closeToolsMenu();
     root.dataset.workspace = name;
+    if (home) sheetsView.visual(name === 'sheets' ? 'row' : name); // its tab on the picture, and that visual's tools on the form quadrant
     switchInputs.forEach((input) => { input.checked = input.value === name; });
     uiPrefs.set('workspace', name);
     if (!onMap(name)) { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
@@ -30956,7 +30995,50 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     if (name === 'threat') canvas.invalidate(); else if (onMap(name)) map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
+  // D137: one tool shows at a time, the one whose tab is picked.
+  function markTool(name) { for (const x of panel.querySelectorAll('.panel-section')) x.classList.toggle('is-tool', x.dataset.section === name); }
   if (home) {
+    // The top bar: the logo, the workbook as a drop-down (open, save, field desk), then the sheet and its menus.
+    const header = root.querySelector('.app-header');
+    const badge = root.querySelector('[data-project-name]');
+    const workbookSection = root.querySelector('[data-section="workbook"]');
+    const opener = doc.createElement('button');
+    opener.type = 'button';
+    opener.className = 'menu-opener workbook-opener';
+    opener.setAttribute('aria-haspopup', 'true');
+    opener.setAttribute('aria-expanded', 'false');
+    opener.dataset.workbookMenu = '';
+    opener.title = 'The workbook or field desk folder: open, save, new';
+    const caret = doc.createElement('span');
+    caret.textContent = ' ▾';
+    const pop = doc.createElement('div');
+    pop.className = 'menu-list workbook-pop';
+    pop.hidden = true;
+    const wrap = doc.createElement('span');
+    wrap.className = 'menu workbook-menu';
+    const badgeHome = badge.parentElement;
+    const badgeNext = badge.nextSibling;
+    const sectionNext = workbookSection.nextSibling;
+    opener.append(badge, caret);
+    pop.append(workbookSection);
+    wrap.append(opener, pop);
+    header.insertBefore(wrap, root.querySelector('[data-workspace-switch]'));
+    sectionOpeners.get('workbook')?.();
+    const shut = () => { pop.hidden = true; opener.setAttribute('aria-expanded', 'false'); };
+    listen(opener, 'click', () => { pop.hidden = !pop.hidden; opener.setAttribute('aria-expanded', String(!pop.hidden)); });
+    listen(doc, 'click', (e) => { if (!pop.hidden && !e.target.closest?.('.workbook-menu, dialog') && doc.body.contains(e.target)) shut(); });
+    listen(wrap, 'keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { e.preventDefault(); shut(); opener.focus(); } });
+    const bar = sheetsView.bar;
+    const barHome = bar?.parentElement;
+    const barNext = bar?.nextSibling;
+    if (bar) wrap.after(bar);
+    cleanups.push(() => {
+      badgeHome.insertBefore(badge, badgeNext);
+      panel.insertBefore(workbookSection, sectionNext);
+      wrap.remove();
+      if (bar && barHome) barHome.insertBefore(bar, barNext);
+      root.querySelector('.app-main').insertBefore(panel, root.querySelector('.panel-resizer') ?? root.querySelector('#sheet-board'));
+    });
     // the boards live in the Picture quadrant now: they follow its size (a screen change, the window), and go back on destroy
     const main = root.querySelector('.app-main');
     const boards = ['#map', '#template-canvas', '#weather-board'].map((q) => root.querySelector(q));
@@ -30981,6 +31063,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     if (!inMode(section)) setWorkspace(modesOf(section)[0]);
     if (panelToggle.getAttribute('aria-expanded') !== 'true') setPanelOpen(true);
     sectionOpeners.get(name)?.();
+    if (home) { markTool(name); sheetsView.tool(name); }
     section.scrollIntoView({ block: 'start' });
     section.querySelector('.section-toggle').focus({ preventScroll: true });
   }

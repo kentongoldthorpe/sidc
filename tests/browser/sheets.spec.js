@@ -22,7 +22,7 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const latest = (host) => host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child')?.textContent.trim() ?? '';
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {} } = {}) {
+async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -41,7 +41,7 @@ async function start({ tutorial = null, tutorialProblem = null, visuals = [], on
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual, tools });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
@@ -318,6 +318,33 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     t.pick('Systems');
     await waitFor(() => picture.dataset.kind !== 'weather');
     assert.equal(picture.querySelector('[data-weather-day]'), null);
+  });
+
+  it('the tools are folder tabs on the form quadrant: Row is the form, a tool shows in its place; the tabs follow the visual (D137)', async () => {
+    const element = document.createElement('div');
+    element.innerHTML = '<p data-fake-tool>the tool</p>';
+    let list = [{ name: 'process', label: 'Process' }, { name: 'systems', label: 'Systems' }];
+    const opened = [];
+    const t = await start({ tools: { element, list: () => list, open: (name) => opened.push(name) } });
+    t.pick('Systems');
+    const tabs = () => texts(t.host, '[data-tool-tabs] [role="tab"]');
+    const selected = () => t.host.querySelector('[data-tool-tabs] [aria-selected="true"]').dataset.tool;
+    const shown = (q) => t.host.querySelector(q).getBoundingClientRect().height > 0;
+    assert.deepEqual(tabs(), ['Row', 'Process', 'Systems']);
+    assert.ok(t.host.querySelector('[data-pane="form"] .sheet-pane-head').contains(t.host.querySelector('[data-tool-tabs]')), 'on the quadrant’s own label row');
+    assert.deepEqual([selected(), shown('[data-sheet-form]'), shown('[data-fake-tool]')], ['row', true, false]);
+    t.host.querySelector('[data-tool-tabs] [data-tool="process"]').click();
+    assert.deepEqual([selected(), shown('[data-sheet-form]'), shown('[data-fake-tool]'), opened.join()], ['process', false, true, 'process']);
+    assert.match(t.host.querySelector('[data-sheet-log]').textContent, /> tool process/);
+    // the tabs are the tools of the visual shown: a tool that is not among them gives way to the form
+    list = [{ name: 'coas', label: 'COAs' }];
+    t.view.visual('row');
+    assert.deepEqual([tabs().join(), selected(), shown('[data-sheet-form]')], ['Row,COAs', 'row', true]);
+    t.view.tool('coas'); // from outside (the guide's Go): shown, not opened again
+    assert.deepEqual([selected(), opened.join()], ['coas', 'process']);
+    assert.equal(t.view.go('Gaps'), true, 'a step that is a sheet brings the form back');
+    assert.equal(selected(), 'row');
+    assert.ok(t.view.bar.querySelector('select[name="sheet"]'), 'the bar is given to the app for its top bar');
   });
 
   it('the terminal fills its quadrant: one box, the line on top and what was done under it; a click in it types (D135)', async () => {

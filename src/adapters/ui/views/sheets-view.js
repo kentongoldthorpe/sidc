@@ -39,7 +39,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {} }) {
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -126,16 +126,40 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (name !== 'row' && !visuals.some((v) => v.name === name)) return { ok: false, text: `visual takes: row${visuals.map((v) => `, ${v.name}`).join('')}` };
     showVisual(name);
     onVisual(name);
-    return { ok: true, text: name === 'row' ? 'The picture of the row.' : `${visuals.find((v) => v.name === name).label} in the picture. Its tools are under Tools; Expand gives it the whole screen.` };
+    return { ok: true, text: name === 'row' ? 'The picture of the row.' : `${visuals.find((v) => v.name === name).label} in the picture. Its tools are tabs on the form quadrant; Expand gives it the whole screen.` };
+  }
+  // The Form quadrant's tools (D137): the form to add a row, or one of the app's tools for the visual shown
+  // (import an order of battle, draft the terrain, get a forecast …), each a folder tab on the quadrant.
+  let tool = 'row';
+  const toolHost = el('div', { class: 'sheet-tool', dataset: { sheetTool: '' }, attrs: { hidden: true } });
+  if (tools) toolHost.append(tools.element);
+  const toolTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'What the form quadrant shows' }, dataset: { toolTabs: '' } });
+  const toolList = () => tools?.list() ?? [];
+  function showTool(name) {
+    tool = name !== 'row' && toolList().some((t) => t.name === name) ? name : 'row';
+    toolHost.hidden = tool === 'row';
+    const pane = toolHost.closest('.sheet-pane');
+    if (pane) pane.dataset.tool = tool;
+    toolTabs.replaceChildren(...[{ name: 'row', label: 'Row', title: 'The form that adds a row to the sheet shown' }, ...toolList()].map((t) => el('button', { class: 'folder-tab', attrs: { type: 'button', role: 'tab', 'aria-selected': String(t.name === tool), title: t.title ?? t.label }, dataset: { tool: t.name }, text: t.label,
+      on: { click: () => { echo(`tool ${t.name}`); say(pickTool(t.name)); } } })));
+  }
+  function pickTool(name) {
+    if (name !== 'row' && !toolList().some((t) => t.name === name)) return { ok: false, text: `tool takes: row${toolList().map((t) => `, ${t.name}`).join('')}` };
+    if (name !== 'row') tools.open(name);
+    showTool(name);
+    if (!shows('form')) setView('all');
+    return { ok: true, text: name === 'row' ? 'The form to add a row.' : `${toolList().find((t) => t.name === name).label}, in the form quadrant.` };
   }
   const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
-    pane('form', 'Entry form', form, formNone),
+    pane('form', 'Entry form', form, formNone, toolHost),
     pane('preview', 'Picture', previewHost, visualHost),
     pane('term', 'Command line and what was done', term, linkNote),
     pane('sheet', 'Sheet',
       el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
       alert, problemList, status, note, scroll));
   panes.querySelector('.sheet-pane-preview .sheet-pane-head').append(visualTabs, expandButton);
+  panes.querySelector('.sheet-pane-form .sheet-pane-head').append(toolTabs);
+  showTool('row');
   // ---- the bar: the sheet, and the actions as menus (each says the command or key that does the same) ----
   const menus = [];
   const closeMenus = (except = null) => { for (const m of menus) if (m !== except) m.shut(); };
@@ -267,6 +291,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     if (c.verb === 'go') { goSheet(c.sheet); say(`${c.sheet}: ${Math.max(0, rowsNow().length - 1)} row${rowsNow().length === 2 ? '' : 's'}.`); return; }
     if (c.verb === 'focus') { focusPane(c.pane); return; }
     if (c.verb === 'visual') { say(pickVisual(c.name)); return; }
+    if (c.verb === 'tool') { say(pickTool(c.name)); return; }
     if (c.verb === 'view') { say(setView(c.view ?? viewAfter(view, c.step))); return; }
     if (c.verb === 'tutorial') { say(c.on ? tutorialView.open() : tutorialView.close()); return; }
     if (c.verb === 'next') { say(tutorialView.next()); return; }
@@ -769,11 +794,16 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       if (!found) return false;
       echo(`go ${found.name}`);
       goSheet(found.name);
+      showTool('row');
       if (!shows('sheet')) setView('all');
       return true;
     },
     /** The visual the Picture quadrant shows, set from outside (the guide, the tools): 'row' or a visual's name. */
-    visual: (name) => showVisual(name),
+    visual: (name) => { showVisual(name); showTool(tool); },
+    /** The tool the Form quadrant shows, set from outside (the guide): 'row' or a tool's name. */
+    tool: (name) => showTool(name),
+    /** The bar (sheet, menus, apply): the app puts it in its top bar (D137). */
+    bar,
     /** Show a screen by name. */
     view: (name) => setView(name),
     destroy() {
