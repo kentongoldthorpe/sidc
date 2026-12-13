@@ -598,7 +598,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     onResize: () => { win.cancelAnimationFrame(resizeFrame); resizeFrame = win.requestAnimationFrame(() => { map.invalidateSize(); canvas.map.invalidateSize(); }); },
   });
   cleanups.push(() => resizer.destroy());
-  const startMode = uiPrefs.get('workspace', session ? 'sheets' : 'map'); // with a workbook open, the work starts in its sheets
+  const startMode = (session ? 'sheets' : uiPrefs.get('workspace', 'map')) /* with a workbook the sheet shown decides (D141) */; // with a workbook open, the work starts in its sheets
   setWorkspace(['mcoo', 'export', 'threat', 'weather', ...(session ? ['sheets'] : [])].includes(startMode) ? startMode : 'map');
   if (home) setPanelOpen(false); // the screen is the sheets; the tools come when asked for
 

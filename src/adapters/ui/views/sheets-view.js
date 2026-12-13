@@ -132,8 +132,12 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   // D141: with pictureOf, the picture is the one the sheet shown draws; there are no tabs to pick another.
   let pictured = null;
   function syncPicture(force = false) {
-    if (!pictureOf || !current || view === 'picture') return;
-    const v = pictureOf(current, tool);
+    if (!pictureOf || !current || !list.length) return; // not before the sheets are read (a sheet remembered from last time is known at once)
+    const first = pictured === null;
+    if (view === 'picture' && !first) return; // expanded: the picture stays as it is
+    if (first) onView(view); // started on a screen remembered from last time
+    let v = pictureOf(current, tool);
+    if (view === 'picture' && v === 'row' && visuals.some((x) => x.name === 'map')) v = 'map'; // the picture alone is, first of all, the map
     if (!force && pictured === current && v === visual) return;
     pictured = current;
     showVisual(v);

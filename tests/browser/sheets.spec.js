@@ -23,7 +23,7 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const latest = (host) => host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child')?.textContent.trim() ?? '';
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onDraft = () => {} } = {}) {
+async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onDraft = () => {}, prefs = null } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -42,7 +42,7 @@ async function start({ tutorial = null, tutorialProblem = null, visuals = [], on
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual, tools, pictureOf, onDraft });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual, tools, pictureOf, onDraft, prefs });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
@@ -406,6 +406,15 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     view.show('ORBAT_21_BDE', []);
     await waitFor(() => board.querySelector('canvas')?.dataset.slide?.includes('order of battle'));
     view.destroy();
+  });
+
+  it('starts with the sheet remembered from last time, and gives it its picture once the sheets are read (D142 fix)', async () => {
+    const kept = { sheet: 'Systems', sheetView: 'all' };
+    const told = [];
+    const t = await start({ prefs: { get: (k, fallback) => kept[k] ?? fallback, set: (k, v) => { kept[k] = v; } }, pictureOf: () => 'row', onVisual: (name, sheet) => told.push(`${name}:${sheet}`),
+      tools: { element: document.createElement('div'), list: () => [], open() {} } });
+    assert.equal(t.host.querySelector('select[name="sheet"]').value, 'Systems');
+    assert.equal(told.at(-1), 'row:Systems');
   });
 
   it('sheets of one thing are one entry in the drop-down, with a tab each on the sheet quadrant (D141)', async () => {
