@@ -27,7 +27,7 @@ const cssVar = (name, fallback) => getComputedStyle(document.documentElement).ge
  *   mgrsGrid: the MGRS overlay (G-1), switched on and off here and remembered (shared with the snapper).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null, layers = null }) {
+export function mountMapView({ client, L, map, selection, symbolSelection = createSelection(), picker = createPicker(), layersRoot = null, prefs = createMemoryPrefs(), activeCoa, snapper = null, mgrsGrid = createMgrsLayer(L), orbatList = null, layers = null, editable = () => true }) {
   let destroyed = false;
   let showSeq = 0;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -119,7 +119,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     const entry = { coaId, symbol, look: lookOf(symbol) };
     const marker = L.marker([symbol.position.lat, symbol.position.lng], {
       icon: iconOptions ? L.divIcon(iconOptions) : new L.Icon.Default(),
-      draggable: true,
+      draggable: editable(), // D141: with a workbook, only a placed threat model's units are moved on the map
       title: symbol.label || symbol.sidc,
       riseOnHover: true,
     }).addTo(units);
@@ -129,7 +129,7 @@ export function mountMapView({ client, L, map, selection, symbolSelection = crea
     if (symbol.link?.moved) marker.getElement().classList.add('is-off-template'); // fitted to the ground, off its template position (D30)
     markHvt(marker.getElement(), symbol.hvt, iconOptions); // the HVT badge sits under the symbol's anchor (D23, D28)
     marker.getElement().classList.toggle('is-selected', symbol.id === symbolSelection.get());
-    marker.on('click', () => symbolSelection.set(entry.symbol.id));
+    marker.on('click', () => { if (editable()) symbolSelection.set(entry.symbol.id); });
     if (snapper) { // B-2: a dragged unit snaps to points (not its own start) or the grid
       marker.on('dragstart', () => { entry.dragFrom = marker.getLatLng(); });
       marker.on('drag', (e) => {

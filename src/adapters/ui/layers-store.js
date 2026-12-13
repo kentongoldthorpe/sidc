@@ -37,6 +37,7 @@ export function createLayersStore({ client, prefs = null }) {
   let zoneGrid = prefs?.get('zoneGrid', true) !== false; // D89: the selected COA's zones and lane lines drawn
   const hiddenRanges = new Set(prefs?.get('hiddenRanges', []) ?? []); // D84: types of fires whose ranges are not drawn
   const hiddenParts = new Set(prefs?.get('hiddenParts', []) ?? []); // D95: `<layer or COA id>|<part id>` not drawn
+  let focus = null; // D141: the layers the sheet shown draws (a Set of ids); null: the chosen ones
   const notify = () => listeners.forEach((fn) => fn(layers));
 
   const refresh = coalesce(async () => {
@@ -54,7 +55,11 @@ export function createLayersStore({ client, prefs = null }) {
     ready: refresh(),
     get: () => layers,
     /** Shown on this map (a per-browser choice). */
-    isShown: (id) => !hidden.has(id),
+    isShown: (id) => (focus ? focus.has(id) : !hidden.has(id)),
+    /** Whether the layer is switched on in the layers column, whatever the sheet shown narrows the map to. */
+    isChosen: (id) => !hidden.has(id),
+    /** Narrow the map to these layers (the sheet shown), or null for the chosen ones. Not kept. */
+    setFocus(ids) { const next = ids ? new Set(ids) : null; if (JSON.stringify(next && [...next]) === JSON.stringify(focus && [...focus])) return; focus = next; notify(); },
     setShown(id, shown) {
       if (shown) hidden.delete(id); else hidden.add(id);
       prefs?.set('hiddenLayers', [...hidden]);

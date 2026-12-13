@@ -22,7 +22,7 @@ afterEach(() => { cleanups.forEach((f) => f()); cleanups = []; });
 const latest = (host) => host.querySelector('[data-sheet-log] .sheet-log-entry:first-child .sheet-log-line:last-child')?.textContent.trim() ?? '';
 const dialog = () => document.querySelector('dialog[aria-label="Apply sheet edits"][open]');
 
-async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null } = {}) {
+async function start({ tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onDraft = () => {} } = {}) {
   const clock = new SystemClock();
   const ids = new CryptoIdGenerator(window.crypto);
   const symbolRenderer = new MilsymbolRenderer(window.ms);
@@ -41,11 +41,16 @@ async function start({ tutorial = null, tutorialProblem = null, visuals = [], on
   t.client = (await t.session.begin({ project: BLANK_PROJECT, fileName: null })).client;
   await t.client.send('orbat.create', { name: '21 BDE', units: [{ label: '1 BN', sidc: BN }, { label: '2 BN', sidc: BN }] });
   await t.client.send('gaps.set', { expectedRevision: 0, rows: [{ gap: 'No times', why: 'Event matrix', status: 'RFI' }] });
-  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual, tools });
+  t.view = mountSheetsView({ client: t.client, session: t.session, root: host.querySelector('.board'), tutorial, tutorialProblem, visuals, onVisual, tools, pictureOf, onDraft });
   await t.view.ready;
   cleanups.push(() => { t.view.destroy(); t.session.destroy(); host.remove(); });
   t.grid = host.querySelector('[data-sheet-grid]');
-  t.pick = (name) => { const s = host.querySelector('select[name="sheet"]'); s.value = name; s.dispatchEvent(new Event('change', { bubbles: true })); };
+  t.pick = (name) => { // the group in the drop-down, then the sheet's tab (D141)
+    const sel = host.querySelector('select[name="sheet"]');
+    const option = [...sel.options].find((o) => o.dataset.sheets.split('\n').includes(name));
+    sel.value = option.value; sel.dispatchEvent(new Event('change', { bubbles: true }));
+    host.querySelector(`[data-sheet-tab="${name}"]:not([aria-selected="true"])`)?.click();
+  };
   t.cell = (r, c) => t.grid.querySelector(`td[data-r="${r}"][data-c="${c}"]`);
   t.click = (r, c) => t.cell(r, c).dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
   t.typeIn = (r, c, text, key = 'Enter') => {
@@ -355,6 +360,39 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     t.pick(other);
     await waitFor(() => tabs().join() === 'Row');
     assert.deepEqual([selected(), shown('[data-sheet-form]')], ['row', true]);
+  });
+
+  it('the picture is the sheet’s own: no tabs to pick another; the host is told the sheet, and the draft row (D141)', async () => {
+    const board = document.createElement('div');
+    board.className = 'map';
+    const told = []; const drafts = [];
+    const t = await start({ visuals: [{ name: 'map', label: 'Map', element: board }], pictureOf: (sheet) => (sheet === 'Systems' ? 'map' : 'row'),
+      onVisual: (name, sheet) => told.push(`${name}:${sheet}`), onDraft: (d) => drafts.push(d ? `${d.sheet}:${d.values.name}` : null) });
+    assert.equal(t.host.querySelector('[data-visual-tabs]'), null);
+    const visual = () => t.host.querySelector('[data-pane="preview"]').dataset.visual;
+    t.pick('Systems');
+    assert.deepEqual([visual(), told.at(-1)], ['map', 'map:Systems']);
+    t.pick('Gaps');
+    assert.deepEqual([visual(), told.at(-1)], ['row', 'row:Gaps']);
+    t.pick('Systems');
+    const name = t.host.querySelector('[data-sheet-form] [data-form-field="name"]');
+    name.value = 'Tank gun';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    await waitFor(() => drafts.at(-1) === 'Systems:Tank gun');
+  });
+
+  it('sheets of one thing are one entry in the drop-down, with a tab each on the sheet quadrant (D141)', async () => {
+    const t = await start();
+    const options = texts(t.host, 'select[name="sheet"] option');
+    assert.ok(options.includes('Weather') && !options.includes('Light'), options.join());
+    t.pick('Light');
+    assert.deepEqual(texts(t.host, '[data-sheet-tabs] [role="tab"]'), ['Forecast', 'Light', 'Critical values']);
+    assert.equal(t.host.querySelector('[data-sheet-tabs] [aria-selected="true"]').dataset.sheetTab, 'Light');
+    assert.ok(t.host.querySelector('[data-pane="sheet"] .sheet-pane-head').contains(t.host.querySelector('[data-sheet-tabs]')));
+    t.pick('Gaps');
+    assert.deepEqual(texts(t.host, '[data-sheet-tabs] [role="tab"]'), []);
+    t.pick('Forecast'); // back to the group: the sheet of it last shown
+    assert.equal(t.host.querySelector('[data-sheet-tabs] [aria-selected="true"]').dataset.sheetTab, 'Forecast');
   });
 
   it('the row being written in the form or the command line shows in the sheet, highlighted, before it is added (D140)', async () => {

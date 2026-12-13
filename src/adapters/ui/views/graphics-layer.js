@@ -23,7 +23,7 @@ const MIN_POINTS = { line: 2, area: 3 };
  *   activeCoa: the shared active-COA store (one is created when the layer is mounted on its own).
  * @returns {{ ready: Promise<void>, destroy(): void }}
  */
-export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null, layers = null }) {
+export function mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer = null, activeCoa, snapper = null, orbatList = null, layers = null, editable = () => true }) {
   let destroyed = false;
   let coa = null;
   const ownStore = activeCoa ? null : createActiveCoa({ client, selection });
@@ -81,13 +81,13 @@ export function mountGraphicsLayer({ client, L, map, selection, graphicSelection
     // is selected, so they never cover its handles.
     // A ring's label sits on its top edge: its centre is often a unit (a weapon's range ring).
     if (!selected && labelsOn() && (weapon || layers?.labelOn?.(graphic) !== false)) parts.push(...(weapon ? addRangeLabel : (l, group, ...rest) => addLabel(l, group, layer, ...rest))(L, shapes, weapon ? graphic : layers?.asLabelled?.(graphic) ?? graphic, MAP_SPACE, map.getContainer().ownerDocument));
-    if (!weapon) layer.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
+    if (!weapon) layer.on('click', () => { if (!drawing() && editable()) graphicSelection.set(graphic.id); });
     if (graphic.kind === 'axisOfAdvance') parts.push(arrowhead(graphic, color).addTo(shapes));
     // An avenue of approach's arrow and a mobility corridor's symbol (D87): clicked like the line itself.
     for (const part of symbolLayers(L, graphic, MAP_SPACE, { weight: selected ? 4 : 2.5, className: `graphic graphic-symbol graphic-${graphic.kind}${selected ? ' is-selected' : ''}`, interactive: !drawing(), bubblingMouseEvents: false })) {
       part.addTo(shapes);
       part.getElement()?.setAttribute('data-symbol-of', graphic.id);
-      part.on('click', () => { if (!drawing()) graphicSelection.set(graphic.id); });
+      part.on('click', () => { if (!drawing() && editable()) graphicSelection.set(graphic.id); });
       parts.push(part);
     }
     return { layer, parts };

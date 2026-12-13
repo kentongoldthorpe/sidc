@@ -61,6 +61,8 @@ import { mountOverlayView } from './views/overlay-view.js';
 import { mountAoView } from './views/ao-view.js';
 import { mountUnderlayView } from './views/underlay-view.js';
 import { createAoStore } from './ao-store.js';
+import { readSheetName, cellText } from '../files/workbook.js';
+import { readTypedPoints } from '../../domain/typed-points.js';
 import { stepFor } from './views/grid-layer.js';
 import { createMgrsLayer } from './views/mgrs-layer.js';
 
@@ -228,11 +230,82 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
         tutorial: tutorial ? { title: tutorial.title, minutes: tutorial.lessons.reduce((n, l) => n + (l.minutes ?? 0), 0), start: () => { setWorkspace('sheets'); sheetsView.tutorial.open(); } } : null })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
-  // Which panel sections are tabs on the Form quadrant (D138): those of the visual shown, less the ones whose
-  // work is a sheet of its own (unit types, systems, critical values); Forecasts goes with the Forecast sheet.
-  const NOT_TABS = new Set(['workbook', 'unit-templates', 'systems', 'weather-criteria']);
-  const SHEET_TABS = { 'weather-forecasts': ['Forecast'] };
-  const toolTab = (x, sheet) => { const name = x.dataset.section; return !NOT_TABS.has(name) && (SHEET_TABS[name] ? SHEET_TABS[name].includes(sheet) : inMode(x)); };
+  // D141: the loop is sheet → form → picture. Each sheet has one picture and the tools that fill it; nothing else.
+  const lowerName = (x) => String(x ?? '').trim().toLowerCase();
+  const TOOL_SHEETS = {
+    process: () => true, // the guide
+    'weather-forecasts': (n) => n === 'forecast', // NOAA, light data, CSV
+    terrain: (n) => n === 'ao' || n.startsWith('mcoo_'), // the terrain draft fills the MCOO layer from the AO
+    orbats: (n) => n === 'types' || n.startsWith('orbat_'), // bring in an order of battle
+    'threat-coas': (n) => n.startsWith('tm_'), // place the threat model on the map
+    export: (n) => n === 'coas', // slides and data of the COAs
+  };
+  const toolTab = (x, sheet) => TOOL_SHEETS[x.dataset.section]?.(lowerName(sheet)) ?? false;
+  const pictureOf = (sheet) => {
+    const read = readSheetName(sheet);
+    if (lowerName(sheet) === 'ao' || read.kind === 'items') return 'map';
+    if (read.kind === 'threat') return 'threat';
+    if (lowerName(sheet) === 'critical values') return 'weather';
+    return 'row';
+  };
+  /** A row of an index sheet (COAs, Threats) by its `sheet` code: { id, type }. */
+  const indexed = (sheets, index, code) => {
+    const rows = sheets.find((x) => lowerName(x.name) === index)?.rows ?? [];
+    const head = (rows[0] ?? []).map((h) => lowerName(cellText(h)));
+    const row = rows.slice(1).find((r) => lowerName(cellText(r[head.indexOf('sheet')])) === lowerName(code));
+    return row ? { id: cellText(row[head.indexOf('id')]), type: lowerName(cellText(row[head.indexOf('type')])) } : null;
+  };
+  const fit = (points) => { if (points.length) map.fitBounds(L.latLngBounds(points.map((p) => [p.lat, p.lng])), { padding: [24, 24], animate: false, maxZoom: 14 }); };
+  let fitted = null; // what the map was last fitted to: a sheet of the same thing leaves it where it was put
+  let expanded = false;
+  let shownSheet = null;
+  /** Narrow the map (or the threat canvas) to what the sheet shown draws. */
+  async function focusOn(sheet, sheets) {
+    shownSheet = { sheet, sheets };
+    draftOnMap(null);
+    if (expanded) return;
+    const read = readSheetName(sheet);
+    if (lowerName(sheet) === 'ao') {
+      layers.setFocus([]); selection.set(null);
+      await aoStore.ready;
+      if (fitted !== 'ao') { fitted = 'ao'; fit(aoStore.get()?.points ?? []); }
+    } else if (read.kind === 'items') {
+      const found = indexed(sheets, 'coas', read.code);
+      if (!found?.id) { layers.setFocus([]); selection.set(null); return; } // not applied yet: nothing is drawn
+      if (found.type === 'layer') { layers.setFocus([found.id]); selection.set(null); } else { layers.setFocus([]); selection.set(found.id); }
+      if (fitted !== found.id) {
+        fitted = found.id;
+        const got = await client.ask('coa.get', { coaId: found.id });
+        if (got.ok && fitted === found.id) {
+          const own = [...got.value.symbols.map((x) => x.position), ...got.value.graphics.flatMap((g) => g.points ?? (g.center ? [g.center] : []))];
+          fit(own.length ? own : aoStore.get()?.points ?? []); // nothing in it yet: where the work is
+        }
+      }
+    } else {
+      layers.setFocus(null);
+      if (read.kind === 'threat') { const found = indexed(sheets, 'threats', read.code); if (found?.id) modelSelection.set(found.id); }
+    }
+  }
+  // The row being written, on the map before it is added (D141): yellow, dashed.
+  let draftLayer = null;
+  function draftOnMap(draft) {
+    draftLayer?.remove(); draftLayer = null;
+    if (!draft || pictureOf(draft.sheet) !== 'map') return;
+    const look = { color: '#b58900', weight: 3, dashArray: '6 6', fillColor: '#ffe14d', fillOpacity: 0.25, interactive: false };
+    const v = Object.fromEntries(Object.entries(draft.values).map(([k, x]) => [lowerName(k), String(x ?? '').trim()]));
+    const at = () => { const read = readTypedPoints(v.center || v.mgrs || (v.lat && v.lng ? `${v.lat}, ${v.lng}` : '')); return !read.problem && read.points.length === 1 ? read.points[0] : null; };
+    const p = draft.preview;
+    const made = [];
+    if (p.kind === 'shape' && p.points?.length > 1) made.push(p.closed ? L.polygon(p.points.map((q) => [q.lat, q.lng]), look) : L.polyline(p.points.map((q) => [q.lat, q.lng]), { ...look, fill: false }));
+    else if (p.kind === 'place' && p.point) made.push(L.circleMarker([p.point.lat, p.point.lng], { ...look, radius: 9 }));
+    else if (p.kind === 'ring' && at() && p.radius) made.push(L.circle([at().lat, at().lng], { ...look, radius: p.radius }));
+    else if (at()) made.push(L.circleMarker([at().lat, at().lng], { ...look, radius: 14 }));
+    if (!made.length) return;
+    draftLayer = L.featureGroup(made).addTo(map);
+    if (map.getZoom() < 7) map.setView(draftLayer.getBounds().getCenter(), 12, { animate: false }); // the map was nowhere yet: go to the row
+    else if (!map.getBounds().contains(draftLayer.getBounds())) map.fitBounds(map.getBounds().extend(draftLayer.getBounds()), { padding: [24, 24], animate: false });
+  }
+  cleanups.push(() => draftLayer?.remove());
   const sheetsView = session
     ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem,
         visuals: [
@@ -242,7 +315,16 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
           { name: 'weather', label: 'Weather', title: 'The weather board: effects matrix, forecast, light data', element: root.querySelector('#weather-board') },
           { name: 'export', label: 'Export', title: 'The map with the export tools', element: root.querySelector('#map') },
         ],
-        onVisual: (name) => setWorkspace(name === 'row' ? 'sheets' : name),
+        pictureOf,
+        side: root.querySelector('[data-section="layers"]'),
+        onVisual: (name, sheet, sheets) => { setWorkspace(name === 'row' ? 'sheets' : name); if (sheet) focusOn(sheet, sheets); },
+        onView: (name) => { // the picture alone: the whole map, every layer as the layers column has it
+          const now = name === 'picture';
+          if (now === expanded) return;
+          expanded = now;
+          if (expanded) { layers.setFocus(null); draftOnMap(null); }
+        },
+        onDraft: (draft) => { if (!expanded) draftOnMap(draft); },
         tools: {
           element: panel,
           list: (sheet) => [...panel.querySelectorAll('.panel-section')].filter((x) => toolTab(x, sheet)).map((x) => ({ name: x.dataset.section, label: x.querySelector('.section-name')?.textContent ?? x.dataset.section })),
@@ -297,6 +379,8 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   cleanups.push(modelSelection.subscribe((id) => uiPrefs.set('threatModel', id)));
   cleanups.push(() => threatStore.destroy());
   const undoControls = mountUndoControls({ root: root.querySelector('[data-region="history"]'), history });
+  // D141: with a workbook the map is to look at; only a placed threat model (a situation template) is moved on it.
+  const mapEditable = () => !home || Boolean(activeCoa.get()?.source);
   const views = [
     workbookView,
     sheetsView,
@@ -314,9 +398,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     mountEventMatrixView({ client, root: root.querySelector('[data-region="event-matrix"]'), summary: summary('event-matrix') }), // D69
     mountTerrainView({ client, root: root.querySelector('[data-region="terrain"]'), L, map, aoStore, layers, prefs: uiPrefs, summary: summary('terrain') }), // D71
     mountOrbatView({ client, root: root.querySelector('[data-region="orbats"]'), activeCoa, picker, summary: summary('orbats'), prefs: uiPrefs, saveFile }), // Epic 8
-    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList, layers }),
+    mountMapView({ client, L, map, selection, symbolSelection, picker, layersRoot: root.querySelector('[data-region="map-layers"]'), prefs: uiPrefs, activeCoa, snapper, mgrsGrid, orbatList, layers, editable: () => mapEditable() }),
     mountSymbolEditorView({ client, root: root.querySelector('[data-region="symbol-editor"]'), selection, symbolSelection, picker, activeCoa, onRePlace: rePlaceOnMap, aoStore }),
-    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper, orbatList, layers }),
+    mountGraphicsLayer({ client, L, map, selection, graphicSelection, drawer, activeCoa, snapper, orbatList, layers, editable: () => mapEditable() }),
     mountDrawTool({ L, map, drawer, snapper }),
     mountGraphicsView({ client, root: root.querySelector('[data-region="graphics"]'), selection, graphicSelection, drawer, activeCoa }),
     exportView,
@@ -420,6 +504,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     wrap.append(opener, pop);
     header.insertBefore(wrap, root.querySelector('[data-workspace-switch]'));
     sectionOpeners.get('workbook')?.();
+    // the layers column of the expanded map (D141): the Map layers section, moved beside the map by the Sheets view
+    const layersSection = root.querySelector('[data-section="layers"]');
+    const layersNext = root.querySelector('[data-section="terrain"]');
+    sectionOpeners.get('layers')?.();
+    cleanups.push(() => { if (layersSection && layersNext?.parentElement === panel) panel.insertBefore(layersSection, layersNext); });
     const shut = () => { pop.hidden = true; opener.setAttribute('aria-expanded', 'false'); };
     listen(opener, 'click', () => { pop.hidden = !pop.hidden; opener.setAttribute('aria-expanded', String(!pop.hidden)); });
     listen(doc, 'click', (e) => { if (!pop.hidden && !e.target.closest?.('.workbook-menu, dialog') && doc.body.contains(e.target)) shut(); });
@@ -446,17 +535,24 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   // Go to where a step is done (D133): its sheet if the workbook has it, else the mode and its tools section.
   function goTo({ sheet = null, mode = null, section = null } = {}) {
     if (sheet && session && sheetsView.go(sheet)) {
+      if (home) return; // the sheet brings its own picture (D141)
       if (root.dataset.workspace !== 'sheets') setWorkspace('sheets'); else setPanelOpen(false);
       return;
     }
+    if (home && section && TOOL_SHEETS[section]) { // a tool goes with its sheet: the first sheet that has it, then the tool
+      const at = sheetsView.names().find((n) => TOOL_SHEETS[section](lowerName(n)));
+      if (at) { sheetsView.go(at); openSection(section); }
+      return;
+    }
+    if (home) return;
     if (section && section !== 'process') openSection(section, mode); else if (mode) setWorkspace(mode);
   }
   // Go to a section (the Process list, D75): its workspace, opened, scrolled to, its heading focused.
   function openSection(name, mode = null) {
     const section = root.querySelector(`[data-section="${name}"]`);
     if (!section) return;
-    if (mode && inMode(section, mode) && mode !== root.dataset.workspace) setWorkspace(mode);
-    if (!inMode(section) && !(home && SHEET_TABS[name])) setWorkspace(modesOf(section)[0]); // a sheet's own tool opens over any visual
+    if (!home && mode && inMode(section, mode) && mode !== root.dataset.workspace) setWorkspace(mode);
+    if (!home && !inMode(section)) setWorkspace(modesOf(section)[0]); // with a workbook a tool opens beside its sheet, whatever the picture
     if (panelToggle.getAttribute('aria-expanded') !== 'true') setPanelOpen(true);
     sectionOpeners.get(name)?.();
     if (home) { markTool(name); sheetsView.tool(name); }

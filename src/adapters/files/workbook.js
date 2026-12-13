@@ -235,7 +235,7 @@ export function workbookTabs(project) {
     if (!c.layer || c.symbols.length) tabs[`${code}_units`] = [UNIT_COLUMNS, ...c.symbols.map(unitRow)]; // a COA's, always: a place to paste ORBAT rows
     for (const type of ['line', 'polygon', 'point', 'ring']) {
       const rows = c.graphics.filter((g) => TYPE_OF_SHAPE[shapeOf(g.kind)] === type);
-      if (rows.length || (!c.layer && type !== 'ring')) tabs[`${code}_${type}`] = [GRAPHIC_COLUMNS[type], ...rows.map(graphicRow)]; // a COA's lines, areas and points, always: a place to type its control measures (D124)
+      if (rows.length || type !== 'ring') tabs[`${code}_${type}`] = [GRAPHIC_COLUMNS[type], ...rows.map(graphicRow)]; // lines, areas and points, always: a place to type them (D124; a layer's too, D141)
     }
   }
   tabs[TABS.events] = [EVENT_COLUMNS, ...(project.eventMatrix ?? []).map((r) => EVENT_COLUMNS.map((c) => r[c] ?? ''))];
@@ -1108,7 +1108,7 @@ export function planWorkbook(sheets, { newId, fileName = 'workbook' }) {
     }
     const name = (aoTab.rows.find((r) => r.cells.name)?.cells.name ?? '').trim();
     if (points.length === 0) ao = { value: null };
-    else if (points.length < 3) problems.push({ tab: TABS.ao, row: aoTab.rows[0]?.line ?? 2, column: '', reason: `needs 3 or more corners (${points.length} given), or no rows for no area of operations` });
+    else if (points.length < 3) problems.push({ tab: TABS.ao, row: aoTab.rows[0]?.line ?? 2, column: '', whole: true, reason: `needs 3 or more corners (${points.length} given), or no rows for no area of operations` }); // of the sheet, not of a row: the form adds corners one at a time
     else ao = { value: { name, points } };
   }
 

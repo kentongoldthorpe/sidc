@@ -96,7 +96,7 @@ export function mountLayersView({ client, root, layers, selection, summary = nul
     list.replaceChildren(...all.map((l) => {
       const editing = selection.get() === l.id;
       const shown = el('input', { attrs: { type: 'checkbox', name: 'layer-shown', 'aria-label': `Show ${l.name} on the map` } });
-      shown.checked = layers.isShown(l.id);
+      shown.checked = layers.isChosen?.(l.id) ?? layers.isShown(l.id);
       shown.addEventListener('change', () => layers.setShown(l.id, shown.checked));
       const labels = el('input', { attrs: { type: 'checkbox', name: 'layer-labels', 'aria-label': `Show the names in ${l.name} on the map` } });
       labels.checked = layers.labelsShown(l.id);

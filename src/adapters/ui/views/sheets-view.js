@@ -25,6 +25,7 @@ import { columnChoices } from '../../files/sheet-choices.js';
 import { formFields, formRow } from '../../files/sheet-form.js';
 import { previewOf } from '../../files/sheet-preview.js';
 import { weatherDays, forecastFromSheets } from '../../files/weather-picture.js';
+import { sheetGroups } from '../../files/sheet-groups.js';
 import { readDate } from '../../files/weather-csv.js';
 import { parseCommand, commandFor, completeCommand, whatNext, viewAfter, viewOfPane, COMMANDS, PANES, VIEWS, VIEW_NAMES } from '../../files/sheet-command.js';
 import { vimKey, findCell, VIM_KEYS } from '../../files/sheet-vim.js';
@@ -39,7 +40,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null }) {
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onView = () => {}, onDraft = () => {}, side = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -54,7 +55,11 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   let checkTimer = 0;
   const doc = root.ownerDocument;
 
-  const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { echo(`go ${select.value}`); goSheet(select.value); } } });
+  const select = el('select', { attrs: { name: 'sheet', 'aria-label': 'Sheet' }, on: { change: () => { const g = groups().find((x) => x.key === select.value); const name = g?.sheets.find((x) => x.name === lastOf.get(g.key))?.name ?? g?.sheets[0]?.name; if (name) { echo(`go ${name}`); goSheet(name); } } } });
+  // D141: the drop-down lists the groups (a COA, a layer, a threat model, the weather); the Sheet quadrant has a tab per sheet of the group.
+  const lastOf = new Map(); // group → the sheet of it last shown
+  const groups = () => sheetGroups(list.map((x) => x.name));
+  const sheetTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'The sheets of this group' }, dataset: { sheetTabs: '' } });
   const button = (text, on, extra = {}) => el('button', { attrs: { type: 'button' }, text, on: { click: on }, ...extra });
   const addButton = button('Add row', () => edit((rows) => insertRow(rows, sel.r + 1), { r: Math.min(sel.r + 1, rowsNow().length), c: sel.c }), { dataset: { sheetAddRow: '' } });
   const deleteButton = button('Delete row', () => edit((rows) => deleteRow(rows, sel.r)), { dataset: { sheetDeleteRow: '' } });
@@ -118,9 +123,21 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     on: { click: () => { const to = view === 'picture' ? 'all' : 'picture'; echo(`view ${to}`); say(setView(to)); } } });
   function showVisual(name) {
     visual = name === 'row' || visuals.some((v) => v.name === name) ? name : 'row';
+    const pane = visualHost.closest('.sheet-pane');
+    if (pane) pane.dataset.visual = visual;
     previewHost.hidden = visual !== 'row';
     visualHost.hidden = visual === 'row';
     for (const b of visualTabs.children) b.setAttribute('aria-selected', String(b.dataset.visual === visual));
+  }
+  // D141: with pictureOf, the picture is the one the sheet shown draws; there are no tabs to pick another.
+  let pictured = null;
+  function syncPicture(force = false) {
+    if (!pictureOf || !current || view === 'picture') return;
+    const v = pictureOf(current);
+    if (!force && pictured === current && v === visual) return;
+    pictured = current;
+    showVisual(v);
+    onVisual(v, current, edited());
   }
   function pickVisual(name) {
     if (name !== 'row' && !visuals.some((v) => v.name === name)) return { ok: false, text: `visual takes: row${visuals.map((v) => `, ${v.name}`).join('')}` };
@@ -157,8 +174,10 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     pane('sheet', 'Sheet',
       el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
       alert, problemList, status, note, scroll));
-  panes.querySelector('.sheet-pane-preview .sheet-pane-head').append(visualTabs, expandButton);
+  panes.querySelector('.sheet-pane-preview .sheet-pane-head').append(...(pictureOf ? [el('span', { class: 'folder-tabs' })] : [visualTabs]), expandButton);
+  if (side) visualHost.append(el('div', { class: 'sheet-visual-side', dataset: { visualSide: '' } }, side));
   panes.querySelector('.sheet-pane-form .sheet-pane-head').append(toolTabs);
+  panes.querySelector('.sheet-pane-sheet .sheet-pane-head').append(sheetTabs);
   showTool('row');
   // ---- the bar: the sheet, and the actions as menus (each says the command or key that does the same) ----
   const menus = [];
@@ -213,9 +232,12 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   function setView(name) {
     if (name === 'picture' && visual === 'row' && visuals.some((v) => v.name === 'map')) pickVisual('map'); // the picture alone is, first of all, the map
     const had = paneInUse();
+    const wasPicture = view === 'picture';
     view = name;
     prefs?.set('sheetView', view);
     layout();
+    onView(view);
+    if (wasPicture && view !== 'picture') syncPicture(true);
     if (!shows(had)) focusPane(VIEWS.find((v) => v.name === view).panes[0], { keep: true });
     return { ok: true, text: `Screen ${VIEW_NAMES.indexOf(view) + 1}: ${view}.` };
   }
@@ -424,8 +446,12 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   // ---- drawing ----
   function renderBar() {
     const edited = (name) => drafts.has(name) && !same(sheetNamed(name)?.rows ?? [], drafts.get(name).rows);
-    select.replaceChildren(...list.map((s) => el('option', { attrs: { value: s.name }, text: `${edited(s.name) ? '● ' : ''}${s.name}` })));
-    if (current) select.value = current;
+    const all = groups();
+    const mine = all.find((g) => g.sheets.some((x) => x.name === current));
+    select.replaceChildren(...all.map((g) => el('option', { attrs: { value: g.key }, dataset: { sheets: g.sheets.map((x) => x.name).join('\n') }, text: `${g.sheets.some((x) => edited(x.name)) ? '● ' : ''}${g.label}` })));
+    if (mine) { select.value = mine.key; lastOf.set(mine.key, current); }
+    sheetTabs.replaceChildren(...(mine && mine.sheets.length > 1 ? mine.sheets : []).map((x) => el('button', { class: 'folder-tab', attrs: { type: 'button', role: 'tab', 'aria-selected': String(x.name === current), title: x.name }, dataset: { sheetTab: x.name }, text: `${edited(x.name) ? '● ' : ''}${x.label}`,
+      on: { click: () => { echo(`go ${x.name}`); goSheet(x.name); } } })));
     const n = pendingCount();
     const sheets = list.filter((s) => edited(s.name)).length;
     status.textContent = n ? `${n} cell${n === 1 ? '' : 's'} changed in ${sheets} sheet${sheets === 1 ? '' : 's'}: not applied yet.` : status.dataset.done ?? '';
@@ -518,7 +544,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
         const days = forecast ? weatherDays(forecast, { temperatureUnit: prefs?.get('temperatureUnit', 'F') === 'C' ? 'C' : 'F' }) : [];
         if (days.length) { preview.weather(days, `${forecast.name}: ${days.length} day${days.length === 1 ? '' : 's'}`, values.date ? readDate(values.date) : null); return; }
       }
-      preview.show(previewOf(current ?? '', head, values, edited()), fromForm ? 'The row in the form' : `Row ${sel.r + 1} of ${current}`);
+      const drawn = previewOf(current ?? '', head, values, edited());
+      onDraft(fromForm ? { sheet: current, values, preview: drawn } : null);
+      preview.show(drawn, fromForm ? 'The row in the form' : `Row ${sel.r + 1} of ${current}`);
     }, 120);
   }
   /** Read the form as one more row of the sheet; add it if the sheet's own rules find nothing wrong with it. */
@@ -532,7 +560,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     const row = formRow(rows[0], values);
     const at = rows.length; // the new row's place; the sheet counts its heading as row 1
     const found = (session.planSheets(edited().map((s) => (s.name === current ? { ...s, rows: [...rows, row] } : s))).problems ?? [])
-      .filter((p) => p.tab?.toLowerCase() === current.toLowerCase() && p.row === at + 1);
+      .filter((p) => p.tab?.toLowerCase() === current.toLowerCase() && p.row === at + 1 && !p.whole);
     if (found.length) {
       const general = [];
       for (const p of found) {
@@ -579,6 +607,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     layout();
     renderBar();
     renderForm();
+    syncPicture();
     showTool(tool);
     tutorialView.refresh();
     const rows = rowsNow();
@@ -829,6 +858,8 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     visual: (name) => { showVisual(name); showTool(tool); },
     /** The tool the Form quadrant shows, set from outside (the guide): 'row' or a tool's name. */
     tool: (name) => showTool(name),
+    /** The names of the sheets, in order. */
+    names: () => list.map((x) => x.name),
     /** The bar (sheet, menus, apply): the app puts it in its top bar (D137). */
     bar,
     /** Show a screen by name. */

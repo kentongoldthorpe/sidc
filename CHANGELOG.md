@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **The loop: a sheet, its form, its picture** (D141). With a workbook open:
+  - *The picture is the sheet's own.* The Picture quadrant has no tabs: the AO sheet shows the AO on the map; a COA's or a layer's sheets show that COA or layer alone on the map; a threat model's sheets show its template; Critical values shows the effects matrix; Forecast and Light show the day strips; the rest show the row. The row being written is drawn on the map in yellow before it is added.
+  - *Sheets of one thing are one entry.* The drop-down lists COA_1, MCOO, EVENT_TEMP, TM_MECH, Weather…; the Sheet quadrant has a tab for each of its sheets (Units, Lines, Areas, Points, Rings; Zones, Units; Forecast, Light, Critical values). A layer always has Lines, Areas and Points sheets.
+  - *The map is to look at.* Units and graphics are not selected or dragged on it, except those of a placed threat model (a situation template): dragging one changes its grid in its sheet. A unit is added to it by adding it to the threat model.
+  - *Tools go with the sheet they fill:* Forecasts on Forecast, Terrain on AO and the MCOO sheets, Orders of battle on Types and ORBAT sheets, Threat COAs (place on map) on a threat model's sheets, Export on COAs. The process guide is always there. The other panels are not shown.
+  - *Expand* gives the whole map with a Layers column to switch every layer on or off.
+  - The form adds AO corners one at a time (it used to refuse the first, for want of three).
 - **The row being written shows in the sheet** (D140): as the form or the command line is filled, the sheet's "+" row shows the same values, highlighted yellow with a dashed edge, before the row is added. An empty form leaves the row as it was.
 - **Critical values are a sheet** (D139): `Critical values`, after Light. One row per rule: the set's name, its group, the factor, and the amber and red values (the factor's own unit; precipitation types with a comma between). Rows with the same name are one set; a new name adds a set, a set with no rows left is removed. The form offers the factors; Check and apply lists each set added, changed or removed. Saved in the workbook and as `Critical values.csv` in a field desk.
 - **Fewer tool tabs; Forecasts goes with the Forecast sheet** (D138): Unit types, Systems and Critical values are no longer tabs on the Form quadrant (their work is done in their sheets). The Forecasts tab is there only while the Forecast sheet is up, whichever picture is shown, and opening it leaves the picture as it is.
