@@ -23209,7 +23209,7 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
   const toolHost = el('div', { class: 'sheet-tool', dataset: { sheetTool: '' }, attrs: { hidden: true } });
   if (tools) toolHost.append(tools.element);
   const toolTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'What the form quadrant shows' }, dataset: { toolTabs: '' } });
-  const toolList = () => tools?.list() ?? [];
+  const toolList = () => tools?.list(current) ?? []; // the tools follow the visual and the sheet shown (D138)
   function showTool(name) {
     tool = name !== 'row' && toolList().some((t) => t.name === name) ? name : 'row';
     toolHost.hidden = tool === 'row';
@@ -23628,6 +23628,7 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
     layout();
     renderBar();
     renderForm();
+    showTool(tool);
     tutorialView.refresh();
     const rows = rowsNow();
     if (!rows.length) { table.replaceChildren(); return; }
@@ -30837,6 +30838,11 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
         tutorial: tutorial ? { title: tutorial.title, minutes: tutorial.lessons.reduce((n, l) => n + (l.minutes ?? 0), 0), start: () => { setWorkspace('sheets'); sheetsView.tutorial.open(); } } : null })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
+  // Which panel sections are tabs on the Form quadrant (D138): those of the visual shown, less the ones whose
+  // work is a sheet of its own (unit types, systems, critical values); Forecasts goes with the Forecast sheet.
+  const NOT_TABS = new Set(['workbook', 'unit-templates', 'systems', 'weather-criteria']);
+  const SHEET_TABS = { 'weather-forecasts': ['Forecast'] };
+  const toolTab = (x, sheet) => { const name = x.dataset.section; return !NOT_TABS.has(name) && (SHEET_TABS[name] ? SHEET_TABS[name].includes(sheet) : inMode(x)); };
   const sheetsView = session
     ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem,
         visuals: [
@@ -30849,7 +30855,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
         onVisual: (name) => setWorkspace(name === 'row' ? 'sheets' : name),
         tools: {
           element: panel,
-          list: () => [...panel.querySelectorAll('.panel-section')].filter((x) => inMode(x) && x.dataset.section !== 'workbook').map((x) => ({ name: x.dataset.section, label: x.querySelector('.section-name')?.textContent ?? x.dataset.section })),
+          list: (sheet) => [...panel.querySelectorAll('.panel-section')].filter((x) => toolTab(x, sheet)).map((x) => ({ name: x.dataset.section, label: x.querySelector('.section-name')?.textContent ?? x.dataset.section })),
           open: (name) => openSection(name),
         } })
     : { ready: Promise.resolve(), show: async () => {}, pending: () => 0, view() {}, visual() {}, go: () => false, destroy() {} };
@@ -31060,7 +31066,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     const section = root.querySelector(`[data-section="${name}"]`);
     if (!section) return;
     if (mode && inMode(section, mode) && mode !== root.dataset.workspace) setWorkspace(mode);
-    if (!inMode(section)) setWorkspace(modesOf(section)[0]);
+    if (!inMode(section) && !(home && SHEET_TABS[name])) setWorkspace(modesOf(section)[0]); // a sheet's own tool opens over any visual
     if (panelToggle.getAttribute('aria-expanded') !== 'true') setPanelOpen(true);
     sectionOpeners.get(name)?.();
     if (home) { markTool(name); sheetsView.tool(name); }

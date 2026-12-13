@@ -134,7 +134,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const toolHost = el('div', { class: 'sheet-tool', dataset: { sheetTool: '' }, attrs: { hidden: true } });
   if (tools) toolHost.append(tools.element);
   const toolTabs = el('div', { class: 'folder-tabs', attrs: { role: 'tablist', 'aria-label': 'What the form quadrant shows' }, dataset: { toolTabs: '' } });
-  const toolList = () => tools?.list() ?? [];
+  const toolList = () => tools?.list(current) ?? []; // the tools follow the visual and the sheet shown (D138)
   function showTool(name) {
     tool = name !== 'row' && toolList().some((t) => t.name === name) ? name : 'row';
     toolHost.hidden = tool === 'row';
@@ -553,6 +553,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     layout();
     renderBar();
     renderForm();
+    showTool(tool);
     tutorialView.refresh();
     const rows = rowsNow();
     if (!rows.length) { table.replaceChildren(); return; }

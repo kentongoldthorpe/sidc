@@ -325,7 +325,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     element.innerHTML = '<p data-fake-tool>the tool</p>';
     let list = [{ name: 'process', label: 'Process' }, { name: 'systems', label: 'Systems' }];
     const opened = [];
-    const t = await start({ tools: { element, list: () => list, open: (name) => opened.push(name) } });
+    const t = await start({ tools: { element, list: (sheet) => (typeof list === 'function' ? list(sheet) : list), open: (name) => opened.push(name) } });
     t.pick('Systems');
     const tabs = () => texts(t.host, '[data-tool-tabs] [role="tab"]');
     const selected = () => t.host.querySelector('[data-tool-tabs] [aria-selected="true"]').dataset.tool;
@@ -344,7 +344,17 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.deepEqual([selected(), opened.join()], ['coas', 'process']);
     assert.equal(t.view.go('Gaps'), true, 'a step that is a sheet brings the form back');
     assert.equal(selected(), 'row');
-    assert.ok(t.view.bar.querySelector('select[name="sheet"]'), 'the bar is given to the app for its top bar');
+    assert.ok(t.view.bar.querySelector('select[name="sheet"]'), 'the bar is given to the app for its top bar');    // a tool can belong to a sheet: its tab is there only while that sheet is up (D138)
+    const names = t.host.querySelector('select[name="sheet"]');
+    const other = [...names.options].map((o) => o.value).find((n) => n !== 'Systems');
+    list = (sheet) => (sheet === 'Systems' ? [{ name: 'systems', label: 'Systems' }] : []);
+    t.pick('Systems');
+    await waitFor(() => tabs().join() === 'Row,Systems');
+    t.host.querySelector('[data-tool-tabs] [data-tool="systems"]').click();
+    assert.equal(selected(), 'systems');
+    t.pick(other);
+    await waitFor(() => tabs().join() === 'Row');
+    assert.deepEqual([selected(), shown('[data-sheet-form]')], ['row', true]);
   });
 
   it('the terminal fills its quadrant: one box, the line on top and what was done under it; a click in it types (D135)', async () => {

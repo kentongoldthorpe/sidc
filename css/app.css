@@ -914,6 +914,7 @@ fieldset[data-folded="true"] > :not(legend) { display: none !important; }
 .sheet-pane-form[data-tool]:not([data-tool="row"]) > .sheet-form, .sheet-pane-form[data-tool]:not([data-tool="row"]) > [data-sheet-form-none] { display: none; }
 .sheet-tool .panel-section { border: 0; }
 .sheet-tool .panel-section:not(.is-tool) { display: none !important; }
+.app[data-home="sheets"] .sheet-tool .panel-section.is-tool { display: block !important; }
 .sheet-tool .panel-section > .section-heading { display: none; }
 .sheet-tool .panel-section .section-body { display: block !important; padding: var(--space-2) var(--space-1); }
 .sheet-pane-form .sheet-pane-head { border-bottom: 1px solid var(--color-border); }
