@@ -404,6 +404,16 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
 
   /** Render one COA as a PNG slide with `frame`. @returns {Promise<{ ok: true, png: Blob, fileName: string } | { ok: false, message: string }>} */
   async function renderSlide(coaOnly, frame, dtg) {
+    const built = await buildSlide(coaOnly, frame, dtg);
+    if (!built.ok) return built;
+    const { slide, name } = built;
+    const canvas = await paintSlide(slide, root.ownerDocument);
+    const missing = Number(canvas.dataset.missingTiles ?? 0);
+    const note = missing === 0 ? '' : missing === Number(canvas.dataset.tiles) ? ' The map background did not load (no internet, or outside its coverage): the slide has a plain background.' : ` ${missing} of ${canvas.dataset.tiles} pieces of the map background did not load: those parts are plain.`;
+    return { ok: true, png: await canvasToPng(canvas), fileName: slideFileName(name, dtg), note };
+  }
+  /** The slide itself, as a display list (D142: the Export tab's preview, PowerPoint and pages are made from it). */
+  async function buildSlide(coaOnly, frame, dtg) {
     // The project's layers under the COA (Epic 8); its units as task-organised (D60).
     const [orbats, systems] = await Promise.all([client.ask('orbat.list', { resolved: true }), client.ask('system.list')]);
     const organised = orbats.ok ? coaAsShown(coaOnly, orbats.value, { systems: systems.ok ? systems.value : [] }) : coaOnly;
@@ -423,10 +433,29 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
       coa: target, frame, marking: settings.marking, dtg,
       symbols: previews.map((r) => r.value), legendSymbols: plain.map((r) => r.value), view: shown.view, versionOf: whole, legend: withLegend, legendOptions: settings?.legend ?? null, basemap: basemapInUse(), northArrow, grid: slideGrid,
     });
-    const canvas = await paintSlide(slide, root.ownerDocument);
-    const missing = Number(canvas.dataset.missingTiles ?? 0);
-    const note = missing === 0 ? '' : missing === Number(canvas.dataset.tiles) ? ' The map background did not load (no internet, or outside its coverage): the slide has a plain background.' : ` ${missing} of ${canvas.dataset.tiles} pieces of the map background did not load: those parts are plain.`;
-    return { ok: true, png: await canvasToPng(canvas), fileName: slideFileName(target.name, dtg), note };
+    return { ok: true, slide, name: target.name };
+  }
+  /** A frame round what there is to show, when none was set: the COA's own units and graphics, else the AO. */
+  function frameAround(points, aspect) {
+    if (!points.length) return null;
+    const lats = points.map((q) => q.lat); const lngs = points.map((q) => q.lng);
+    const center = { lat: (Math.min(...lats) + Math.max(...lats)) / 2, lng: (Math.min(...lngs) + Math.max(...lngs)) / 2 };
+    const tall = ((Math.max(...lats) - Math.min(...lats)) / Math.max(0.2, Math.cos((center.lat * Math.PI) / 180))) * mapAreaRatio(aspect);
+    return { aspect, center, width: Math.min(360, Math.max(0.02, Math.max(Math.max(...lngs) - Math.min(...lngs), tall) * 1.25)) };
+  }
+  /** The slide of a COA or a layer, in the shape asked for (D142). → { ok, slide, name, dtg } | { ok: false, message } */
+  async function slideFor({ coaId, aspect = null, now = () => new Date().toISOString() }) {
+    if (!settings) await loadSettings();
+    const latest = await client.ask('coa.get', { coaId });
+    if (!latest.ok) return { ok: false, message: describeError(latest.error) };
+    const set = latest.value.frame ?? settings?.frame ?? null;
+    const shape = aspect ?? set?.aspect ?? '16:9';
+    const own = [...latest.value.symbols.map((x) => x.position), ...latest.value.graphics.flatMap((g) => g.points ?? (g.center ? [g.center] : []))];
+    const frame = set ? { ...set, aspect: shape } : frameAround(own.length ? own : aoStore?.get()?.points ?? [], shape);
+    if (!frame) return { ok: false, message: 'Nothing to frame yet: give the AO its corners, or a unit its grid, then Check and apply.' };
+    const dtg = formatDtg(now());
+    const built = await buildSlide(latest.value, frame, dtg);
+    return built.ok ? { ...built, dtg } : built;
   }
 
   /** Run an export with the buttons disabled and errors reported in the status line. */
@@ -567,6 +596,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
 
   return {
     ready: Promise.all([loadSettings(), store.ready]).then(() => applyCoa(store.get())),
+    slideFor,
     /** Reload the shared frame and marking (e.g. after a change in another window). */
     refreshSettings: () => loadSettings(),
     destroy() {

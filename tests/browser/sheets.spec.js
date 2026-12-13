@@ -388,7 +388,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     t.host.append(root, board);
     const saved = [];
     const view = mountSheetSlideView({ client: t.client, root, board, saveFile: async (blob, name) => { saved.push([name, blob.type, blob.size > 500]); }, now: () => '2026-12-13T12:00:00Z' });
-    assert.deepEqual([hasSlide('Gaps'), hasSlide('ORBAT_21_BDE'), hasSlide('Forecast'), hasSlide('COA_1_units'), hasSlide('Config')], [true, true, true, false, false]);
+    assert.deepEqual([hasSlide('Gaps'), hasSlide('ORBAT_21_BDE'), hasSlide('Forecast'), hasSlide('COA_1_units'), hasSlide('Config')], [true, true, true, true, false]);
     const gaps = [['gap', 'why', 'assumption', 'status', 'id'], ['No H-hour', 'Event matrix', '', 'open', '']];
     view.show('Gaps', [{ name: 'Gaps', rows: gaps }]);
     await waitFor(() => board.querySelector('canvas'));

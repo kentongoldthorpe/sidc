@@ -239,7 +239,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     terrain: (n) => n === 'ao' || n.startsWith('mcoo_'), // the terrain draft fills the MCOO layer from the AO
     orbats: (n) => n === 'types' || n.startsWith('orbat_'), // bring in an order of battle
     'threat-coas': (n) => n.startsWith('tm_'), // place the threat model on the map
-    export: (n) => readSheetName(n).kind === 'items', // a COA's or a layer's slides and data, made from the map
+    export: (n) => readSheetName(n).kind === 'items', // the map slide's frame, legend and background; data files (its tab reads Frame and data)
     slide: (n) => hasSlide(n), // the sheet's own slide (D142): a table, a chart, a template, the weather
   };
   const toolTab = (x, sheet) => TOOL_SHEETS[x.dataset.section]?.(lowerName(sheet)) ?? false;
@@ -326,7 +326,12 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     slideBoard.setAttribute('aria-label', 'The slide of the sheet shown');
     slideBoard.dataset.workspace = 'slide';
     root.querySelector('.app-main').append(slideBoard);
-    slideView = mountSheetSlideView({ client, root: section.querySelector('[data-region="slide"]'), board: slideBoard, saveFile, prefs: uiPrefs, temperatureUnit: { get: () => (uiPrefs.get('temperatureUnit', 'F') === 'C' ? 'C' : 'F') } });
+    slideView = mountSheetSlideView({ client, root: section.querySelector('[data-region="slide"]'), board: slideBoard, saveFile, prefs: uiPrefs, temperatureUnit: { get: () => (uiPrefs.get('temperatureUnit', 'F') === 'C' ? 'C' : 'F') },
+      mapSlide: (o) => exportView.slideFor(o), title: () => (root.querySelector('[data-project-name]')?.textContent ?? '').trim() });
+    const exportName = root.querySelector('[data-section="export"] .section-name');
+    const exportWas = exportName?.textContent;
+    if (exportName) exportName.textContent = 'Frame and data'; // Export is the slide's tab now
+    cleanups.push(() => { if (exportName) exportName.textContent = exportWas; });
     cleanups.push(() => { slideView.destroy(); section.remove(); slideBoard.remove(); });
   }
   const sheetsView = session
@@ -343,7 +348,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
         side: root.querySelector('[data-section="layers"]'),
         onVisual: (name, sheet, sheets) => {
           setWorkspace(name === 'row' ? 'sheets' : name);
-          if (name === 'slide') { draftOnMap(null); slideView.show(sheet, sheets); return; }
+          if (name === 'slide') { draftOnMap(null); layers.setFocus(null); slideView.show(sheet, sheets); return; } // a map slide carries the layers chosen in the layers column
           slideView.show(null);
           if (sheet) focusOn(sheet, sheets);
         },
