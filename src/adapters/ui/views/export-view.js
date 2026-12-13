@@ -6,7 +6,7 @@ import { coalesce } from './coalesce.js';
 import { createMemoryPrefs } from '../prefs.js';
 import { ASPECTS } from '../../../domain/frame.js';
 import { textColorOn } from '../../export/colors.js';
-import { SLIDE_GRIDS, layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../export/slide-layout.js';
+import { SLIDE_GRIDS, SLIDE_SIZES, layoutSlide, formatDtg, slideFileName, mapAreaRatio, legendRowTexts } from '../../export/slide-layout.js';
 import { LEGEND_MARKS, LEGEND_TEXT_MAX } from '../../../domain/settings.js';
 import { withLayers, asShownOnMap } from '../layers-store.js';
 import { paintSlide, canvasToPng, downloadBlob, svgToPng } from '../../export/paint-slide.js';
@@ -411,7 +411,7 @@ export function mountExportView({ client, root, L, map, selection, prefs = creat
     // As the map shows it (D93): hidden layers, names, range rings and the zone grid follow the Layers section.
     const shown = asOnMap && layers ? asShownOnMap(organised, layers) : { coa: whole, view: {} };
     const target = shown.coa;
-    const k = (frame.aspect === '16:9' ? 1080 : 1200) / 1080;
+    const k = SLIDE_SIZES[frame.aspect][1] / 1080;
     const size = Math.max(10, Math.min(200, Math.round(SLIDE_SYMBOL_SIZE * k * ((layers?.symbolScale?.() ?? 100) / 100)))); // D107: as large as chosen in Map layers
     const bare = shown.view.unitLabels === false; // names off on the map: the symbol alone
     const previews = await Promise.all(target.symbols.map((s) => client.ask('symbol.preview', bare ? { sidc: s.sidc, size } : { sidc: s.sidc, label: s.label, modifiers: s.modifiers, size })));

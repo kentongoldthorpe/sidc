@@ -62,6 +62,7 @@ import { mountAoView } from './views/ao-view.js';
 import { mountUnderlayView } from './views/underlay-view.js';
 import { createAoStore } from './ao-store.js';
 import { readSheetName, cellText } from '../files/workbook.js';
+import { mountSheetSlideView, hasSlide } from './views/sheet-slide-view.js';
 import { readTypedPoints } from '../../domain/typed-points.js';
 import { stepFor } from './views/grid-layer.js';
 import { createMgrsLayer } from './views/mgrs-layer.js';
@@ -238,10 +239,12 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     terrain: (n) => n === 'ao' || n.startsWith('mcoo_'), // the terrain draft fills the MCOO layer from the AO
     orbats: (n) => n === 'types' || n.startsWith('orbat_'), // bring in an order of battle
     'threat-coas': (n) => n.startsWith('tm_'), // place the threat model on the map
-    export: (n) => n === 'coas', // slides and data of the COAs
+    export: (n) => readSheetName(n).kind === 'items', // a COA's or a layer's slides and data, made from the map
+    slide: (n) => hasSlide(n), // the sheet's own slide (D142): a table, a chart, a template, the weather
   };
   const toolTab = (x, sheet) => TOOL_SHEETS[x.dataset.section]?.(lowerName(sheet)) ?? false;
-  const pictureOf = (sheet) => {
+  const pictureOf = (sheet, tool = 'row') => {
+    if (tool === 'slide' && hasSlide(sheet)) return 'slide';
     const read = readSheetName(sheet);
     if (lowerName(sheet) === 'ao' || read.kind === 'items') return 'map';
     if (read.kind === 'threat') return 'threat';
@@ -306,6 +309,26 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     else if (!map.getBounds().contains(draftLayer.getBounds())) map.fitBounds(map.getBounds().extend(draftLayer.getBounds()), { padding: [24, 24], animate: false });
   }
   cleanups.push(() => draftLayer?.remove());
+  // The sheet's slide (D142): its controls are a tab on the Form quadrant, its canvas a picture. Made here, for the workbook screen only.
+  let slideView = null;
+  let slideBoard = null;
+  if (session) {
+    const section = doc.createElement('section');
+    section.className = 'panel-section';
+    section.dataset.section = 'slide';
+    section.dataset.open = 'true';
+    section.innerHTML = '<h2 class="section-heading"><button type="button" class="section-toggle" aria-expanded="true"><span class="section-name">Export</span></button></h2><div class="section-body" data-region="slide"></div>';
+    panel.append(section);
+    slideBoard = doc.createElement('div');
+    slideBoard.id = 'slide-board';
+    slideBoard.className = 'map slide-board';
+    slideBoard.setAttribute('role', 'region');
+    slideBoard.setAttribute('aria-label', 'The slide of the sheet shown');
+    slideBoard.dataset.workspace = 'slide';
+    root.querySelector('.app-main').append(slideBoard);
+    slideView = mountSheetSlideView({ client, root: section.querySelector('[data-region="slide"]'), board: slideBoard, saveFile, prefs: uiPrefs, temperatureUnit: { get: () => (uiPrefs.get('temperatureUnit', 'F') === 'C' ? 'C' : 'F') } });
+    cleanups.push(() => { slideView.destroy(); section.remove(); slideBoard.remove(); });
+  }
   const sheetsView = session
     ? mountSheetsView({ client, session, root: root.querySelector('#sheet-board'), prefs: uiPrefs, tutorial, tutorialProblem,
         visuals: [
@@ -314,17 +337,26 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
           { name: 'threat', label: 'Threat', title: 'The threat template canvas', element: root.querySelector('#template-canvas') },
           { name: 'weather', label: 'Weather', title: 'The weather board: effects matrix, forecast, light data', element: root.querySelector('#weather-board') },
           { name: 'export', label: 'Export', title: 'The map with the export tools', element: root.querySelector('#map') },
+          { name: 'slide', label: 'Slide', title: 'The slide of the sheet shown', element: slideBoard },
         ],
         pictureOf,
         side: root.querySelector('[data-section="layers"]'),
-        onVisual: (name, sheet, sheets) => { setWorkspace(name === 'row' ? 'sheets' : name); if (sheet) focusOn(sheet, sheets); },
+        onVisual: (name, sheet, sheets) => {
+          setWorkspace(name === 'row' ? 'sheets' : name);
+          if (name === 'slide') { draftOnMap(null); slideView.show(sheet, sheets); return; }
+          slideView.show(null);
+          if (sheet) focusOn(sheet, sheets);
+        },
         onView: (name) => { // the picture alone: the whole map, every layer as the layers column has it
           const now = name === 'picture';
           if (now === expanded) return;
           expanded = now;
           if (expanded) { layers.setFocus(null); draftOnMap(null); }
         },
-        onDraft: (draft) => { if (!expanded) draftOnMap(draft); },
+        onDraft: (draft, row) => {
+          if (root.dataset.workspace === 'slide') { slideView.show(row.sheet, sheetsView.sheets(), row.values); return; } // the slide fills as the sheet is typed
+          if (!expanded) draftOnMap(draft);
+        },
         tools: {
           element: panel,
           list: (sheet) => [...panel.querySelectorAll('.panel-section')].filter((x) => toolTab(x, sheet)).map((x) => ({ name: x.dataset.section, label: x.querySelector('.section-name')?.textContent ?? x.dataset.section })),

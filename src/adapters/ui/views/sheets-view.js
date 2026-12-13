@@ -133,7 +133,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   let pictured = null;
   function syncPicture(force = false) {
     if (!pictureOf || !current || view === 'picture') return;
-    const v = pictureOf(current);
+    const v = pictureOf(current, tool);
     if (!force && pictured === current && v === visual) return;
     pictured = current;
     showVisual(v);
@@ -157,6 +157,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     toolHost.hidden = tool === 'row';
     const pane = toolHost.closest('.sheet-pane');
     if (pane) pane.dataset.tool = tool;
+    syncPicture(); // a tool can bring its own picture (the slide of Export, D142)
     toolTabs.replaceChildren(...[{ name: 'row', label: 'Row', title: 'The form that adds a row to the sheet shown' }, ...toolList()].map((t) => el('button', { class: 'folder-tab', attrs: { type: 'button', role: 'tab', 'aria-selected': String(t.name === tool), title: t.title ?? t.label }, dataset: { tool: t.name }, text: t.label,
       on: { click: () => { echo(`tool ${t.name}`); say(pickTool(t.name)); } } })));
   }
@@ -545,7 +546,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
         if (days.length) { preview.weather(days, `${forecast.name}: ${days.length} day${days.length === 1 ? '' : 's'}`, values.date ? readDate(values.date) : null); return; }
       }
       const drawn = previewOf(current ?? '', head, values, edited());
-      onDraft(fromForm ? { sheet: current, values, preview: drawn } : null);
+      onDraft(fromForm ? { sheet: current, values, preview: drawn } : null, { sheet: current, values });
       preview.show(drawn, fromForm ? 'The row in the form' : `Row ${sel.r + 1} of ${current}`);
     }, 120);
   }
@@ -607,7 +608,6 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     layout();
     renderBar();
     renderForm();
-    syncPicture();
     showTool(tool);
     tutorialView.refresh();
     const rows = rowsNow();
@@ -855,9 +855,11 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       return true;
     },
     /** The visual the Picture quadrant shows, set from outside (the guide, the tools): 'row' or a visual's name. */
-    visual: (name) => { showVisual(name); showTool(tool); },
+    visual: (name) => showVisual(name),
     /** The tool the Form quadrant shows, set from outside (the guide): 'row' or a tool's name. */
     tool: (name) => showTool(name),
+    /** Every sheet as it stands, edits not yet applied included. */
+    sheets: () => edited(),
     /** The names of the sheets, in order. */
     names: () => list.map((x) => x.name),
     /** The bar (sheet, menus, apply): the app puts it in its top bar (D137). */

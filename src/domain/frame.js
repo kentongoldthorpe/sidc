@@ -6,7 +6,7 @@
 // same frame gives the same picture on any screen and at any slide resolution.
 import { parseLatLng } from './lat-lng.js';
 
-export const ASPECTS = Object.freeze({ '16:9': 16 / 9, '4:3': 4 / 3, '5:4': 5 / 4 });
+export const ASPECTS = Object.freeze({ '16:9': 16 / 9, '2:1': 2, '4:3': 4 / 3, '5:4': 5 / 4 }); // 2:1 (16:8): a 16:9 slide less a template's header and footer (D142)
 export const MAX_WIDTH = 360;
 
 /** @returns {{ value: object } | { problems: {field:string, reason:string}[] }} */

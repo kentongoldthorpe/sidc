@@ -24,7 +24,7 @@ import { TASKS, isTask, taskSymbol, sizeTyped as sizeIsTyped } from '../../domai
 const HVT_COLOR = '#c8102e';
 import { wrapLng } from '../../shared/values.js';
 
-export const SLIDE_SIZES = Object.freeze({ '16:9': [1920, 1080], '4:3': [1600, 1200], '5:4': [1500, 1200] });
+export const SLIDE_SIZES = Object.freeze({ '16:9': [1920, 1080], '2:1': [1920, 960], '4:3': [1600, 1200], '5:4': [1500, 1200] });
 
 export const COLORS = Object.freeze({ background: '#ffffff', text: '#1c1f1a', muted: '#5b6157', map: '#e6e8e1', grid: '#c4c8bf', border: '#a9ada3' });
 const GRID_STEPS = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 30];

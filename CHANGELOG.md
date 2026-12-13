@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **An Export tab on the sheets, with the slide as the picture** (D142). The Export tab on the Form quadrant turns the Picture quadrant into the sheet's slide: the same canvas that is saved as the PNG. Gaps, Events, Systems, Types, Critical values, Threat COAs and Phases are a titled table that fills as the sheet is typed; an order of battle is its chart, a threat model its template, Forecast and Light the weather slides (these follow Check and apply). Save PNG, or Save PowerPoint: the same slide as PowerPoint's own text boxes, lines and SVG pictures, to edit there. Slide shapes now include 2:1 (16:8: a 16:9 slide less a header and footer), here and for map slides. A COA's or a layer's sheets keep the map's Export tab (the frame on the map).
 - **The loop: a sheet, its form, its picture** (D141). With a workbook open:
   - *The picture is the sheet's own.* The Picture quadrant has no tabs: the AO sheet shows the AO on the map; a COA's or a layer's sheets show that COA or layer alone on the map; a threat model's sheets show its template; Critical values shows the effects matrix; Forecast and Light show the day strips; the rest show the row. The row being written is drawn on the map in yellow before it is added.
   - *Sheets of one thing are one entry.* The drop-down lists COA_1, MCOO, EVENT_TEMP, TM_MECH, Weather…; the Sheet quadrant has a tab for each of its sheets (Units, Lines, Areas, Points, Rings; Zones, Units; Forecast, Light, Critical values). A layer always has Lines, Areas and Points sheets.

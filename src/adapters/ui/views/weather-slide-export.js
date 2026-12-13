@@ -6,19 +6,26 @@ import { formatDtg, slideFileName } from '../../export/slide-layout.js';
 import { describeError } from './dom.js';
 
 /** @returns {Promise<{ ok: true, fileNames: string[] } | { ok: false, message: string }>} */
-export async function exportWeatherSlides({ client, forecastId, saveFile, doc, now = () => new Date().toISOString(), temperatureUnit = 'C' }) {
+/** The slides themselves (D142). → { ok, slides: { slide, name }[], dtg } */
+export async function weatherSlides({ client, forecastId, aspect = null, now = () => new Date().toISOString(), temperatureUnit = 'C' }) {
   const [settings, forecast, matrix] = await Promise.all([
     client.ask('settings.get'), client.ask('weather.get', { forecastId }), client.ask('weather.matrix', { forecastId }),
   ]);
   const failed = [settings, forecast, matrix].find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());
-  const slides = layoutWeatherSlides({ forecast: forecast.value, matrix: matrix.value, aspect: settings.value.frame?.aspect ?? '16:9', marking: settings.value.marking, dtg, temperatureUnit });
+  const slides = layoutWeatherSlides({ forecast: forecast.value, matrix: matrix.value, aspect: aspect ?? settings.value.frame?.aspect ?? '16:9', marking: settings.value.marking, dtg, temperatureUnit });
+  return { ok: true, dtg, slides: slides.map((slide, i) => ({ slide, name: `${forecast.value.name} weather${slides.length > 1 ? ` ${i + 1}` : ''}` })) };
+}
+
+export async function exportWeatherSlides({ saveFile, doc, ...options }) {
+  const made = await weatherSlides(options);
+  if (!made.ok) return made;
   const fileNames = [];
-  for (const [i, slide] of slides.entries()) {
-    const name = slideFileName(`${forecast.value.name} weather${slides.length > 1 ? ` ${i + 1}` : ''}`, dtg);
-    await saveFile(await canvasToPng(await paintSlide(slide, doc)), name);
-    fileNames.push(name);
+  for (const { slide, name } of made.slides) {
+    const fileName = slideFileName(name, made.dtg);
+    await saveFile(await canvasToPng(await paintSlide(slide, doc)), fileName);
+    fileNames.push(fileName);
   }
   return { ok: true, fileNames };
 }

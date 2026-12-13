@@ -407,6 +407,7 @@ textarea:focus-visible { outline: 2px solid var(--color-accent); outline-offset:
 .app[data-workspace="export"] [data-workspace]:not([data-workspace~="export"]),
 .app[data-workspace="threat"] [data-workspace]:not([data-workspace~="threat"]),
 .app[data-workspace="weather"] [data-workspace]:not([data-workspace~="weather"]),
+.app[data-workspace="slide"] [data-workspace]:not([data-workspace~="slide"]),
 .app[data-workspace="sheets"] [data-workspace]:not([data-workspace~="sheets"]) { display: none !important; }
 .workspace-switch { flex: none; }
 .workspace-switch label { flex: none; }
@@ -943,3 +944,8 @@ fieldset[data-folded="true"] > :not(legend) { display: none !important; }
 .sheet-visual-side .panel-section > .section-heading { display: none; }
 .sheet-visual-side .panel-section .section-body { display: block !important; padding: 0; }
 .sheet-visual-side::before { content: 'Layers'; display: block; font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--color-text-muted); margin-bottom: var(--space-2); }
+
+/* D142: the slide of the sheet shown, in the Picture quadrant: the canvas that is saved, fitted to the pane. */
+.slide-board { overflow: auto; background: var(--color-bg); }
+.slide-stage { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-2); align-items: center; height: 100%; box-sizing: border-box; }
+.slide-canvas { display: block; flex: 0 0 auto; max-width: 100%; max-height: 100%; width: auto; height: auto; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); background: #fff; }

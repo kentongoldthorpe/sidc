@@ -8,16 +8,23 @@ import { formatDtg, slideFileName } from '../../export/slide-layout.js';
 import { describeError } from './dom.js';
 
 /** @returns {Promise<{ ok: true, fileName: string, shown: number, total: number, scale: number } | { ok: false, message: string }>} */
-export async function exportOrbatChart({ client, orbat, start = '', levels = 3, format = 'png', saveFile, doc, now = () => new Date().toISOString() }) {
+/** The slide itself (D142). → { ok, slide, name, dtg, plan } */
+export async function orbatSlide({ client, orbat, start = '', levels = 3, aspect = null, now = () => new Date().toISOString() }) {
   const settings = await client.ask('settings.get');
   if (!settings.ok) return { ok: false, message: describeError(settings.error) };
-  const plan = orbatChartPlan({ orbat, start, levels, aspect: settings.value.frame?.aspect ?? '16:9' });
+  const plan = orbatChartPlan({ orbat, start, levels, aspect: aspect ?? settings.value.frame?.aspect ?? '16:9' });
   const previews = await Promise.all(plan.nodes.map((n) => client.ask('symbol.preview', { sidc: n.sidc, size: plan.symbolSize })));
   const failed = previews.find((r) => !r.ok);
   if (failed) return { ok: false, message: describeError(failed.error) };
   const dtg = formatDtg(now());
   const slide = orbatChartSlide(plan, { marking: settings.value.marking, dtg, symbols: previews.map((r) => r.value) });
-  const name = `${plan.title.replace(/^Order of battle: /, '')} order of battle`;
+  return { ok: true, slide, name: `${plan.title.replace(/^Order of battle: /, '')} order of battle`, dtg, plan };
+}
+
+export async function exportOrbatChart({ format = 'png', saveFile, doc, ...options }) {
+  const made = await orbatSlide(options);
+  if (!made.ok) return made;
+  const { slide, name, dtg, plan } = made;
   if (format === 'pptx') { // D104: PowerPoint's own objects: each symbol a picture (SVG), each name a text box, each line a line
     const fileName = slideFileName(name, dtg, 'pptx');
     const PNG_SCALE = 4; // the PNG beside each SVG, for versions of PowerPoint that cannot show SVG

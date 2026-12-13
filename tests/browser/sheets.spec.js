@@ -11,6 +11,7 @@ import { CryptoIdGenerator } from '../../src/adapters/system/crypto-id-generator
 import { createAppClient } from '../../src/adapters/ui/app-client.js';
 import { createWorkbookSession, BLANK_PROJECT } from '../../src/adapters/ui/workbook-session.js';
 import { createRecoveryStore } from '../../src/adapters/ui/recovery-store.js';
+import { mountSheetSlideView, slidesOfSheet, hasSlide } from '../../src/adapters/ui/views/sheet-slide-view.js';
 import { mountSheetsView } from '../../src/adapters/ui/views/sheets-view.js';
 import { FakeStorage } from '../support/fake-storage.js';
 import { readTutorial } from '../../src/adapters/files/tutorial.js';
@@ -343,7 +344,7 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.match(t.host.querySelector('[data-sheet-log]').textContent, /> tool process/);
     // the tabs are the tools of the visual shown: a tool that is not among them gives way to the form
     list = [{ name: 'coas', label: 'COAs' }];
-    t.view.visual('row');
+    t.view.tool('row');
     assert.deepEqual([tabs().join(), selected(), shown('[data-sheet-form]')], ['Row,COAs', 'row', true]);
     t.view.tool('coas'); // from outside (the guide's Go): shown, not opened again
     assert.deepEqual([selected(), opened.join()], ['coas', 'process']);
@@ -379,6 +380,32 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     name.value = 'Tank gun';
     name.dispatchEvent(new Event('input', { bubbles: true }));
     await waitFor(() => drafts.at(-1) === 'Systems:Tank gun');
+  });
+
+  it('the Export tab’s slide: the canvas shown is the one saved; a table fills from the sheet as it stands; PNG and PowerPoint (D142)', async () => {
+    const t = await start();
+    const root = document.createElement('div'); const board = document.createElement('div');
+    t.host.append(root, board);
+    const saved = [];
+    const view = mountSheetSlideView({ client: t.client, root, board, saveFile: async (blob, name) => { saved.push([name, blob.type, blob.size > 500]); }, now: () => '2026-12-13T12:00:00Z' });
+    assert.deepEqual([hasSlide('Gaps'), hasSlide('ORBAT_21_BDE'), hasSlide('Forecast'), hasSlide('COA_1_units'), hasSlide('Config')], [true, true, true, false, false]);
+    const gaps = [['gap', 'why', 'assumption', 'status', 'id'], ['No H-hour', 'Event matrix', '', 'open', '']];
+    view.show('Gaps', [{ name: 'Gaps', rows: gaps }]);
+    await waitFor(() => board.querySelector('canvas'));
+    assert.deepEqual([board.querySelector('canvas').width, board.querySelector('canvas').height], [1920, 1080]);
+    root.querySelector('[name="slide-aspect"]').value = '2:1';
+    root.querySelector('[name="slide-aspect"]').dispatchEvent(new Event('change', { bubbles: true }));
+    await waitFor(() => board.querySelector('canvas')?.height === 960);
+    const made = await slidesOfSheet({ client: t.client, sheet: 'Gaps', sheets: [{ name: 'Gaps', rows: [...gaps, ['No fuel state', '', '', 'open', '']] }], aspect: '2:1' });
+    assert.ok(made.slides[0].slide.items.some((i) => i.text === 'No fuel state'), 'rows not applied yet are on the slide');
+    root.querySelector('[data-slide-png]').click();
+    await waitFor(() => saved.length === 1);
+    root.querySelector('[data-slide-pptx]').click();
+    await waitFor(() => saved.length === 2);
+    assert.deepEqual(saved.map(([name, type, big]) => [/^gaps_.*\.(png|pptx)$/.exec(name)?.[1], type.split('/')[0], big]), [['png', 'image', true], ['pptx', 'application', true]]);
+    view.show('ORBAT_21_BDE', []);
+    await waitFor(() => board.querySelector('canvas')?.dataset.slide?.includes('order of battle'));
+    view.destroy();
   });
 
   it('sheets of one thing are one entry in the drop-down, with a tab each on the sheet quadrant (D141)', async () => {

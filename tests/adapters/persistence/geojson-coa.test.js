@@ -83,7 +83,7 @@ describe('geoJsonToCoa', () => {
 
   it('rejects an invalid frame', () => {
     const doc = clone(DOC);
-    doc.coa.frame = { aspect: '2:1', center: { lat: 0, lng: 0 }, width: 1 };
+    doc.coa.frame = { aspect: '3:1', center: { lat: 0, lng: 0 }, width: 1 };
     assert.deepEqual(problemsOf(doc), ['coa.frame.aspect']);
   });
 

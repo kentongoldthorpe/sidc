@@ -22,7 +22,7 @@ const one = (s, role) => { const found = byRole(s, role); assert.equal(found.len
 const inside = (item, box) => item.x >= box.x && item.y >= box.y && item.x + (item.w ?? 0) <= box.x + box.w && item.y + (item.h ?? 0) <= box.y + box.h;
 
 describe('slide size', () => {
-  for (const [aspect, size] of Object.entries({ '16:9': [1920, 1080], '4:3': [1600, 1200], '5:4': [1500, 1200] })) {
+  for (const [aspect, size] of Object.entries({ '16:9': [1920, 1080], '2:1': [1920, 960], '4:3': [1600, 1200], '5:4': [1500, 1200] })) {
     it(`is ${size.join('×')} for ${aspect}`, () => {
       assert.deepEqual(SLIDE_SIZES[aspect], size);
       const s = slide({ frame: { ...FRAME, aspect } });
@@ -99,7 +99,7 @@ describe('map area', () => {
     for (const key of ['x', 'y', 'w', 'h']) assert.ok(Math.abs(s.frameBox[key] - map[key]) < 0.5, `frameBox.${key}`);
   });
 
-  for (const aspect of ['16:9', '4:3', '5:4']) {
+  for (const aspect of ['16:9', '2:1', '4:3', '5:4']) {
     it(`gives the map area's shape for ${aspect}, so the on-screen frame can match it exactly`, () => {
       const map = one(slide({ frame: { ...FRAME, aspect } }), 'map-area');
       assert.ok(Math.abs(mapAreaRatio(aspect) - map.w / map.h) < 1e-9);

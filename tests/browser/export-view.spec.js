@@ -34,7 +34,7 @@ const ratioOf = (el) => { const r = el.getBoundingClientRect(); return r.width /
 describe('export frame', () => {
   it('offers 16:9, 4:3 and 5:4, and shows no frame until one is set', async () => {
     const { panel, container } = await mountExport();
-    assert.deepEqual([...panel.querySelectorAll('input[name="aspect"]')].map((r) => r.value), ['16:9', '4:3', '5:4']);
+    assert.deepEqual([...panel.querySelectorAll('input[name="aspect"]')].map((r) => r.value), ['16:9', '2:1', '4:3', '5:4']);
     assert.equal(frameEl(container), null);
     assert.match(panel.textContent, /No frame yet/);
   });
