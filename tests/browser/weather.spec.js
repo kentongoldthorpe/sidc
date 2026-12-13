@@ -88,6 +88,9 @@ describe('Weather workspace', () => {
     assert.equal(asked.length, 0, 'worked out here');
     f = (await s.client.ask('weather.get', { forecastId: s.forecastSelection.get() })).value;
     assert.deepEqual(f.light.map((l) => l.date), ['2026-12-12', '2026-12-13', '2027-01-10', '2027-01-11', '2027-01-12']);
+    // the board draws them a strip per day (D135)
+    await waitFor(() => s.board.querySelectorAll('[data-day-strips] [data-weather-day]').length === 5);
+    assert.match(s.board.querySelector('[data-weather-day="2026-12-12"] [data-weather-night]').textContent, /^Illumination [\d.]+ % · .*dark \d{4} to \d{4}$/);
     assert.equal(f.periods.length, 4, 'the periods stay');
     // off the network: it says so, and nothing changes
     online = false;

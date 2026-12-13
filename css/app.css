@@ -747,8 +747,10 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-panes[data-view="term"] > :not(.sheet-pane-term),
 .sheet-panes[data-view="form"] > :not(.sheet-pane-form),
 .sheet-panes[data-view="sheet"] > :not(.sheet-pane-sheet) { display: none; }
-.sheet-cmd { display: flex; align-items: center; gap: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); padding: 2px var(--space-2); font-family: ui-monospace, Consolas, monospace; }
-.sheet-cmd:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+/* The terminal (D135): one box that fills its quadrant, the line on top and what was done under it. */
+.sheet-pane > .sheet-term { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-bg); font-family: ui-monospace, Consolas, monospace; cursor: text; overflow: hidden; }
+.sheet-term:focus-within { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.sheet-cmd { flex: none; display: flex; align-items: center; gap: var(--space-2); border-bottom: 1px solid var(--color-border); padding: 2px var(--space-2); background: var(--color-surface); font-family: ui-monospace, Consolas, monospace; }
 .sheet-cmd input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; padding: 4px 0; outline: none; }
 .sheet-cmd-prompt { color: var(--color-text-muted); }
 .sheet-vim-mark { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.75rem; font-weight: 700; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: 4px; white-space: nowrap; }
@@ -757,8 +759,8 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-pane > .sheet-scroll { flex: 1 1 auto; min-height: 60px; overflow: auto; border: 1px solid var(--color-border); }
 .sheet-pane > .sheet-form { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; gap: var(--space-2); align-content: start; }
 .sheet-pane > .sheet-form[hidden] { display: none; }
-.sheet-pane > .sheet-preview { flex: 1 1 auto; min-height: 0; overflow: auto; display: grid; gap: var(--space-1); align-content: start; }
-.sheet-preview > * { margin: 0; }
+.sheet-pane > .sheet-preview { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--space-1); }
+.sheet-preview > * { margin: 0; flex: none; }
 .sheet-preview > :empty { display: none; }
 .sheet-preview-title { font-weight: 600; font-size: 0.8125rem; }
 .sheet-preview-picture { display: grid; place-items: center; min-height: 96px; padding: var(--space-2); background: var(--color-bg); border-radius: var(--radius); }
@@ -773,8 +775,25 @@ textarea[name="terrain-missing"] { font-family: ui-monospace, Consolas, monospac
 .sheet-preview-cells { display: grid; grid-template-columns: max-content 1fr; gap: 1px var(--space-3); margin: 0; font-size: 0.8125rem; }
 .sheet-preview-cells dt { color: var(--color-text-muted); }
 .sheet-preview-cells dd { margin: 0; overflow-wrap: anywhere; }
-.sheet-pane > .sheet-log { flex: 1 1 auto; min-height: 0; overflow: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.sheet-log:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
+.sheet-term > .sheet-log { flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-1) var(--space-2); font-family: ui-monospace, Consolas, monospace; font-size: 0.75rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sheet-log:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.sheet-log:empty::before { content: 'What each command did shows here, newest first. Type help.'; color: var(--color-text-muted); }
+/* Weather strips (D135): a day track and a night bar per day. */
+.sheet-preview-picture[data-kind="weather"] { display: block; place-items: stretch; padding: var(--space-1); min-height: max-content; }
+.wx-strips { display: flex; flex-direction: column; gap: var(--space-2); width: 100%; }
+.wx-strip { flex: none; }
+.wx-strip { border: 1px solid var(--color-border); border-radius: var(--radius); padding: var(--space-1) var(--space-2); background: var(--color-surface); max-width: 760px; }
+.wx-strip.is-current { border-color: var(--color-accent); box-shadow: inset 3px 0 0 var(--color-accent); }
+.wx-strip > * { margin: 0; }
+.wx-title { font-size: 0.8125rem; font-weight: 700; }
+.wx-picture svg { display: block; width: 100%; height: auto; }
+.wx-night { fill: #1f2a44; } .wx-twilight { fill: #7483ad; } .wx-daylight { fill: #f4d35e; } .wx-unknown { fill: var(--color-border); } .wx-moon { fill: #ffffff; }
+.wx-tick { stroke: var(--color-text); stroke-width: 1; }
+.wx-label, .wx-hour, .wx-row { font-family: ui-monospace, Consolas, monospace; fill: var(--color-text); font-size: 8px; }
+.wx-hour { fill: var(--color-text-muted); font-size: 7px; } .wx-row { font-size: 7px; font-weight: 700; fill: var(--color-text-muted); }
+.wx-night-text, .wx-half { font-size: 0.75rem; }
+.wx-night-text { font-weight: 600; }
+.wx-half-name { font-family: ui-monospace, Consolas, monospace; color: var(--color-text-muted); }
 .sheet-log-line.is-command { color: var(--color-text-muted); margin-top: 2px; }
 .sheet-log-line.is-problem { color: var(--color-danger); }
 .sheet-log-line.is-options { color: var(--color-text-muted); }

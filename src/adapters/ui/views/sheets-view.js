@@ -24,6 +24,8 @@ import { editCount, changeRows } from './plan-preview.js';
 import { columnChoices } from '../../files/sheet-choices.js';
 import { formFields, formRow } from '../../files/sheet-form.js';
 import { previewOf } from '../../files/sheet-preview.js';
+import { weatherDays, forecastFromSheets } from '../../files/weather-picture.js';
+import { readDate } from '../../files/weather-csv.js';
 import { parseCommand, commandFor, completeCommand, whatNext, viewAfter, viewOfPane, COMMANDS, PANES, VIEWS, VIEW_NAMES } from '../../files/sheet-command.js';
 import { vimKey, findCell, VIM_KEYS } from '../../files/sheet-vim.js';
 import { mountTutorial } from './tutorial-view.js';
@@ -102,10 +104,12 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   const cmd = el('form', { class: 'sheet-cmd', attrs: { 'aria-label': 'Command line', novalidate: true }, dataset: { sheetCmd: '' }, on: { submit: (e) => { e.preventDefault(); const text = cmdInput.value; cmdInput.value = ''; run(text); } } },
     el('span', { class: 'sheet-cmd-prompt', attrs: { 'aria-hidden': 'true' }, text: '>' }), cmdInput, vimMark);
   const linkNote = el('p', { class: 'hint sheet-link', text: 'The form writes this line as it is filled; a line typed here fills the form. Enter runs it. Tab finishes a word, ? lists what can come next.' });
+  // The terminal fills its quadrant (D135): the line on top, what was done under it, one box; a click anywhere in it types.
+  const term = el('div', { class: 'sheet-term', dataset: { sheetTerm: '' }, on: { click: (e) => { if (!e.target.closest('input, button, a') && !String(win.getSelection?.() ?? '')) cmdInput.focus(); } } }, cmd, log);
   const panes = el('div', { class: 'sheet-panes', dataset: { sheetPanes: '' } },
     pane('form', 'Entry form', form, formNone),
     pane('preview', 'Picture of the row', previewHost),
-    pane('term', 'Command line and what was done', cmd, linkNote, log),
+    pane('term', 'Command line and what was done', term, linkNote),
     pane('sheet', 'Sheet',
       el('p', { class: 'hint', text: 'Click a cell and type. Enter goes down, Tab goes right; rows copied from a spreadsheet can be pasted. Nothing changes until Check and apply, which lists every change first.' }),
       alert, problemList, status, note, scroll));
@@ -437,6 +441,11 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       const fromForm = Object.values(typed).some((v) => v.trim());
       const row = !fromForm && sel.r < rows.length ? rows[sel.r] : null;
       const values = fromForm ? typed : row ? Object.fromEntries(head.map((h, i) => [cellText(h), cellText(row[i])]).filter(([c]) => !lockedColumn(c))) : {};
+      if (['forecast', 'light'].includes(lower(current))) { // D135: the forecast the row belongs to, a strip per day
+        const forecast = forecastFromSheets(edited(), values.forecast ?? '');
+        const days = forecast ? weatherDays(forecast, { temperatureUnit: prefs?.get('temperatureUnit', 'F') === 'C' ? 'C' : 'F' }) : [];
+        if (days.length) { preview.weather(days, `${forecast.name}: ${days.length} day${days.length === 1 ? '' : 's'}`, values.date ? readDate(values.date) : null); return; }
+      }
       preview.show(previewOf(current ?? '', head, values, edited()), fromForm ? 'The row in the form' : `Row ${sel.r + 1} of ${current}`);
     }, 120);
   }

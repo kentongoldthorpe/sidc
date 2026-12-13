@@ -2,6 +2,7 @@
 // a line or an area as its shape, a ring as its reach; under it the cells that are filled in.
 // What to draw is worked out in files/sheet-preview.js (pure); this only draws it.
 import { el } from './dom.js';
+import { weatherStrips, WEATHER_STRIP_LEGEND } from './weather-strip.js';
 
 const W = 220;
 const H = 150;
@@ -42,7 +43,7 @@ const placeSvg = () => svg(`<line class="sheet-preview-cross" x1="${W / 2 - 14}"
 /**
  * @param {HTMLElement} host
  * @param {{ client: object }} deps
- * @returns {{ show(preview: object, title: string): void }}
+ * @returns {{ show(preview: object, title: string): void, weather(days: object[], title: string, current: string|null): void }}
  */
 export function mountSheetPreview(host, { client }) {
   const title = el('p', { class: 'sheet-preview-title', dataset: { previewTitle: '' } });
@@ -53,6 +54,17 @@ export function mountSheetPreview(host, { client }) {
   host.replaceChildren(title, picture, caption, problem, cells);
   let turn = 0;
   return {
+    /** A forecast, a strip per day (D135): the Forecast and Light sheets. */
+    weather(days, from, current) {
+      turn += 1;
+      title.textContent = from;
+      problem.textContent = '';
+      cells.replaceChildren();
+      picture.dataset.kind = 'weather';
+      picture.replaceChildren(weatherStrips(days, { current }));
+      caption.textContent = WEATHER_STRIP_LEGEND;
+      picture.querySelector('.is-current')?.scrollIntoView?.({ block: 'nearest' });
+    },
     show(preview, from) {
       const mine = ++turn;
       title.textContent = preview.kind === 'empty' ? 'Nothing to show yet' : from;

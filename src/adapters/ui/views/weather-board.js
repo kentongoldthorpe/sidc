@@ -1,6 +1,8 @@
 // Weather board (driving adapter, Epic 4): the selected forecast in the main area. The weather
 // effects matrix, the forecast table (one column per 0000–1200 / 1200–2400 period), the light data,
 // and forms to type a period or a day in (D37).
+import { weatherDays } from '../../files/weather-picture.js';
+import { weatherStrips, WEATHER_STRIP_LEGEND } from './weather-strip.js';
 import { el, describeError } from './dom.js';
 import { FACTORS, HALVES, PRECIPITATION_TYPES, LIGHT_FIELDS, shownValue, keptValue, shownUnit, shownTemperatures, compassPoint } from '../../../domain/weather.js';
 import { createTemperatureUnit } from '../temperature-unit.js';
@@ -67,6 +69,10 @@ export function mountWeatherBoard({ client, root, forecastSelection, temperature
     const sections = [el('header', { class: 'weather-head' },
       el('h2', { text: f.name }),
       el('p', { class: 'hint', text: `${f.area ? `${f.area} · ` : ''}Periods 0000–1200 and 1200–2400, times in ${f.timeZone}` }))];
+
+    // Day by day (D135): the light of each day and the night after it, as strips.
+    const days = weatherDays(f, { temperatureUnit: unit() });
+    if (days.length) sections.push(el('section', { class: 'weather-section', dataset: { dayStrips: '' } }, el('h3', { text: 'Day by day' }), weatherStrips(days), el('p', { class: 'hint', text: WEATHER_STRIP_LEGEND })));
 
     // Weather effects matrix.
     if (matrix && matrix.rows.length && matrix.periods.length) {

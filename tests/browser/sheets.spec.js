@@ -293,6 +293,45 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     await waitFor(async () => (await t.client.ask('system.list')).value.length === 1);
   });
 
+  it('the Forecast and Light sheets are drawn a strip per day: the day, the night after it with the moon; the row’s day is marked (D135)', async () => {
+    const t = await start();
+    const f = (await t.client.send('weather.create', { name: 'NTC' })).value;
+    await t.client.send('weather.import', { forecastId: f.id, expectedRevision: f.revision,
+      periods: [{ date: '2026-12-20', half: '1200-2400', temperatureMaxC: 15, temperatureMinC: 5, windSpeedKt: 10, windDirectionDeg: 270 }],
+      light: [{ date: '2026-12-20', bmnt: '0551', sunrise: '0651', sunset: '1638', eent: '1738', moonrise: '1331', moonset: '0306', illuminationPct: 89.3 },
+        { date: '2026-12-21', bmnt: '0552', sunrise: '0652', sunset: '1638', eent: '1739', moonrise: '1416', moonset: '0420', illuminationPct: 95.5 }] });
+    await t.view.show(); // read the workbook again, with the forecast in it
+    t.pick('Light');
+    const picture = t.host.querySelector('[data-preview-picture]');
+    await waitFor(() => picture.querySelectorAll('[data-weather-day]').length === 2);
+    assert.match(t.host.querySelector('[data-preview-title]').textContent, /NTC: 2 days/);
+    const first = picture.querySelector('[data-weather-day="2026-12-20"]');
+    assert.equal(first.getAttribute('aria-current'), 'true', 'the day of the row the grid is on');
+    assert.match(first.querySelector('svg').getAttribute('aria-label'), /SUN 20 DEC\. BMNT 0551, sunrise 0651, sunset 1638, EENT 1738/);
+    assert.equal(first.querySelector('[data-weather-night]').textContent, 'Illumination 89.3 % · moon up 1638 to 0420 · dark 1738 to 0552');
+    assert.equal(first.querySelectorAll('.wx-moon').length, 1);
+    assert.match(first.querySelector('[data-weather-half="1200-2400"]').textContent, /41 to 59 °F · W 10 kt/);
+    assert.ok(first.getBoundingClientRect().width > picture.getBoundingClientRect().width * 0.8, 'a strip is as wide as the quadrant');
+    // the Forecast sheet shows the same picture; another sheet goes back to its own
+    t.pick('Forecast');
+    await waitFor(() => t.host.querySelector('[data-preview-title]').textContent.startsWith('NTC') && picture.dataset.kind === 'weather');
+    t.pick('Systems');
+    await waitFor(() => picture.dataset.kind !== 'weather');
+    assert.equal(picture.querySelector('[data-weather-day]'), null);
+  });
+
+  it('the terminal fills its quadrant: one box, the line on top and what was done under it; a click in it types (D135)', async () => {
+    const t = await start();
+    const pane = t.host.querySelector('[data-pane="term"]').getBoundingClientRect();
+    const term = t.host.querySelector('[data-sheet-term]');
+    const box = term.getBoundingClientRect();
+    assert.ok(box.height > pane.height * 0.5, `the box takes the pane: ${Math.round(box.height)} of ${Math.round(pane.height)}`);
+    assert.ok(term.contains(t.host.querySelector('[data-sheet-cmd]')) && term.contains(t.host.querySelector('[data-sheet-log]')));
+    assert.ok(t.host.querySelector('[data-sheet-log]').getBoundingClientRect().height > box.height * 0.4, 'what was done has the rest of the box');
+    t.host.querySelector('[data-sheet-log]').click();
+    assert.equal(document.activeElement, t.host.querySelector('[data-sheet-cmd] input'));
+  });
+
   it('a step of the guide opens its sheet: by name, or by the start of it; the command is echoed; none says so (D133)', async () => {
     const t = await start();
     const shown = () => t.host.querySelector('select[name="sheet"]').value;
