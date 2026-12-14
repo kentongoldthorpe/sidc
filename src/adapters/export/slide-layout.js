@@ -200,14 +200,29 @@ export function slideChrome({ W, H, marking, title, dtg, version = null }) {
   const pad = 24 * k;
   const items = [{ kind: 'rect', role: 'background', x: 0, y: 0, w: W, h: H, fill: COLORS.background }];
   const bannerText = textColorOn(marking.color);
+  const stamp = `DTG ${dtg}${version ? ` · Version ${version}` : ''}`;
+  const stripY = bannerH + headerH / 2;
+  if (W === 2 * H) {
+    // 2:1 goes inside a unit's own PowerPoint header and footer (D144): no full-width banners.
+    // A small marking top left and bottom right, the DTG top right; the bands keep their height.
+    const size = 18 * k;
+    const w = Math.round(marking.text.length * size * 0.66 + 20 * k);
+    const h = bannerH - Math.round(8 * k);
+    for (const [role, x, y] of [['banner-top', pad, (bannerH - h) / 2], ['banner-bottom', W - pad - w, H - bannerH + (bannerH - h) / 2]]) {
+      items.push({ kind: 'rect', role, x, y, w, h, fill: marking.color });
+      items.push({ kind: 'text', role: 'banner-text', x: x + w / 2, y: y + h / 2, text: marking.text, size, weight: 700, color: bannerText, align: 'center' });
+    }
+    items.push({ kind: 'text', role: 'title', x: pad, y: stripY, text: title, size: 34 * k, weight: 700, color: COLORS.text, align: 'left', maxWidth: W - 2 * pad });
+    items.push({ kind: 'text', role: 'dtg', x: W - pad, y: bannerH / 2, text: stamp, size: 18 * k, weight: 400, color: COLORS.muted, align: 'right' });
+    return items;
+  }
   for (const [role, y] of [['banner-top', 0], ['banner-bottom', H - bannerH]]) {
     items.push({ kind: 'rect', role, x: 0, y, w: W, h: bannerH, fill: marking.color });
     items.push({ kind: 'text', role: 'banner-text', x: W / 2, y: y + bannerH / 2, text: marking.text, size: 22 * k, weight: 700, color: bannerText, align: 'center' });
   }
-  const stripY = bannerH + headerH / 2;
   items.push({ kind: 'text', role: 'title', x: pad, y: stripY, text: title, size: 34 * k, weight: 700, color: COLORS.text, align: 'left', maxWidth: W - 2 * pad - (version ? 560 : 360) * k }); // room for the DTG (and version) on the right
   // The version (E6-3): a printed slide names the exact version of the COA it shows.
-  items.push({ kind: 'text', role: 'dtg', x: W - pad, y: stripY, text: `DTG ${dtg}${version ? ` · Version ${version}` : ''}`, size: 24 * k, weight: 400, color: COLORS.muted, align: 'right' });
+  items.push({ kind: 'text', role: 'dtg', x: W - pad, y: stripY, text: stamp, size: 24 * k, weight: 400, color: COLORS.muted, align: 'right' });
   return items;
 }
 

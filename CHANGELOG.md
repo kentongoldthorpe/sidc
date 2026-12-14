@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **2:1 slides carry a small marking, not full banners** (D144): a 2:1 slide goes inside a unit's own PowerPoint header and footer, so it has a small classification tag top left and bottom right and the DTG top right. The other shapes keep the full-width banners. Applies to every slide (map, table, chart, template, weather), as PNG, PowerPoint and site page.
 - **Every sheet exports the same way; the whole work as a small website** (D143).
   - *A COA's or a layer's map slide is in the Export tab too.* The picture is the map slide (title, legend, north arrow, marking), saved as PNG or PowerPoint like the others. With no frame set, the slide takes in the COA's contents (or the AO). The old map panel stays beside it as **Frame and data**: set the frame on the map, and the data exports.
   - *Save site (zip)*, in the Export tab: an `index.html` and one page for every sheet or thing that has a slide (tables, COAs, layers, orders of battle, threat models, weather), each slide drawn as SVG, so it stays sharp and its text can be selected. Unzip anywhere and open `index.html`; no network needed. A page added to the folder by hand (an annex) needs only a line in the index. Things with nothing applied yet are left out and named.

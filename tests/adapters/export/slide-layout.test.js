@@ -48,6 +48,18 @@ describe('classification banners', () => {
     const orange = byRole(slide({ marking: { text: 'TOP SECRET', color: '#ff8c00' } }), 'banner-text');
     assert.equal(orange[0].color, '#000000');
   });
+
+  it('on a 2:1 slide is a small marking top left and bottom right, with the DTG top right (D144)', () => {
+    const s = slide({ frame: { ...FRAME, aspect: '2:1' } });
+    const top = one(s, 'banner-top');
+    const bottom = one(s, 'banner-bottom');
+    assert.ok(top.w < 400 && top.x < 60 && top.y < 20, 'top left');
+    assert.ok(bottom.w < 400 && bottom.x + bottom.w > 1860 && bottom.y + bottom.h > 940, 'bottom right');
+    assert.deepEqual(byRole(s, 'banner-text').map((x) => x.text), ['UNCLASSIFIED', 'UNCLASSIFIED']);
+    const dtg = one(s, 'dtg');
+    assert.ok(dtg.align === 'right' && dtg.x > 1860 && dtg.y < top.y + top.h, 'DTG top right');
+    assert.ok(one(s, 'map-area').y + one(s, 'map-area').h <= bottom.y, 'the map stops above the bottom marking');
+  });
 });
 
 describe('title block', () => {
