@@ -219,4 +219,33 @@ describe('the workbook (the app as engine, the file as state)', () => {
     assert.match(t.host.querySelector('[data-workbook-recovery]').textContent, /Resumed from this browser's recovery copy/);
     assert.match(bar(t), /● Changes not saved/);
   });
+
+  it('one state line: typed, then applied, then saved, with the one next step (D147)', async () => {
+    const t = await start();
+    t.view.destroy();
+    let work = { typed: 0, problems: 0 };
+    const barEl = t.host.querySelector('.bar');
+    t.view = mountWorkbookView({ client: t.client, session: t.session, root: t.host.querySelector('.section'), bar: barEl, headerName: t.host.querySelector('.name'), saveFile: async () => {}, work: () => work });
+    await t.view.ready;
+    const state = () => barEl.querySelector('[data-workbook-state]').textContent;
+    const save = barEl.querySelector('[data-save-workbook]');
+    assert.equal(state(), '✓ Nothing to save');
+    assert.ok(save.hidden && barEl.querySelector('[data-workbook-name]').hidden, 'no Save, no second place for the file name');
+    work = { typed: 3, problems: 1 };
+    t.view.paint();
+    assert.equal(state(), '● 3 cells typed · 1 to correct first · next: apply');
+    assert.ok(save.hidden, 'Save would not keep what is only typed');
+    work = { typed: 0, problems: 0 };
+    await t.client.send('coa.create', { name: 'COA 1' });
+    await waitFor(() => state() === '● Applied · next: save');
+    assert.equal(save.hidden, false);
+    work = { typed: 1, problems: 0 };
+    t.view.paint();
+    assert.equal(state(), '● 1 cell typed · next: apply, then save');
+    work = { typed: 0, problems: 0 };
+    t.view.paint();
+    save.click();
+    await waitFor(() => /^✓ Saved \d{6}Z/.test(state()));
+    assert.ok(save.hidden);
+  });
 });

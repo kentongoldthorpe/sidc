@@ -13,7 +13,7 @@ import { editCount, changeRows } from './plan-preview.js';
  *   tutorial: { title, minutes, start() } when a tutorial folder is beside the app (D130): offered on the start screen.
  *   welcome: show the start screen (D123): the app has just been opened with nothing to carry on with.
  */
-export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false, tutorial = null }) {
+export function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false, tutorial = null, work = null }) {
   let destroyed = false;
   let project = null;
   const doc = root.ownerDocument;
@@ -115,6 +115,17 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
     barName.textContent = file;
     barState.textContent = s.dirty ? '● Changes not saved' : s.savedAt ? `Saved ${dtg(s.savedAt)}` : '';
     barState.className = `workbook-state${s.dirty ? ' is-dirty' : ''}`;
+    const w = work?.() ?? null;
+    if (w) { // D147: one line for the three places work can be (typed, applied, saved), and the one next step
+      const cells = `${w.typed} cell${w.typed === 1 ? '' : 's'} typed`;
+      const fix = w.problems ? ` · ${w.problems} to correct first` : '';
+      barName.hidden = true;
+      barState.textContent = w.typed ? `● ${cells}${fix} · next: apply${s.dirty ? ', then save' : ''}` : s.dirty ? '● Applied · next: save' : s.savedAt ? `✓ Saved ${dtg(s.savedAt)}` : '✓ Nothing to save';
+      barState.className = `workbook-state ${w.typed ? 'is-typed' : s.dirty ? 'is-dirty' : 'is-saved'}`;
+      barState.title = `${w.typed ? 'What is typed in a sheet is only on this screen until it is applied. Apply checks it and puts it in the workbook. ' : ''}${s.dirty || w.typed ? 'Save writes the workbook to its file. ' : ''}File: ${file === 'Not saved yet' ? 'none yet' : file}.`;
+      barSave.hidden = Boolean(w.typed) || !s.dirty;
+      barSave.className = 'primary';
+    }
     fileLine.textContent = s.fileName
       ? `${s.fileName}: ${s.dirty ? `changes since ${s.savedAt ? `it was saved at ${dtg(s.savedAt)}` : 'it was opened'} are not saved yet.` : s.savedAt ? `saved at ${dtg(s.savedAt)}.` : 'as opened.'}${s.inPlace ? '' : ' (This browser saves a new copy each time: open the newest.)'}`
       : `Not saved to a workbook yet.${s.dirty ? ' Save it to keep the work.' : ''}`;
@@ -267,6 +278,7 @@ export function mountWorkbookView({ client, session, root, bar, summary = null, 
   return {
     ready: load(),
     refresh: load,
+    paint: () => { if (!destroyed) render(); },
     destroy() {
       destroyed = true;
       offSession(); offProject();

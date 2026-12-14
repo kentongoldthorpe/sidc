@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **One state line, top right** (D147). Work is in one of three places, and the line says which and the one next step, with that step's button beside it:
+  - `● 3 cells typed · next: apply` with **Check and apply…** (amber). Typed edits are only on the screen. If something must be corrected it says so: `· 1 to correct first`.
+  - `● Applied · next: save` with **Save** (red). The work is in the workbook, not yet in its file.
+  - `✓ Saved 140524ZDEC26`, or `✓ Nothing to save`.
+  - With both typed and applied work: `· next: apply, then save`. Save is not offered while edits are only typed, because it would not keep them; Ctrl+S and the workbook menu still save what is applied.
+  - The file's name is no longer written a second time in the bar: it is in the workbook menu, and in the line's tooltip.
 - **The command line reads, changes and deletes rows; no "=" needed** (D146), after a router's command line.
   - `show` writes the sheet's rows in the terminal; `show ROW` one row, a column to a line (and goes to it, so the picture shows it); `show changes` the edits not applied yet (+ added, ~ changed with old → new, - deleted); `show problems` what is wrong with them.
   - `add 1/A type Tank platoon task Block`: the row's name first, then a column's name and its text. `label=1/A` still works, and the two can be mixed.

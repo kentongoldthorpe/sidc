@@ -56,6 +56,11 @@ body {
 }
 .workbook-bar .workbook-state.is-dirty { color: var(--color-danger); font-weight: 600; }
 .workbook-bar button.link { font-size: inherit; }
+/* D147: one state line. Typed (amber) → applied, not saved (red) → saved (quiet); the next step is the one button beside it. */
+.workbook-bar .workbook-state.is-typed { color: var(--color-amber, #9a6700); font-weight: 600; }
+.workbook-bar .workbook-state.is-saved { color: var(--color-text-muted); }
+.workbook-bar [data-sheet-apply]:disabled { display: none; }
+.workbook-bar { align-items: center; justify-content: flex-end; }
 
 .panel-toggle {
   font: inherit;

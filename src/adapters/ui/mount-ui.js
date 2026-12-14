@@ -226,8 +226,9 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
   const layers = createLayersStore({ client, prefs: uiPrefs }); // the project's own graphics, under every COA (Epic 8)
   cleanups.push(() => layers.destroy());
   const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
+  let workState = { typed: 0, problems: 0 }; // what is typed in the sheets and not applied (D147)
   const workbookView = session
-    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome,
+    ? mountWorkbookView({ work: () => workState,  client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome,
         tutorial: tutorial ? { title: tutorial.title, minutes: tutorial.lessons.reduce((n, l) => n + (l.minutes ?? 0), 0), start: () => { setWorkspace('sheets'); sheetsView.tutorial.open(); } } : null })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
@@ -345,6 +346,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
         ],
         pictureOf,
         side: root.querySelector('[data-section="layers"]'),
+        onPending: (typed, problems) => { if (typed === workState.typed && problems === workState.problems) return; workState = { typed, problems }; workbookView.paint?.(); },
         onVisual: (name, sheet, sheets) => {
           setWorkspace(name === 'row' ? 'sheets' : name);
           if (name === 'slide') { draftOnMap(null); layers.setFocus(null); slideView.show(sheet, sheets); return; } // a map slide carries the layers chosen in the layers column
@@ -553,6 +555,11 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     const barHome = bar?.parentElement;
     const barNext = bar?.nextSibling;
     if (bar) wrap.after(bar);
+    // D147: the one next step sits with the state: Check and apply while edits are typed, Save once they are applied.
+    const applyButton = bar?.querySelector('[data-sheet-apply]');
+    const applyHome = applyButton?.parentElement;
+    const stateBar = root.querySelector('[data-region="workbook-bar"]');
+    if (applyButton && stateBar) { stateBar.append(applyButton); cleanups.push(() => applyHome.append(applyButton)); }
     cleanups.push(() => {
       badgeHome.insertBefore(badge, badgeNext);
       panel.insertBefore(workbookSection, sectionNext);

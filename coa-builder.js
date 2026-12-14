@@ -19851,7 +19851,7 @@ const { editCount, changeRows } = __require("src/adapters/ui/views/plan-preview.
  *   tutorial: { title, minutes, start() } when a tutorial folder is beside the app (D130): offered on the start screen.
  *   welcome: show the start screen (D123): the app has just been opened with nothing to carry on with.
  */
-function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false, tutorial = null }) {
+function mountWorkbookView({ client, session, root, bar, summary = null, headerName = null, saveFile, win = root.ownerDocument.defaultView, now = () => new Date().toISOString(), welcome = false, tutorial = null, work = null }) {
   let destroyed = false;
   let project = null;
   const doc = root.ownerDocument;
@@ -19953,6 +19953,17 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
     barName.textContent = file;
     barState.textContent = s.dirty ? '● Changes not saved' : s.savedAt ? `Saved ${dtg(s.savedAt)}` : '';
     barState.className = `workbook-state${s.dirty ? ' is-dirty' : ''}`;
+    const w = work?.() ?? null;
+    if (w) { // D147: one line for the three places work can be (typed, applied, saved), and the one next step
+      const cells = `${w.typed} cell${w.typed === 1 ? '' : 's'} typed`;
+      const fix = w.problems ? ` · ${w.problems} to correct first` : '';
+      barName.hidden = true;
+      barState.textContent = w.typed ? `● ${cells}${fix} · next: apply${s.dirty ? ', then save' : ''}` : s.dirty ? '● Applied · next: save' : s.savedAt ? `✓ Saved ${dtg(s.savedAt)}` : '✓ Nothing to save';
+      barState.className = `workbook-state ${w.typed ? 'is-typed' : s.dirty ? 'is-dirty' : 'is-saved'}`;
+      barState.title = `${w.typed ? 'What is typed in a sheet is only on this screen until it is applied. Apply checks it and puts it in the workbook. ' : ''}${s.dirty || w.typed ? 'Save writes the workbook to its file. ' : ''}File: ${file === 'Not saved yet' ? 'none yet' : file}.`;
+      barSave.hidden = Boolean(w.typed) || !s.dirty;
+      barSave.className = 'primary';
+    }
     fileLine.textContent = s.fileName
       ? `${s.fileName}: ${s.dirty ? `changes since ${s.savedAt ? `it was saved at ${dtg(s.savedAt)}` : 'it was opened'} are not saved yet.` : s.savedAt ? `saved at ${dtg(s.savedAt)}.` : 'as opened.'}${s.inPlace ? '' : ' (This browser saves a new copy each time: open the newest.)'}`
       : `Not saved to a workbook yet.${s.dirty ? ' Save it to keep the work.' : ''}`;
@@ -20105,6 +20116,7 @@ function mountWorkbookView({ client, session, root, bar, summary = null, headerN
   return {
     ready: load(),
     refresh: load,
+    paint: () => { if (!destroyed) render(); },
     destroy() {
       destroyed = true;
       offSession(); offProject();
@@ -23372,7 +23384,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onView = () => {}, onDraft = () => {}, side = null }) {
+function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onView = () => {}, onDraft = () => {}, side = null, onPending = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -23854,6 +23866,7 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
     status.textContent = n ? `${n} cell${n === 1 ? '' : 's'} changed in ${sheets} sheet${sheets === 1 ? '' : 's'}: not applied yet.` : status.dataset.done ?? '';
     if (n) delete status.dataset.done;
     applyButton.disabled = !n;
+    onPending?.(n, problems.length);
     discardButton.disabled = !drafts.has(current);
     undoButton.disabled = !undo.length;
     addButton.disabled = !writable();
@@ -31603,8 +31616,9 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
   const layers = createLayersStore({ client, prefs: uiPrefs }); // the project's own graphics, under every COA (Epic 8)
   cleanups.push(() => layers.destroy());
   const exportView = mountExportView({ client, root: root.querySelector('[data-region="export"]'), L, map, selection, prefs: uiPrefs, activeCoa, saveFile, layers, aoStore });
+  let workState = { typed: 0, problems: 0 }; // what is typed in the sheets and not applied (D147)
   const workbookView = session
-    ? mountWorkbookView({ client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome,
+    ? mountWorkbookView({ work: () => workState,  client, session, root: root.querySelector('[data-region="workbook"]'), bar: root.querySelector('[data-region="workbook-bar"]'), summary: summary('workbook'), headerName: root.querySelector('[data-project-name]'), saveFile, welcome,
         tutorial: tutorial ? { title: tutorial.title, minutes: tutorial.lessons.reduce((n, l) => n + (l.minutes ?? 0), 0), start: () => { setWorkspace('sheets'); sheetsView.tutorial.open(); } } : null })
     : { ready: Promise.resolve(), refresh() {}, destroy() {} };
   // ---- Sheets workspace (D103): the workbook's tables, to edit where there is no spreadsheet program ----
@@ -31722,6 +31736,7 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
         ],
         pictureOf,
         side: root.querySelector('[data-section="layers"]'),
+        onPending: (typed, problems) => { if (typed === workState.typed && problems === workState.problems) return; workState = { typed, problems }; workbookView.paint?.(); },
         onVisual: (name, sheet, sheets) => {
           setWorkspace(name === 'row' ? 'sheets' : name);
           if (name === 'slide') { draftOnMap(null); layers.setFocus(null); slideView.show(sheet, sheets); return; } // a map slide carries the layers chosen in the layers column
@@ -31930,6 +31945,11 @@ function mountUi({ client: appClient, L, root, narrow, media, prefs, saveFile = 
     const barHome = bar?.parentElement;
     const barNext = bar?.nextSibling;
     if (bar) wrap.after(bar);
+    // D147: the one next step sits with the state: Check and apply while edits are typed, Save once they are applied.
+    const applyButton = bar?.querySelector('[data-sheet-apply]');
+    const applyHome = applyButton?.parentElement;
+    const stateBar = root.querySelector('[data-region="workbook-bar"]');
+    if (applyButton && stateBar) { stateBar.append(applyButton); cleanups.push(() => applyHome.append(applyButton)); }
     cleanups.push(() => {
       badgeHome.insertBefore(badge, badgeNext);
       panel.insertBefore(workbookSection, sectionNext);

@@ -40,7 +40,7 @@ const problemText = (p) => `${p.tab ? `${p.tab}${p.row ? `, row ${p.row}` : ''}$
  * @param {{ client: object, session: object, root: HTMLElement, prefs?: object|null, win?: Window }} options
  * @returns {{ ready: Promise<void>, show(): Promise<void>, pending(): number, destroy(): void }}
  */
-export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onView = () => {}, onDraft = () => {}, side = null }) {
+export function mountSheetsView({ client, session, root, prefs = null, win = root.ownerDocument.defaultView, tutorial = null, tutorialProblem = null, visuals = [], onVisual = () => {}, tools = null, pictureOf = null, onView = () => {}, onDraft = () => {}, side = null, onPending = null }) {
   let destroyed = false;
   let all = []; // every sheet as written now (README and _data too: the plan reads them)
   let list = []; // the ones to edit
@@ -522,6 +522,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     status.textContent = n ? `${n} cell${n === 1 ? '' : 's'} changed in ${sheets} sheet${sheets === 1 ? '' : 's'}: not applied yet.` : status.dataset.done ?? '';
     if (n) delete status.dataset.done;
     applyButton.disabled = !n;
+    onPending?.(n, problems.length);
     discardButton.disabled = !drafts.has(current);
     undoButton.disabled = !undo.length;
     addButton.disabled = !writable();
