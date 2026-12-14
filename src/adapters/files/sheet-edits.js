@@ -8,6 +8,9 @@
 //   insertRow(rows, at) / deleteRow(rows, r) / moveRow(rows, r, by)
 //   pasteCells(rows, r, c, text)       → rows with a block (tabs between cells, lines between rows) put there
 //   cellsChanged(before, after)        → how many cells differ, as a workbook compares them
+//   findRow(rows, ref, keyColumn)      → { r } | { error }: a row by its name, or its number in the sheet (D146)
+//   sheetChanges(before, after, key)   → [{ action: 'add'|'change'|'remove', row, name, cells }]
+//   rowsAsText(rows, options)          → the rows as lines of text, columns in line
 import { TABS, cellText } from './workbook.js';
 import { asWritten } from './sheet-folder.js';
 
@@ -93,4 +96,64 @@ export function cellsChanged(before, after) {
     for (let j = 0; j < Math.max(x.length, y.length); j += 1) if ((x[j] ?? '') !== (y[j] ?? '')) n += 1;
   }
   return n;
+}
+
+/**
+ * The row a person names on the command line (D146): the text of its key column exactly, else its
+ * number in the sheet (the heading is row 1), else the only row whose key starts with the text.
+ * @returns {{ r: number } | { error: string }}
+ */
+export function findRow(rows, ref, keyColumn = 0) {
+  const want = lower(ref);
+  if (!want) return { error: 'name a row' };
+  const keys = rows.map((row, r) => (r ? lower(cellText(row[keyColumn])) : null));
+  const rowsOf = (test) => keys.flatMap((k, r) => (r && test(k) ? [r] : []));
+  const several = (found) => ({ error: `"${ref}" could be rows ${found.slice(0, 8).map((r) => r + 1).join(', ')}${found.length > 8 ? ', …' : ''}: give the row's number` });
+  const exact = rowsOf((k) => k === want);
+  if (exact.length === 1) return { r: exact[0] };
+  if (exact.length > 1) return several(exact);
+  if (/^\d+$/.test(want)) { const r = Number(want) - 1; return r >= 1 && r < rows.length ? { r } : { error: `there is no row ${want} (rows 2 to ${rows.length})` }; }
+  const starts = rowsOf((k) => k.startsWith(want));
+  if (starts.length === 1) return { r: starts[0] };
+  return starts.length ? several(starts) : { error: `no row is named "${ref}" (show lists them)` };
+}
+
+/**
+ * What differs between a sheet as written and as edited. Rows are matched by their id where the
+ * sheet has one (a new row has none), else by their place.
+ * @returns {{ action: 'add'|'change'|'remove', row: number|null, name: string, cells: { column: string, from: string, to: string }[] }[]}
+ */
+export function sheetChanges(before, after, keyColumn = 0) {
+  const head = (after[0] ?? before[0] ?? []).map(cellText);
+  const idAt = head.findIndex((h) => lower(h) === 'id');
+  const name = (row) => cellText(row?.[keyColumn]);
+  const cellsOf = (was, now) => head.flatMap((column, c) => (cellText(was?.[c]) === cellText(now?.[c]) ? [] : [{ column, from: cellText(was?.[c]), to: cellText(now?.[c]) }]));
+  const blank = (row) => !row || row.every((x) => cellText(x) === '');
+  const out = [];
+  const byId = idAt >= 0 ? new Map(before.slice(1).filter((row) => cellText(row[idAt])).map((row) => [cellText(row[idAt]), row])) : null;
+  const seen = new Set();
+  after.slice(1).forEach((row, i) => {
+    const r = i + 2;
+    const was = byId ? byId.get(cellText(row[idAt])) : before[i + 1];
+    if (byId && was) seen.add(cellText(row[idAt]));
+    if (!was) { if (!blank(row)) out.push({ action: 'add', row: r, name: name(row), cells: cellsOf(null, row).filter((x) => x.to) }); return; }
+    const cells = cellsOf(was, row);
+    if (cells.length) out.push({ action: 'change', row: r, name: name(row) || name(was), cells });
+  });
+  const gone = byId ? [...byId.entries()].filter(([id]) => !seen.has(id)).map(([, row]) => row) : before.slice(after.length);
+  for (const row of gone) if (!blank(row)) out.push({ action: 'remove', row: null, name: name(row), cells: [] });
+  return out;
+}
+
+/** The rows as lines of text for the command line: columns in line, empty columns left out, long cells cut. */
+export function rowsAsText(rows, { width = 22, most = 60 } = {}) {
+  if (!rows.length) return [];
+  const body = rows.slice(1);
+  const keep = rows[0].map((h, c) => c).filter((c) => !lockedColumn(rows[0][c]) && body.some((row) => cellText(row[c]) !== ''));
+  const cut = (x) => (x.length > width ? `${x.slice(0, width - 1)}…` : x);
+  const table = [['row', ...keep.map((c) => cellText(rows[0][c]))], ...body.slice(0, most).map((row, i) => [String(i + 2), ...keep.map((c) => cut(cellText(row[c])))])];
+  const widths = table[0].map((_, c) => Math.max(...table.map((row) => row[c].length)));
+  const lines = table.map((row) => row.map((x, c) => x.padEnd(widths[c])).join('  ').trimEnd());
+  if (body.length > most) lines.push(`… and ${body.length - most} more rows`);
+  return lines;
 }

@@ -454,6 +454,45 @@ describe('the Sheets workspace (editing the workbook\'s tables in the app)', () 
     assert.equal(draft(), null, 'an empty form leaves the row as it was');
   });
 
+  it('the command line reads, changes and deletes rows, with no "=" needed: show, set ROW, no ROW (D146)', async () => {
+    const t = await start();
+    const cmd = t.host.querySelector('[data-sheet-cmd]');
+    const input = cmd.querySelector('input[name="sheet-command"]');
+    const log = () => texts(t.host, '[data-sheet-log] .sheet-log-line');
+    const type = async (text) => { input.value = text; cmd.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); await waitFor(() => log().includes(`> ${text}`)); };
+    await type('go systems');
+    // create: the name first, then a column and its text
+    await type('add Tank gun role direct maxRange 4 km');
+    await type('add Mortar role indirect maxRange 7 km');
+    assert.deepEqual([t.cell(1, t.column('name')).textContent, t.cell(2, t.column('name')).textContent, t.cell(2, t.column('role')).textContent], ['Tank gun', 'Mortar', 'indirect']);
+    // read: the sheet, one row, the edits waiting
+    await type('show');
+    assert.ok(log().some((x) => /^row\s+name\s+role/.test(x)) && log().some((x) => /^3\s+Mortar\s+indirect/.test(x)), log().join(' | '));
+    await type('show mortar');
+    assert.ok(log().includes('Systems, row 3') && log().some((x) => /^\s*role\s+indirect$/.test(x)));
+    await type('show changes');
+    assert.ok(log().some((x) => /^\s*\+ row 2 Tank gun: /.test(x)) && /2 rows added/.test(latest(t.host)), log().slice(0, 6).join(' | '));
+    // update: a row by its name or its number
+    await type('set Mortar maxRange 8 km');
+    assert.match(t.cell(2, t.column('maxRange')).textContent, /8/);
+    assert.match(latest(t.host), /Changed row 3 \(Mortar\): maxRange\./);
+    await type('set 2 role laser');
+    assert.match(latest(t.host), /Changed row 2 \(Tank gun\), to correct before it can be applied: role/);
+    await type('show problems');
+    assert.ok(log().some((x) => /Systems, row 2, column role/.test(x)));
+    await type('set 2 role direct');
+    assert.equal(t.host.querySelector('input[data-form-field="name"]').value, '', 'the form is left alone');
+    // delete, and take it back
+    await type('no Tank gun');
+    assert.equal(t.grid.querySelectorAll('tbody tr').length, 2, 'one row and the empty one');
+    assert.match(latest(t.host), /Deleted row 2 \(Tank gun\) of Systems/);
+    await type('undo');
+    assert.equal(t.cell(1, t.column('name')).textContent, 'Tank gun');
+    await type('no Howitzer');
+    assert.match(latest(t.host), /no row is named "Howitzer"/);
+    t.destroy?.();
+  });
+
   it('the terminal fills its quadrant: one box, the line on top and what was done under it; a click in it types (D135)', async () => {
     const t = await start();
     const pane = t.host.querySelector('[data-pane="term"]').getBoundingClientRect();

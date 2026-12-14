@@ -11,8 +11,14 @@
 export const COMMANDS = Object.freeze([
   ['go NAME', 'show a sheet (its name, or the start of it); a sheet\'s name alone does the same'],
   ['sheets', 'list the sheets'],
-  ['set COLUMN=TEXT …', 'put text in the form\'s boxes'],
-  ['add COLUMN=TEXT …', 'add a row: the boxes as given (with none: the form as it stands)'],
+  ['show', 'this sheet\'s rows, written here'],
+  ['show ROW', 'one row, a column to a line (ROW: its name, or its number in the sheet)'],
+  ['show changes | problems', 'the edits not applied yet, or what is wrong with them'],
+  ['add NAME COLUMN TEXT …', 'add a row: its name first, then a column and what goes in it (with nothing after add: the form as it stands)'],
+  ['set ROW COLUMN TEXT …', 'change a row: the row\'s name or number, then a column and its new text'],
+  ['no ROW', 'delete a row (undo brings it back)'],
+  ['set COLUMN TEXT …', 'put text in the form\'s boxes, adding nothing'],
+  ['COLUMN=TEXT', 'the older way to write a column still works; put a text that holds a column\'s name in "quotes"'],
   ['clear', 'empty the form'],
   ['apply', 'check the edits and list what they change'],
   ['undo', 'take back the last edit'],
@@ -39,7 +45,7 @@ export const VIEW_NAMES = Object.freeze(VIEWS.map((v) => v.name));
 export const viewAfter = (name, by = 1) => VIEW_NAMES[(((Math.max(0, VIEW_NAMES.indexOf(name)) + by) % VIEWS.length) + VIEWS.length) % VIEWS.length];
 /** The screen that is one pane alone. */
 export const viewOfPane = (pane) => (pane === 'preview' ? 'picture' : pane);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'show', 'set', 'add', 'no', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -65,6 +71,8 @@ function assignments(text, columns) {
     if (i > 0 && !/\s/.test(text[i - 1])) continue;
     const column = byLength.find((c) => lower(text.slice(i, i + c.length)) === lower(c) && text[i + c.length] === '=');
     if (column) { found.push({ column, at: i, from: i + column.length + 1 }); i += column.length; continue; }
+    const quoted = text[i] === '"' && byLength.find((c) => lower(text.slice(i + 1, i + 1 + c.length)) === lower(c) && text.slice(i + 1 + c.length, i + 3 + c.length) === '"='); // "threat model"=MECH
+    if (quoted) { found.push({ column: quoted, at: i, from: i + quoted.length + 3 }); i += quoted.length + 2; continue; }
     // cut short, as far as no other column starts the same ("lab=" for label)
     const short = /^([A-Za-z_]\w*)=/.exec(text.slice(i));
     const starts = short ? columns.filter((c) => lower(c).startsWith(lower(short[1]))) : [];
@@ -72,22 +80,39 @@ function assignments(text, columns) {
   }
   return found;
 }
-/** "a=1 b=two words" → { a: '1', b: 'two words' } for the sheet's columns; a word= that is no column is an error. */
+/**
+ * Where each column's word begins when no "=" is written (D146, as on a router: `task Block purpose Hold the road`).
+ * A column's name, whole, at the start of a word and outside "quotes", begins its text; each column once.
+ */
+function wordFields(text, columns) {
+  const found = [];
+  const byLength = [...columns].sort((a, b) => b.length - a.length);
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '"') { quoted = !quoted; continue; }
+    if (quoted || (i > 0 && !/\s/.test(text[i - 1]))) continue;
+    const column = byLength.find((c) => lower(text.slice(i, i + c.length)) === lower(c) && (i + c.length === text.length || /\s/.test(text[i + c.length])) && !found.some((f) => f.column === c));
+    if (column) { found.push({ column, at: i, from: i + column.length }); i += column.length; }
+  }
+  return found;
+}
+const unquote = (x) => x.trim().replace(/^"(.*)"$/, '$1');
+/**
+ * "a=1 b=two words" or "a 1 b two words" → { values: { a: '1', b: 'two words' }, lead } for the sheet's columns.
+ * `lead` is what stands before the first column (a row's name); a word= that is no column is an error.
+ */
 function readValues(text, columns) {
-  const found = assignments(text, columns);
+  const withEquals = assignments(text, columns);
+  const found = withEquals.length ? withEquals : wordFields(text, columns);
   const stray = (found.length ? text.slice(0, found[0].at) : text).trim();
-  if (stray) return { error: found.length || /=/.test(stray) ? `"${stray.split('=')[0].trim()}" is not a column of this sheet: ${columns.join(', ')}` : `write COLUMN=TEXT: ${columns.join(', ')}` };
+  if (/(?:^|\s)[A-Za-z_]\w*=/.test(stray)) return { error: `"${/(?:^|\s)([A-Za-z_]\w*)=/.exec(stray)[1]}" is not a column of this sheet: ${columns.join(', ')}` };
   const values = {};
-  found.forEach((f, i) => {
-    const raw = text.slice(f.from, found[i + 1]?.at ?? text.length).trim();
-    values[f.column] = raw.replace(/^"(.*)"$/, '$1');
-  });
-  for (const [column, value] of Object.entries(values)) {
+  found.forEach((f, i) => { values[f.column] = unquote(text.slice(f.from, found[i + 1]?.at ?? text.length)); });
+  if (withEquals.length) for (const value of Object.values(values)) {
     const m = /(?:^|\s)([A-Za-z_][\w]*)=/.exec(value);
     if (m) return { error: `"${m[1]}" is not a column of this sheet: ${columns.join(', ')}` };
-    values[column] = value;
   }
-  return { values };
+  return { values, lead: unquote(stray) };
 }
 
 /**
@@ -140,10 +165,25 @@ export function parseCommand(text, { sheets = [], columns = [] } = {}) {
     return ['on', 'off'].includes(lower(rest)) ? { verb: 'vim', on: lower(rest) === 'on' } : { error: 'vim on, or vim off' };
   }
   if (verb === 'go') { const r = findSheet(rest, sheets); return r.error ? { error: r.error } : { verb: 'go', sheet: r.sheet }; }
+  if (verb === 'show') {
+    if (!rest) return { verb: 'show', what: 'sheet' };
+    const what = ['changes', 'problems', 'sheets'].filter((w) => w.startsWith(lower(rest)));
+    return what.length === 1 ? (what[0] === 'sheets' ? { verb: 'sheets' } : { verb: 'show', what: what[0] }) : { verb: 'show', what: 'row', row: unquote(rest) };
+  }
+  if (verb === 'no') return rest ? { verb: 'no', row: unquote(rest) } : { error: 'no ROW: the name or the number of the row to delete' };
   if (verb === 'set' || verb === 'add') {
-    if (!rest) return verb === 'add' ? { verb: 'add', values: {} } : { error: `set COLUMN=TEXT: ${columns.join(', ')}` };
+    if (!rest) return verb === 'add' ? { verb: 'add', values: {} } : { error: `set ROW COLUMN TEXT changes a row; set COLUMN TEXT fills the form: ${columns.join(', ')}` };
     const r = readValues(rest, columns);
-    return r.error ? { error: r.error } : { verb, values: r.values };
+    if (r.error) return { error: r.error };
+    const given = Object.keys(r.values).length;
+    if (verb === 'set') {
+      if (!given) return { error: `set ROW COLUMN TEXT changes a row; set COLUMN TEXT fills the form: ${columns.join(', ')}` };
+      return r.lead ? { verb: 'set', row: r.lead, values: r.values } : { verb: 'set', values: r.values };
+    }
+    if (!r.lead) return { verb: 'add', values: r.values };
+    if (!columns.length) return { error: 'this sheet has no columns to fill' };
+    if (columns[0] in r.values) return { error: `"${r.lead}" stands before the first column, and ${columns[0]} is written as well: which is the row's ${columns[0]}?` };
+    return { verb: 'add', values: { [columns[0]]: r.lead, ...r.values } }; // the row's name first, as on a router
   }
   const named = findSheet(line, sheets); // a sheet's name alone
   if (!named.error) return { verb: 'go', sheet: named.sheet };
@@ -161,7 +201,7 @@ const common = (list) => list.reduce((a, b) => { let i = 0; while (i < a.length 
  * @param {{ sheets: string[], columns: string[], choicesFor: (column: string) => string[] | null }} context
  * @returns {{ text: string, options: string[] }}
  */
-export function completeCommand(text, { sheets = [], columns = [], choicesFor = () => null } = {}) {
+export function completeCommand(text, { sheets = [], columns = [], choicesFor = () => null, rowNames = [] } = {}) {
   const line = String(text ?? '').replace(/^\s+/, '');
   const finish = (head, typed, list, after = ' ') => {
     const found = startsWith(list, typed);
@@ -179,6 +219,8 @@ export function completeCommand(text, { sheets = [], columns = [], choicesFor = 
   if (verb === 'zoom') return finish(head, rest, PANES);
   if (verb === 'view') return finish(head, rest, [...VIEW_NAMES, 'next', 'back']);
   if (verb === 'vim') return finish(head, rest, ['on', 'off']);
+  if (verb === 'show') return finish(head, rest, ['changes', 'problems', ...rowNames]);
+  if (verb === 'no') return finish(head, rest, rowNames);
   if (verb === 'visual') return finish(head, rest, ['row', 'map', 'mcoo', 'threat', 'weather', 'export']);
   if (verb === 'set' || verb === 'add') {
     const found = assignments(rest, columns);
@@ -197,7 +239,7 @@ export function completeCommand(text, { sheets = [], columns = [], choicesFor = 
  * typed (there a ? is a ?).
  * @returns {{ options: string[], what: string } | null}
  */
-export function whatNext(text, { sheets = [], columns = [], choicesFor = () => null } = {}) {
+export function whatNext(text, { sheets = [], columns = [], choicesFor = () => null, rowNames = [] } = {}) {
   const line = String(text ?? '').replace(/^\s+/, '');
   if (!line.trim()) return { what: 'A command', options: VERBS.filter((v) => !PANES.includes(v)) };
   const words = line.split(/\s+/);
@@ -208,6 +250,8 @@ export function whatNext(text, { sheets = [], columns = [], choicesFor = () => n
   if (verb === 'zoom') return { what: 'A pane', options: startsWith(PANES, rest) };
   if (verb === 'view') return { what: 'A screen', options: startsWith([...VIEWS.map((v, i) => `${i + 1} ${v.name}`), 'next', 'back'], rest) };
   if (verb === 'vim') return { what: 'One of', options: ['on', 'off'] };
+  if (verb === 'show') return { what: 'Nothing (the sheet), or', options: startsWith(['changes', 'problems', ...rowNames], rest).slice(0, 30) };
+  if (verb === 'no') return { what: 'A row', options: startsWith(rowNames, rest).slice(0, 30) };
   if (verb === 'tutorial') return { what: 'Nothing, or', options: ['off'] };
   if (verb === 'lesson') return { what: 'Its number', options: [] };
   if (verb === 'find') return null;

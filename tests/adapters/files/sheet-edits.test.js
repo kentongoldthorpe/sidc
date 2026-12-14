@@ -108,3 +108,30 @@ describe('sheet edits through the workbook plan', () => {
     assert.deepEqual([plan.problems[0].tab, plan.problems[0].row, plan.problems[0].column], ['ORBAT_21_BDE', 3, 'sidc']);
   });
 });
+
+describe('rows from the command line (D146)', async () => {
+  const { findRow, sheetChanges, rowsAsText } = await import('../../../src/adapters/files/sheet-edits.js');
+  const rows = [['label', 'task', 'id'], ['1/A', 'Block', 'u1'], ['2/A', 'Block', 'u2'], ['A CO', 'Defend', 'u3'], ['2', '', 'u4']];
+  it('finds a row by its name, its number, or the start of its name', () => {
+    assert.deepEqual(findRow(rows, '1/a'), { r: 1 });
+    assert.deepEqual(findRow(rows, '4'), { r: 3 });
+    assert.deepEqual(findRow(rows, '2'), { r: 4 }, 'a name wins over a number');
+    assert.deepEqual(findRow(rows, 'A'), { r: 3 });
+    assert.match(findRow(rows, '9').error, /there is no row 9 \(rows 2 to 5\)/);
+    assert.match(findRow(rows, 'B CO').error, /no row is named "B CO"/);
+    assert.match(findRow([...rows, ['1/A', '', '']], '1/A').error, /could be rows 2, 6/);
+  });
+  it('lists what was added, changed and removed, matching rows by id', () => {
+    const after = [rows[0], ['1/A', 'Screen', 'u1'], ['A CO', 'Defend', 'u3'], ['2', '', 'u4'], ['3/A', 'Block', '']];
+    assert.deepEqual(sheetChanges(rows, after), [
+      { action: 'change', row: 2, name: '1/A', cells: [{ column: 'task', from: 'Block', to: 'Screen' }] },
+      { action: 'add', row: 5, name: '3/A', cells: [{ column: 'label', from: '', to: '3/A' }, { column: 'task', from: '', to: 'Block' }] },
+      { action: 'remove', row: null, name: '2/A', cells: [] },
+    ]);
+    assert.deepEqual(sheetChanges(rows, rows), []);
+  });
+  it('writes the rows as lines, without the app\'s own columns or empty ones', () => {
+    assert.deepEqual(rowsAsText([['label', 'task', 'note', 'id'], ['1/A', 'Block', '', 'u1'], ['A CO', 'Defend the high ground east of the line', '', 'u3']], { width: 12 }),
+      ['row  label  task', '2    1/A    Block', '3    A CO   Defend the …']);
+  });
+});

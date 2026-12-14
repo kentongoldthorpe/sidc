@@ -22233,6 +22233,9 @@ Object.defineProperties(__exports, {
   "clipboardCells": { get: () => clipboardCells, enumerable: true },
   "pasteCells": { get: () => pasteCells, enumerable: true },
   "cellsChanged": { get: () => cellsChanged, enumerable: true },
+  "findRow": { get: () => findRow, enumerable: true },
+  "sheetChanges": { get: () => sheetChanges, enumerable: true },
+  "rowsAsText": { get: () => rowsAsText, enumerable: true },
 });
 // Editing a workbook's sheets in the app (D103): the grid of the Sheets workspace works on the same
 // rows a workbook holds, so its edits are read, shown and applied as a workbook's are (planWorkbook).
@@ -22244,6 +22247,9 @@ Object.defineProperties(__exports, {
 //   insertRow(rows, at) / deleteRow(rows, r) / moveRow(rows, r, by)
 //   pasteCells(rows, r, c, text)       → rows with a block (tabs between cells, lines between rows) put there
 //   cellsChanged(before, after)        → how many cells differ, as a workbook compares them
+//   findRow(rows, ref, keyColumn)      → { r } | { error }: a row by its name, or its number in the sheet (D146)
+//   sheetChanges(before, after, key)   → [{ action: 'add'|'change'|'remove', row, name, cells }]
+//   rowsAsText(rows, options)          → the rows as lines of text, columns in line
 const { TABS, cellText } = __require("src/adapters/files/workbook.js");
 const { asWritten } = __require("src/adapters/files/sheet-folder.js");
 
@@ -22329,6 +22335,66 @@ function cellsChanged(before, after) {
     for (let j = 0; j < Math.max(x.length, y.length); j += 1) if ((x[j] ?? '') !== (y[j] ?? '')) n += 1;
   }
   return n;
+}
+
+/**
+ * The row a person names on the command line (D146): the text of its key column exactly, else its
+ * number in the sheet (the heading is row 1), else the only row whose key starts with the text.
+ * @returns {{ r: number } | { error: string }}
+ */
+function findRow(rows, ref, keyColumn = 0) {
+  const want = lower(ref);
+  if (!want) return { error: 'name a row' };
+  const keys = rows.map((row, r) => (r ? lower(cellText(row[keyColumn])) : null));
+  const rowsOf = (test) => keys.flatMap((k, r) => (r && test(k) ? [r] : []));
+  const several = (found) => ({ error: `"${ref}" could be rows ${found.slice(0, 8).map((r) => r + 1).join(', ')}${found.length > 8 ? ', …' : ''}: give the row's number` });
+  const exact = rowsOf((k) => k === want);
+  if (exact.length === 1) return { r: exact[0] };
+  if (exact.length > 1) return several(exact);
+  if (/^\d+$/.test(want)) { const r = Number(want) - 1; return r >= 1 && r < rows.length ? { r } : { error: `there is no row ${want} (rows 2 to ${rows.length})` }; }
+  const starts = rowsOf((k) => k.startsWith(want));
+  if (starts.length === 1) return { r: starts[0] };
+  return starts.length ? several(starts) : { error: `no row is named "${ref}" (show lists them)` };
+}
+
+/**
+ * What differs between a sheet as written and as edited. Rows are matched by their id where the
+ * sheet has one (a new row has none), else by their place.
+ * @returns {{ action: 'add'|'change'|'remove', row: number|null, name: string, cells: { column: string, from: string, to: string }[] }[]}
+ */
+function sheetChanges(before, after, keyColumn = 0) {
+  const head = (after[0] ?? before[0] ?? []).map(cellText);
+  const idAt = head.findIndex((h) => lower(h) === 'id');
+  const name = (row) => cellText(row?.[keyColumn]);
+  const cellsOf = (was, now) => head.flatMap((column, c) => (cellText(was?.[c]) === cellText(now?.[c]) ? [] : [{ column, from: cellText(was?.[c]), to: cellText(now?.[c]) }]));
+  const blank = (row) => !row || row.every((x) => cellText(x) === '');
+  const out = [];
+  const byId = idAt >= 0 ? new Map(before.slice(1).filter((row) => cellText(row[idAt])).map((row) => [cellText(row[idAt]), row])) : null;
+  const seen = new Set();
+  after.slice(1).forEach((row, i) => {
+    const r = i + 2;
+    const was = byId ? byId.get(cellText(row[idAt])) : before[i + 1];
+    if (byId && was) seen.add(cellText(row[idAt]));
+    if (!was) { if (!blank(row)) out.push({ action: 'add', row: r, name: name(row), cells: cellsOf(null, row).filter((x) => x.to) }); return; }
+    const cells = cellsOf(was, row);
+    if (cells.length) out.push({ action: 'change', row: r, name: name(row) || name(was), cells });
+  });
+  const gone = byId ? [...byId.entries()].filter(([id]) => !seen.has(id)).map(([, row]) => row) : before.slice(after.length);
+  for (const row of gone) if (!blank(row)) out.push({ action: 'remove', row: null, name: name(row), cells: [] });
+  return out;
+}
+
+/** The rows as lines of text for the command line: columns in line, empty columns left out, long cells cut. */
+function rowsAsText(rows, { width = 22, most = 60 } = {}) {
+  if (!rows.length) return [];
+  const body = rows.slice(1);
+  const keep = rows[0].map((h, c) => c).filter((c) => !lockedColumn(rows[0][c]) && body.some((row) => cellText(row[c]) !== ''));
+  const cut = (x) => (x.length > width ? `${x.slice(0, width - 1)}…` : x);
+  const table = [['row', ...keep.map((c) => cellText(rows[0][c]))], ...body.slice(0, most).map((row, i) => [String(i + 2), ...keep.map((c) => cut(cellText(row[c])))])];
+  const widths = table[0].map((_, c) => Math.max(...table.map((row) => row[c].length)));
+  const lines = table.map((row) => row.map((x, c) => x.padEnd(widths[c])).join('  ').trimEnd());
+  if (body.length > most) lines.push(`… and ${body.length - most} more rows`);
+  return lines;
 }
 });
 
@@ -22716,8 +22782,14 @@ Object.defineProperties(__exports, {
 const COMMANDS = Object.freeze([
   ['go NAME', 'show a sheet (its name, or the start of it); a sheet\'s name alone does the same'],
   ['sheets', 'list the sheets'],
-  ['set COLUMN=TEXT …', 'put text in the form\'s boxes'],
-  ['add COLUMN=TEXT …', 'add a row: the boxes as given (with none: the form as it stands)'],
+  ['show', 'this sheet\'s rows, written here'],
+  ['show ROW', 'one row, a column to a line (ROW: its name, or its number in the sheet)'],
+  ['show changes | problems', 'the edits not applied yet, or what is wrong with them'],
+  ['add NAME COLUMN TEXT …', 'add a row: its name first, then a column and what goes in it (with nothing after add: the form as it stands)'],
+  ['set ROW COLUMN TEXT …', 'change a row: the row\'s name or number, then a column and its new text'],
+  ['no ROW', 'delete a row (undo brings it back)'],
+  ['set COLUMN TEXT …', 'put text in the form\'s boxes, adding nothing'],
+  ['COLUMN=TEXT', 'the older way to write a column still works; put a text that holds a column\'s name in "quotes"'],
   ['clear', 'empty the form'],
   ['apply', 'check the edits and list what they change'],
   ['undo', 'take back the last edit'],
@@ -22744,7 +22816,7 @@ const VIEW_NAMES = Object.freeze(VIEWS.map((v) => v.name));
 const viewAfter = (name, by = 1) => VIEW_NAMES[(((Math.max(0, VIEW_NAMES.indexOf(name)) + by) % VIEWS.length) + VIEWS.length) % VIEWS.length];
 /** The screen that is one pane alone. */
 const viewOfPane = (pane) => (pane === 'preview' ? 'picture' : pane);
-const VERBS = Object.freeze(['go', 'sheets', 'set', 'add', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
+const VERBS = Object.freeze(['go', 'sheets', 'show', 'set', 'add', 'no', 'clear', 'apply', 'undo', 'discard', 'zoom', 'view', 'visual', 'tool', 'find', 'vim', 'tutorial', 'next', 'back', 'lesson', 'help', ...PANES]);
 const lower = (s) => String(s ?? '').trim().toLowerCase();
 
 /** The sheet a word names: exactly, else the only one starting with it, else the only one holding it. */
@@ -22770,6 +22842,8 @@ function assignments(text, columns) {
     if (i > 0 && !/\s/.test(text[i - 1])) continue;
     const column = byLength.find((c) => lower(text.slice(i, i + c.length)) === lower(c) && text[i + c.length] === '=');
     if (column) { found.push({ column, at: i, from: i + column.length + 1 }); i += column.length; continue; }
+    const quoted = text[i] === '"' && byLength.find((c) => lower(text.slice(i + 1, i + 1 + c.length)) === lower(c) && text.slice(i + 1 + c.length, i + 3 + c.length) === '"='); // "threat model"=MECH
+    if (quoted) { found.push({ column: quoted, at: i, from: i + quoted.length + 3 }); i += quoted.length + 2; continue; }
     // cut short, as far as no other column starts the same ("lab=" for label)
     const short = /^([A-Za-z_]\w*)=/.exec(text.slice(i));
     const starts = short ? columns.filter((c) => lower(c).startsWith(lower(short[1]))) : [];
@@ -22777,22 +22851,39 @@ function assignments(text, columns) {
   }
   return found;
 }
-/** "a=1 b=two words" → { a: '1', b: 'two words' } for the sheet's columns; a word= that is no column is an error. */
+/**
+ * Where each column's word begins when no "=" is written (D146, as on a router: `task Block purpose Hold the road`).
+ * A column's name, whole, at the start of a word and outside "quotes", begins its text; each column once.
+ */
+function wordFields(text, columns) {
+  const found = [];
+  const byLength = [...columns].sort((a, b) => b.length - a.length);
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '"') { quoted = !quoted; continue; }
+    if (quoted || (i > 0 && !/\s/.test(text[i - 1]))) continue;
+    const column = byLength.find((c) => lower(text.slice(i, i + c.length)) === lower(c) && (i + c.length === text.length || /\s/.test(text[i + c.length])) && !found.some((f) => f.column === c));
+    if (column) { found.push({ column, at: i, from: i + column.length }); i += column.length; }
+  }
+  return found;
+}
+const unquote = (x) => x.trim().replace(/^"(.*)"$/, '$1');
+/**
+ * "a=1 b=two words" or "a 1 b two words" → { values: { a: '1', b: 'two words' }, lead } for the sheet's columns.
+ * `lead` is what stands before the first column (a row's name); a word= that is no column is an error.
+ */
 function readValues(text, columns) {
-  const found = assignments(text, columns);
+  const withEquals = assignments(text, columns);
+  const found = withEquals.length ? withEquals : wordFields(text, columns);
   const stray = (found.length ? text.slice(0, found[0].at) : text).trim();
-  if (stray) return { error: found.length || /=/.test(stray) ? `"${stray.split('=')[0].trim()}" is not a column of this sheet: ${columns.join(', ')}` : `write COLUMN=TEXT: ${columns.join(', ')}` };
+  if (/(?:^|\s)[A-Za-z_]\w*=/.test(stray)) return { error: `"${/(?:^|\s)([A-Za-z_]\w*)=/.exec(stray)[1]}" is not a column of this sheet: ${columns.join(', ')}` };
   const values = {};
-  found.forEach((f, i) => {
-    const raw = text.slice(f.from, found[i + 1]?.at ?? text.length).trim();
-    values[f.column] = raw.replace(/^"(.*)"$/, '$1');
-  });
-  for (const [column, value] of Object.entries(values)) {
+  found.forEach((f, i) => { values[f.column] = unquote(text.slice(f.from, found[i + 1]?.at ?? text.length)); });
+  if (withEquals.length) for (const value of Object.values(values)) {
     const m = /(?:^|\s)([A-Za-z_][\w]*)=/.exec(value);
     if (m) return { error: `"${m[1]}" is not a column of this sheet: ${columns.join(', ')}` };
-    values[column] = value;
   }
-  return { values };
+  return { values, lead: unquote(stray) };
 }
 
 /**
@@ -22845,10 +22936,25 @@ function parseCommand(text, { sheets = [], columns = [] } = {}) {
     return ['on', 'off'].includes(lower(rest)) ? { verb: 'vim', on: lower(rest) === 'on' } : { error: 'vim on, or vim off' };
   }
   if (verb === 'go') { const r = findSheet(rest, sheets); return r.error ? { error: r.error } : { verb: 'go', sheet: r.sheet }; }
+  if (verb === 'show') {
+    if (!rest) return { verb: 'show', what: 'sheet' };
+    const what = ['changes', 'problems', 'sheets'].filter((w) => w.startsWith(lower(rest)));
+    return what.length === 1 ? (what[0] === 'sheets' ? { verb: 'sheets' } : { verb: 'show', what: what[0] }) : { verb: 'show', what: 'row', row: unquote(rest) };
+  }
+  if (verb === 'no') return rest ? { verb: 'no', row: unquote(rest) } : { error: 'no ROW: the name or the number of the row to delete' };
   if (verb === 'set' || verb === 'add') {
-    if (!rest) return verb === 'add' ? { verb: 'add', values: {} } : { error: `set COLUMN=TEXT: ${columns.join(', ')}` };
+    if (!rest) return verb === 'add' ? { verb: 'add', values: {} } : { error: `set ROW COLUMN TEXT changes a row; set COLUMN TEXT fills the form: ${columns.join(', ')}` };
     const r = readValues(rest, columns);
-    return r.error ? { error: r.error } : { verb, values: r.values };
+    if (r.error) return { error: r.error };
+    const given = Object.keys(r.values).length;
+    if (verb === 'set') {
+      if (!given) return { error: `set ROW COLUMN TEXT changes a row; set COLUMN TEXT fills the form: ${columns.join(', ')}` };
+      return r.lead ? { verb: 'set', row: r.lead, values: r.values } : { verb: 'set', values: r.values };
+    }
+    if (!r.lead) return { verb: 'add', values: r.values };
+    if (!columns.length) return { error: 'this sheet has no columns to fill' };
+    if (columns[0] in r.values) return { error: `"${r.lead}" stands before the first column, and ${columns[0]} is written as well: which is the row's ${columns[0]}?` };
+    return { verb: 'add', values: { [columns[0]]: r.lead, ...r.values } }; // the row's name first, as on a router
   }
   const named = findSheet(line, sheets); // a sheet's name alone
   if (!named.error) return { verb: 'go', sheet: named.sheet };
@@ -22866,7 +22972,7 @@ const common = (list) => list.reduce((a, b) => { let i = 0; while (i < a.length 
  * @param {{ sheets: string[], columns: string[], choicesFor: (column: string) => string[] | null }} context
  * @returns {{ text: string, options: string[] }}
  */
-function completeCommand(text, { sheets = [], columns = [], choicesFor = () => null } = {}) {
+function completeCommand(text, { sheets = [], columns = [], choicesFor = () => null, rowNames = [] } = {}) {
   const line = String(text ?? '').replace(/^\s+/, '');
   const finish = (head, typed, list, after = ' ') => {
     const found = startsWith(list, typed);
@@ -22884,6 +22990,8 @@ function completeCommand(text, { sheets = [], columns = [], choicesFor = () => n
   if (verb === 'zoom') return finish(head, rest, PANES);
   if (verb === 'view') return finish(head, rest, [...VIEW_NAMES, 'next', 'back']);
   if (verb === 'vim') return finish(head, rest, ['on', 'off']);
+  if (verb === 'show') return finish(head, rest, ['changes', 'problems', ...rowNames]);
+  if (verb === 'no') return finish(head, rest, rowNames);
   if (verb === 'visual') return finish(head, rest, ['row', 'map', 'mcoo', 'threat', 'weather', 'export']);
   if (verb === 'set' || verb === 'add') {
     const found = assignments(rest, columns);
@@ -22902,7 +23010,7 @@ function completeCommand(text, { sheets = [], columns = [], choicesFor = () => n
  * typed (there a ? is a ?).
  * @returns {{ options: string[], what: string } | null}
  */
-function whatNext(text, { sheets = [], columns = [], choicesFor = () => null } = {}) {
+function whatNext(text, { sheets = [], columns = [], choicesFor = () => null, rowNames = [] } = {}) {
   const line = String(text ?? '').replace(/^\s+/, '');
   if (!line.trim()) return { what: 'A command', options: VERBS.filter((v) => !PANES.includes(v)) };
   const words = line.split(/\s+/);
@@ -22913,6 +23021,8 @@ function whatNext(text, { sheets = [], columns = [], choicesFor = () => null } =
   if (verb === 'zoom') return { what: 'A pane', options: startsWith(PANES, rest) };
   if (verb === 'view') return { what: 'A screen', options: startsWith([...VIEWS.map((v, i) => `${i + 1} ${v.name}`), 'next', 'back'], rest) };
   if (verb === 'vim') return { what: 'One of', options: ['on', 'off'] };
+  if (verb === 'show') return { what: 'Nothing (the sheet), or', options: startsWith(['changes', 'problems', ...rowNames], rest).slice(0, 30) };
+  if (verb === 'no') return { what: 'A row', options: startsWith(rowNames, rest).slice(0, 30) };
   if (verb === 'tutorial') return { what: 'Nothing, or', options: ['off'] };
   if (verb === 'lesson') return { what: 'Its number', options: [] };
   if (verb === 'find') return null;
@@ -23241,7 +23351,7 @@ Object.defineProperties(__exports, {
 // blocks (tabs between cells, lines between rows).
 const { el } = __require("src/adapters/ui/views/dom.js");
 const { cellText } = __require("src/adapters/files/workbook.js");
-const { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged } = __require("src/adapters/files/sheet-edits.js");
+const { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged, findRow, sheetChanges, rowsAsText } = __require("src/adapters/files/sheet-edits.js");
 const { editCount, changeRows } = __require("src/adapters/ui/views/plan-preview.js");
 const { columnChoices } = __require("src/adapters/files/sheet-choices.js");
 const { formFields, formRow } = __require("src/adapters/files/sheet-form.js");
@@ -23498,7 +23608,9 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
   /** What it did: { ok, text } or plain text. */
   const say = (result) => { if (!result) return; const r = typeof result === 'string' ? { ok: true, text: result } : result; if (r.text) line(r.text, r.ok ? '' : 'is-problem'); };
   const fieldColumns = () => (writable() && rowsNow().length ? formFields(current, rowsNow()[0]).map((x) => x.column) : []);
-  const context = () => ({ sheets: list.map((s) => s.name), columns: fieldColumns() });
+  /** Where a sheet's rows are named: the first column a person fills in (label, name, gap …). */
+  const keyAt = (name = current, rows = rowsNow()) => { const k = rows.length ? formFields(name, rows[0])[0]?.column : null; const i = k ? rows[0].findIndex((h) => lower(cellText(h)) === lower(k)) : -1; return i >= 0 ? i : 0; };
+  const context = () => ({ sheets: list.map((s) => s.name), columns: fieldColumns(), rowNames: rowsNow().slice(1).map((r) => cellText(r[keyAt()])).filter(Boolean) });
 
   // ---- the form and the command line are one thing (D131) ----
   let lineFromForm = false; // the command line holds what the form wrote, not what was typed there
@@ -23515,7 +23627,7 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
     lineFromForm = false;
     if (form.hidden) return;
     const c = parseCommand(cmdInput.value, context());
-    if (c.error || (c.verb !== 'add' && c.verb !== 'set') || !Object.keys(c.values).length) return;
+    if (c.error || (c.verb !== 'add' && c.verb !== 'set') || c.row || !Object.keys(c.values).length) return; // set ROW … changes a row: the form is left alone
     if (c.verb === 'add') for (const i of formInputs()) i.value = '';
     fillForm(c.values);
   }
@@ -23560,6 +23672,64 @@ function mountSheetsView({ client, session, root, prefs = null, win = root.owner
       if (!pendingCount()) { say({ ok: false, text: 'There are no edits to apply.' }); return; }
       await check();
       say(dialog.open ? 'The changes are listed: Apply or Cancel.' : { ok: !problems.length, text: alert.textContent || status.dataset.done || '' });
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'sheet') {
+      const lines = rowsAsText(rowsNow());
+      if (lines.length < 2) { say(`${current}: no rows.`); return; }
+      for (const text of lines) line(text);
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'row') {
+      const rows = rowsNow();
+      const found = findRow(rows, c.row, keyAt());
+      if (found.error) { say({ ok: false, text: found.error }); return; }
+      moveTo(found.r, sel.c);
+      line(`${current}, row ${found.r + 1}`);
+      rows[0].forEach((h, i) => { const value = cellText(rows[found.r][i]); if (value !== '' && !lockedColumn(h)) line(`  ${cellText(h).padEnd(22)} ${value}`); });
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'changes') {
+      let count = 0;
+      for (const [name, d] of drafts) {
+        const changes = sheetChanges(sheetNamed(name)?.rows ?? d.base, d.rows, keyAt(name, d.rows));
+        if (!changes.length) continue;
+        line(name);
+        for (const x of changes) {
+          count += 1;
+          const cells = x.cells.map((cell) => (x.action === 'change' ? `${cell.column} ${cell.from || '(empty)'} → ${cell.to || '(empty)'}` : `${cell.column} ${cell.to}`)).join('; ');
+          line(x.action === 'remove' ? `  - ${x.name || '(no name)'}` : `  ${x.action === 'add' ? '+' : '~'} row ${x.row} ${x.name}${cells ? `: ${cells}` : ''}`);
+        }
+      }
+      say(count ? `${count} row${count === 1 ? '' : 's'} added (+), changed (~) or deleted (-), not applied yet. apply puts them in the workbook; discard drops this sheet's.` : 'There are no edits waiting to be applied.');
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'problems') {
+      const found = pendingCount() ? session.planSheets(edited()).problems ?? [] : [];
+      if (!found.length) { say(pendingCount() ? 'Nothing to correct: the edits can be applied.' : 'There are no edits, so nothing to correct.'); return; }
+      for (const p of found.slice(0, 40)) line(problemText(p), 'is-problem');
+      if (found.length > 40) line(`… and ${found.length - 40} more`);
+      return;
+    }
+    if (c.verb === 'no' || (c.verb === 'set' && c.row)) {
+      if (!writable()) { say({ ok: false, text: `${current ?? 'This sheet'} is not changed here.` }); return; }
+      commit(null, { focus: false });
+      const rows = rowsNow();
+      const found = findRow(rows, c.row, keyAt());
+      if (found.error) { say({ ok: false, text: found.error }); return; }
+      const name = cellText(rows[found.r][keyAt()]);
+      const called = `row ${found.r + 1}${name ? ` (${name})` : ''}`;
+      if (c.verb === 'no') {
+        edit((now) => deleteRow(now, found.r), { r: Math.min(found.r, rows.length - 1), c: sel.c });
+        say(`Deleted ${called} of ${current}. undo brings it back; apply takes it out of the workbook.`);
+        return;
+      }
+      const at = Object.entries(c.values).map(([column, value]) => [rows[0].findIndex((h) => lower(cellText(h)) === lower(column)), value]);
+      const before = rowsNow();
+      edit((now) => at.reduce((next, [i, value]) => setCell(next, found.r, i, value), now), { r: found.r, c: at[0][0] });
+      if (rowsNow() === before) { say(`${called} already reads so: nothing changed.`); return; }
+      const wrong = (session.planSheets(edited()).problems ?? []).filter((p) => p.tab?.toLowerCase() === current.toLowerCase() && p.row === found.r + 1 && !p.whole);
+      say(wrong.length ? { ok: false, text: `Changed ${called}, to correct before it can be applied: ${wrong.map((p) => `${p.column ? `${p.column}: ` : ''}${p.reason}`).join('; ')}` } : `Changed ${called}: ${Object.keys(c.values).join(', ')}.`);
       return;
     }
     if (form.hidden) { say({ ok: false, text: `${current ?? 'This sheet'} has no form: its rows are changed in the grid.` }); return; }

@@ -29,8 +29,8 @@ describe('a command typed in the Sheets workspace', () => {
   it('names a column the sheet does not have, and a command it does not know', () => {
     assert.match(parseCommand('add label=1/A grid=11S NV 4500 2300', ctx).error, /"grid" is not a column of this sheet: label, sidc/);
     assert.match(parseCommand('add colour=red', ctx).error, /"colour" is not a column/);
-    assert.match(parseCommand('add 1/A', ctx).error, /write COLUMN=TEXT/);
-    assert.match(parseCommand('set', ctx).error, /set COLUMN=TEXT/);
+    assert.match(parseCommand('set', ctx).error, /set ROW COLUMN TEXT changes a row; set COLUMN TEXT fills the form/);
+    assert.match(parseCommand('set 1/A', ctx).error, /set ROW COLUMN TEXT/);
     assert.match(parseCommand('launch', ctx).error, /"launch" is not a command \(help lists them\)/);
     assert.match(parseCommand('apply now', ctx).error, /apply takes nothing after it/);
   });
@@ -87,12 +87,45 @@ describe('a command typed in the Sheets workspace', () => {
     assert.deepEqual(parseCommand('u', ctx), { verb: 'undo' });
     assert.deepEqual(parseCommand('g sys', ctx), { verb: 'go', sheet: 'Systems' });
     assert.deepEqual(parseCommand('ad lab=1/A ty=Tank platoon', ctx), { verb: 'add', values: { label: '1/A', type: 'Tank platoon' } });
-    assert.match(parseCommand('s', ctx).error, /"s" could be sheets, set, sheet, Systems/);
+    assert.match(parseCommand('s', ctx).error, /"s" could be sheets, show, set, sheet, Systems/);
     assert.match(parseCommand('add t=x', ctx).error, /"t" is not a column/, 'type and task: not cut short enough');
     assert.deepEqual(parseCommand('gaps', ctx), { verb: 'go', sheet: 'Gaps' }, 'a sheet by its name still goes there');
     assert.equal(completeCommand('ad lab=1/A ty=Ta', { ...ctx, choicesFor: (c) => (c === 'type' ? ['Tank platoon', 'Company HQ'] : null) }).text, 'ad lab=1/A ty=Tank platoon ', 'Tab finishes the word after words cut short');
     assert.equal(completeCommand('g sy', ctx).text, 'g Systems ');
     assert.deepEqual(parseCommand('types', ctx), { verb: 'go', sheet: 'Types' });
+  });
+
+  it('reads a row without "=", the name of the row first, as a router does (D146)', () => {
+    assert.deepEqual(parseCommand('add 1/A type Tank platoon task Block', ctx), { verb: 'add', values: { label: '1/A', type: 'Tank platoon', task: 'Block' } });
+    assert.deepEqual(parseCommand('add label 1/A task Block', ctx), { verb: 'add', values: { label: '1/A', task: 'Block' } });
+    assert.deepEqual(parseCommand('add 1/A', ctx), { verb: 'add', values: { label: '1/A' } });
+    assert.deepEqual(parseCommand('add 1/A task "Block the type of road"', ctx), { verb: 'add', values: { label: '1/A', task: 'Block the type of road' } }, 'quotes keep a column\'s name in a text');
+    assert.match(parseCommand('add 1/A label 2/A', ctx).error, /which is the row's label/);
+    assert.deepEqual(parseCommand('add 1/A type=Tank platoon', ctx), { verb: 'add', values: { label: '1/A', type: 'Tank platoon' } }, 'the two ways together');
+    assert.deepEqual(parseCommand('add label=Tank type task', ctx), { verb: 'add', values: { label: 'Tank type task' } }, 'with = written, only = begins a column');
+  });
+  it('set changes a row when a row is named before the columns; with none it fills the form (D146)', () => {
+    assert.deepEqual(parseCommand('set 1/A task Screen', ctx), { verb: 'set', row: '1/A', values: { task: 'Screen' } });
+    assert.deepEqual(parseCommand('set 4 task=Screen type=Tank platoon', ctx), { verb: 'set', row: '4', values: { task: 'Screen', type: 'Tank platoon' } });
+    assert.deepEqual(parseCommand('set "A CO" task Screen', ctx), { verb: 'set', row: 'A CO', values: { task: 'Screen' } });
+    assert.deepEqual(parseCommand('set task Screen', ctx), { verb: 'set', values: { task: 'Screen' } });
+    assert.deepEqual(parseCommand('set task=Screen', ctx), { verb: 'set', values: { task: 'Screen' } });
+  });
+  it('show and no (D146)', () => {
+    assert.deepEqual(parseCommand('show', ctx), { verb: 'show', what: 'sheet' });
+    assert.deepEqual(parseCommand('sho ch', ctx), { verb: 'show', what: 'changes' });
+    assert.deepEqual(parseCommand('show problems', ctx), { verb: 'show', what: 'problems' });
+    assert.deepEqual(parseCommand('show sheets', ctx), { verb: 'sheets' });
+    assert.deepEqual(parseCommand('show 1/A', ctx), { verb: 'show', what: 'row', row: '1/A' });
+    assert.deepEqual(parseCommand('no 1/A', ctx), { verb: 'no', row: '1/A' });
+    assert.match(parseCommand('no', ctx).error, /no ROW/);
+    const rows = { ...ctx, rowNames: ['1/A', '2/A', 'A CO'] };
+    assert.equal(completeCommand('no A', rows).text, 'no A CO ');
+    assert.deepEqual(whatNext('show ', rows).options, ['changes', 'problems', '1/A', '2/A', 'A CO']);
+  });
+  it('reads a column\'s name in quotes before = ("threat model"=MECH)', () => {
+    assert.deepEqual(parseCommand('add name=X "threat model"=MECH', { sheets: [], columns: ['name', 'threat model'] }), { verb: 'add', values: { name: 'X', 'threat model': 'MECH' } });
+    assert.deepEqual(parseCommand('add X threat model MECH', { sheets: [], columns: ['name', 'threat model'] }), { verb: 'add', values: { name: 'X', 'threat model': 'MECH' } });
   });
 
   it('view: the screens by number, name, next and back; zoom is the same thing by pane (D131)', () => {
@@ -117,7 +150,7 @@ describe('a command typed in the Sheets workspace', () => {
   it('? says what can come next, and is a ? inside a value (D131)', () => {
     const more = { ...ctx, choicesFor: (c) => (c === 'type' ? ['Tank platoon', 'Company HQ'] : null) };
     assert.ok(whatNext('', more).options.includes('add'));
-    assert.deepEqual(whatNext('s', more).options, ['sheets', 'set', 'sheet', 'Systems']);
+    assert.deepEqual(whatNext('s', more).options, ['sheets', 'show', 'set', 'sheet', 'Systems']);
     assert.deepEqual(whatNext('go coa_1', more).options, ['COA_1_units', 'COA_1_line']);
     assert.deepEqual(whatNext('add ', more).options, columns.map((c) => `${c}=`));
     assert.deepEqual(whatNext('add label=1/A t', more).options, ['type=', 'task=']);

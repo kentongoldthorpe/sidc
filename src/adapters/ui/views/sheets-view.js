@@ -19,7 +19,7 @@
 // blocks (tabs between cells, lines between rows).
 import { el } from './dom.js';
 import { cellText } from '../../files/workbook.js';
-import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged } from '../../files/sheet-edits.js';
+import { editableSheets, lockedColumn, setCell, insertRow, deleteRow, moveRow, pasteCells, cellsChanged, findRow, sheetChanges, rowsAsText } from '../../files/sheet-edits.js';
 import { editCount, changeRows } from './plan-preview.js';
 import { columnChoices } from '../../files/sheet-choices.js';
 import { formFields, formRow } from '../../files/sheet-form.js';
@@ -276,7 +276,9 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
   /** What it did: { ok, text } or plain text. */
   const say = (result) => { if (!result) return; const r = typeof result === 'string' ? { ok: true, text: result } : result; if (r.text) line(r.text, r.ok ? '' : 'is-problem'); };
   const fieldColumns = () => (writable() && rowsNow().length ? formFields(current, rowsNow()[0]).map((x) => x.column) : []);
-  const context = () => ({ sheets: list.map((s) => s.name), columns: fieldColumns() });
+  /** Where a sheet's rows are named: the first column a person fills in (label, name, gap …). */
+  const keyAt = (name = current, rows = rowsNow()) => { const k = rows.length ? formFields(name, rows[0])[0]?.column : null; const i = k ? rows[0].findIndex((h) => lower(cellText(h)) === lower(k)) : -1; return i >= 0 ? i : 0; };
+  const context = () => ({ sheets: list.map((s) => s.name), columns: fieldColumns(), rowNames: rowsNow().slice(1).map((r) => cellText(r[keyAt()])).filter(Boolean) });
 
   // ---- the form and the command line are one thing (D131) ----
   let lineFromForm = false; // the command line holds what the form wrote, not what was typed there
@@ -293,7 +295,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     lineFromForm = false;
     if (form.hidden) return;
     const c = parseCommand(cmdInput.value, context());
-    if (c.error || (c.verb !== 'add' && c.verb !== 'set') || !Object.keys(c.values).length) return;
+    if (c.error || (c.verb !== 'add' && c.verb !== 'set') || c.row || !Object.keys(c.values).length) return; // set ROW … changes a row: the form is left alone
     if (c.verb === 'add') for (const i of formInputs()) i.value = '';
     fillForm(c.values);
   }
@@ -338,6 +340,64 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
       if (!pendingCount()) { say({ ok: false, text: 'There are no edits to apply.' }); return; }
       await check();
       say(dialog.open ? 'The changes are listed: Apply or Cancel.' : { ok: !problems.length, text: alert.textContent || status.dataset.done || '' });
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'sheet') {
+      const lines = rowsAsText(rowsNow());
+      if (lines.length < 2) { say(`${current}: no rows.`); return; }
+      for (const text of lines) line(text);
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'row') {
+      const rows = rowsNow();
+      const found = findRow(rows, c.row, keyAt());
+      if (found.error) { say({ ok: false, text: found.error }); return; }
+      moveTo(found.r, sel.c);
+      line(`${current}, row ${found.r + 1}`);
+      rows[0].forEach((h, i) => { const value = cellText(rows[found.r][i]); if (value !== '' && !lockedColumn(h)) line(`  ${cellText(h).padEnd(22)} ${value}`); });
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'changes') {
+      let count = 0;
+      for (const [name, d] of drafts) {
+        const changes = sheetChanges(sheetNamed(name)?.rows ?? d.base, d.rows, keyAt(name, d.rows));
+        if (!changes.length) continue;
+        line(name);
+        for (const x of changes) {
+          count += 1;
+          const cells = x.cells.map((cell) => (x.action === 'change' ? `${cell.column} ${cell.from || '(empty)'} → ${cell.to || '(empty)'}` : `${cell.column} ${cell.to}`)).join('; ');
+          line(x.action === 'remove' ? `  - ${x.name || '(no name)'}` : `  ${x.action === 'add' ? '+' : '~'} row ${x.row} ${x.name}${cells ? `: ${cells}` : ''}`);
+        }
+      }
+      say(count ? `${count} row${count === 1 ? '' : 's'} added (+), changed (~) or deleted (-), not applied yet. apply puts them in the workbook; discard drops this sheet's.` : 'There are no edits waiting to be applied.');
+      return;
+    }
+    if (c.verb === 'show' && c.what === 'problems') {
+      const found = pendingCount() ? session.planSheets(edited()).problems ?? [] : [];
+      if (!found.length) { say(pendingCount() ? 'Nothing to correct: the edits can be applied.' : 'There are no edits, so nothing to correct.'); return; }
+      for (const p of found.slice(0, 40)) line(problemText(p), 'is-problem');
+      if (found.length > 40) line(`… and ${found.length - 40} more`);
+      return;
+    }
+    if (c.verb === 'no' || (c.verb === 'set' && c.row)) {
+      if (!writable()) { say({ ok: false, text: `${current ?? 'This sheet'} is not changed here.` }); return; }
+      commit(null, { focus: false });
+      const rows = rowsNow();
+      const found = findRow(rows, c.row, keyAt());
+      if (found.error) { say({ ok: false, text: found.error }); return; }
+      const name = cellText(rows[found.r][keyAt()]);
+      const called = `row ${found.r + 1}${name ? ` (${name})` : ''}`;
+      if (c.verb === 'no') {
+        edit((now) => deleteRow(now, found.r), { r: Math.min(found.r, rows.length - 1), c: sel.c });
+        say(`Deleted ${called} of ${current}. undo brings it back; apply takes it out of the workbook.`);
+        return;
+      }
+      const at = Object.entries(c.values).map(([column, value]) => [rows[0].findIndex((h) => lower(cellText(h)) === lower(column)), value]);
+      const before = rowsNow();
+      edit((now) => at.reduce((next, [i, value]) => setCell(next, found.r, i, value), now), { r: found.r, c: at[0][0] });
+      if (rowsNow() === before) { say(`${called} already reads so: nothing changed.`); return; }
+      const wrong = (session.planSheets(edited()).problems ?? []).filter((p) => p.tab?.toLowerCase() === current.toLowerCase() && p.row === found.r + 1 && !p.whole);
+      say(wrong.length ? { ok: false, text: `Changed ${called}, to correct before it can be applied: ${wrong.map((p) => `${p.column ? `${p.column}: ` : ''}${p.reason}`).join('; ')}` } : `Changed ${called}: ${Object.keys(c.values).join(', ')}.`);
       return;
     }
     if (form.hidden) { say({ ok: false, text: `${current ?? 'This sheet'} has no form: its rows are changed in the grid.` }); return; }
