@@ -818,7 +818,7 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     problems = [];
     alert.textContent = result.problems.length ? `Some edits were not applied: ${result.problems.slice(0, 5).map(problemText).join('; ')}${result.problems.length > 5 ? '; …' : ''}` : '';
     status.dataset.done = result.applied.length ? `Applied: ${result.applied.slice(0, 6).join(', ')}${result.applied.length > 6 ? ', …' : ''}. Save the workbook to keep it (Ctrl+S).` : '';
-    await load();
+    await load(true);
   }
 
   function take(sheets) {
@@ -826,10 +826,14 @@ export function mountSheetsView({ client, session, root, prefs = null, win = roo
     list = editableSheets(sheets);
     for (const name of [...drafts.keys()]) if (!sheetNamed(name)) drafts.delete(name); // its sheet is gone (a COA deleted in the app)
   }
-  async function load() {
+  let loaded = null; // the sheets as last read, as text
+  async function load(force = false) {
     const got = await session.sheets();
     if (destroyed) return;
     if (!got.ok) { alert.textContent = `Could not read the workbook: ${got.reason}`; return; }
+    const print = JSON.stringify(got.sheets.filter((x) => x.name !== 'README')); // the README carries the time
+    if (!force && print === loaded) return; // nothing changed: the grid, form and picture stay as they are
+    loaded = print;
     take(got.sheets);
     if (!editor) render();
   }

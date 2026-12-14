@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Faster switching between sheets** (D145). Three causes removed: the sheets were read and the grid redrawn a second time on every switch; the map was redrawn unseen when leaving a COA sheet and again on return; and each caption on the map (range rings, lines, areas, points) made the browser lay the page out again. Measured with a 127-unit COA on a processor slowed six times: a plain sheet (Gaps, Systems) from about 0.3 s to about 0.1 s; AO to a COA sheet from about 2.0 s to about 1.4 s; other sheets to a COA sheet from about 0.7 s to about 0.6 s. What is left on a COA sheet is the browser drawing the symbols and rings.
 - **2:1 slides carry a small marking, not full banners** (D144): a 2:1 slide goes inside a unit's own PowerPoint header and footer, so it has a small classification tag top left and bottom right and the DTG top right. The other shapes keep the full-width banners. Applies to every slide (map, table, chart, template, weather), as PNG, PowerPoint and site page.
 - **Every sheet exports the same way; the whole work as a small website** (D143).
   - *A COA's or a layer's map slide is in the Export tab too.* The picture is the map slide (title, legend, north arrow, marking), saved as PNG or PowerPoint like the others. With no frame set, the slide takes in the COA's contents (or the AO). The old map panel stays beside it as **Frame and data**: set the frame on the map, and the data exports.

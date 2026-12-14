@@ -284,8 +284,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
           fit(own.length ? own : aoStore.get()?.points ?? []); // nothing in it yet: where the work is
         }
       }
-    } else {
-      layers.setFocus(null);
+    } else { // not a map sheet: the map is not shown, so it is left as it is (redrawing it unseen made every switch slow)
       if (read.kind === 'threat') { const found = indexed(sheets, 'threats', read.code); if (found?.id) modelSelection.set(found.id); }
     }
   }
@@ -509,7 +508,7 @@ export function mountUi({ client: appClient, L, root, narrow, media, prefs, save
     if (!onMap(name)) { picker.cancel(); drawer.cancel(); placement.cancel(); measureTool.stop(); }
     if (name !== 'threat') { canvas.picker.cancel(); canvas.drawer.cancel(); }
     resizer?.restore();
-    if (name === 'threat') canvas.invalidate(); else if (onMap(name)) map.invalidateSize(); else if (name === 'sheets') sheetsView.show();
+    if (name === 'threat') canvas.invalidate(); else if (onMap(name)) map.invalidateSize(); else if (name === 'sheets' && !home) sheetsView.show(); // with a workbook the sheets are always up, and reload themselves when the app changes
   };
   switchInputs.forEach((input) => listen(input, 'change', () => setWorkspace(input.value)));
   // D137: one tool shows at a time, the one whose tab is picked.

@@ -90,6 +90,14 @@ export function symbolLayers(L, graphic, space, style = {}) {
 }
 
 /**
+ * A caption pinned at a place: a marker of no size with the text hung on it by CSS. Not a Leaflet
+ * tooltip: a tooltip measures itself when placed, so the browser laid the page out once per caption (D145).
+ */
+function pinLabel(L, group, latLng, content) {
+  return L.marker(latLng, { icon: L.divIcon({ className: 'pinned-label-anchor', iconSize: [0, 0], html: content }), pane: 'tooltipPane', interactive: false, keyboard: false }).addTo(group);
+}
+
+/**
  * The label of a graphic: above the middle of a line (its annotation, if any, above the name), in the middle of an area, on the top edge of
  * a ring (its centre is often a unit) and two thirds along a sector's centre line (clear of the
  * weapon). Labels are text nodes: they can come from files. @returns {object[]} layers added to `group`
@@ -112,16 +120,18 @@ export function addLabel(L, group, layer, graphic, space, doc) {
     const line = (cls, value) => { const s = doc.createElement('span'); s.className = cls; s.textContent = value; return s; };
     text.append(line('graphic-annotation', annotation), ...((task ? name : graphic.label) ? [line('graphic-name', task ? name : graphic.label)] : []));
   }
+  const pinned = (content) => { const box = doc.createElement('span'); box.className = `pinned-label ${options.className}`; box.append(content); return box; };
   if (task) {
-    const tips = [L.tooltip(options).setLatLng(space.toLatLng(task.textAt)).setContent(text).addTo(group)];
+    const tips = [pinLabel(L, group, space.toLatLng(task.textAt), pinned(text))];
     // A screen's letter is written on its other arm too.
-    if (task.alsoAt && !graphic.noLetter) tips.push(L.tooltip(options).setLatLng(space.toLatLng(task.alsoAt)).setContent(doc.createTextNode(TASKS[graphic.kind].letter)).addTo(group));
+    if (task.alsoAt && !graphic.noLetter) tips.push(pinLabel(L, group, space.toLatLng(task.alsoAt), pinned(doc.createTextNode(TASKS[graphic.kind].letter))));
     return tips;
   }
-  if (shape === 'circle') return [L.tooltip(options).setLatLng(space.toLatLng(space.above(graphic.center, graphic.radius))).setContent(text).addTo(group)];
-  if (shape === 'sector') return [L.tooltip(options).setLatLng(space.toLatLng(space.along(graphic.center, graphic.bearing, graphic.radius * 0.66))).setContent(text).addTo(group)];
-  layer.bindTooltip(text, options).openTooltip();
-  return [];
+  if (shape === 'circle') return [pinLabel(L, group, space.toLatLng(space.above(graphic.center, graphic.radius)), pinned(text))];
+  if (shape === 'sector') return [pinLabel(L, group, space.toLatLng(space.along(graphic.center, graphic.bearing, graphic.radius * 0.66)), pinned(text))];
+  const box = pinned(text);
+  box.classList.add(onLine && !inside ? 'is-above' : shape === 'point' ? 'is-right' : 'is-centred');
+  return [pinLabel(L, group, layer.getCenter?.() ?? layer.getLatLng(), box)];
 }
 
 /**
@@ -132,8 +142,10 @@ export function addRangeLabel(L, group, graphic, space, doc) {
   if (!graphic.caption) return [];
   const ring = shapeOf(graphic.kind) === 'circle';
   const at = ring ? space.above(graphic.center, graphic.radius) : space.along(graphic.center, graphic.bearing, graphic.radius * 0.66);
-  const tip = L.tooltip({ permanent: true, direction: ring ? 'top' : 'center', offset: [0, 0], className: `range-label role-${graphic.role} is-${graphic.emphasis}`, interactive: false })
-    .setLatLng(space.toLatLng(at)).setContent(doc.createTextNode(graphic.caption)).addTo(group);
+  const label = doc.createElement('span');
+  label.className = `pinned-label range-label ${ring ? 'is-above' : 'is-centred'} role-${graphic.role} is-${graphic.emphasis}`;
+  label.textContent = graphic.caption;
+  const tip = pinLabel(L, group, space.toLatLng(at), label);
   return [tip];
 }
 
